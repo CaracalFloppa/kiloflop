@@ -51,7 +51,7 @@ class DsdSymbol:
     size: int | None
     is_function: bool
     is_label: bool                      # a second name, or one for a place inside something else
-    scope: str                          # "global", "local" or "weak"
+    scope: str                          # "global", "local" (private to its file) or "weak" (several files have it)
 
 
 def read_lines(path: Path, expected: re.Pattern[str]) -> str:

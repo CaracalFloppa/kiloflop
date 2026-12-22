@@ -42,7 +42,7 @@ A source that doesn't compile stops ninja before the table, with the compiler's 
 | `gcc` | The game's own code compiles with GCC, and links | See [the GCC build](#the-gcc-build) |
 | `format` | clang-format would change nothing. `.clang-format` in the game's repository has the style | `kiloflop fix FILE`, or `kiloflop fix` for all of them |
 | `lint` | clang-tidy finds nothing. `.clang-tidy` lists what it looks for, such as names that are too short | Correct the code |
-| `source` | No assembly, no field read by its offset, no call through a cast, no statement that does nothing, no address that the linker chose, no `FAKEMATCH` mark, and no source that isn't in the game | Write what the developers would have written |
+| `source` | No assembly, no field read by its offset, no call through a cast, no statement that does nothing, no address that the linker chose, no comment with `FAKEMATCH`, by which people mark code that only matches by a trick, and no source that isn't in the game | Write what the developers would have written |
 | `names` | `symbols.txt` and the project's file of names agree, and no replaced word is back | Correct the one that is wrong, or write the word it asks for |
 | `libraries` | `vendor/` holds the versions that `libraries.toml` asks for, and each library file is what its recipe makes | `kiloflop library FILE` records a change, and `kiloflop setup` undoes one |
 | `data` | Every data file of the game that is decoded builds back to the same bytes | Correct the format, in the game's own tools |

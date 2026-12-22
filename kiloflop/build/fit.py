@@ -3,8 +3,12 @@
 The rule: each part of a compiled object goes to the address the game's config gives it, takes the name it has there,
 and is left out if the config gives it none and nothing that is kept uses it.
 
+The object that comes out holds no addresses, only its parts in the right order. The linker puts all objects one after
+the other, in the order of their addresses. So a part is where it belongs when all that is before it has the right size.
+
 A function or variable you add to the game's code has no address in the config yet. It is kept, right after what comes
-before it in the source. Only library files leave such things out, because libraries hold much that the game never used.
+before it in the source, and all that follows it moves. One that is `static` is kept if something uses it. Library files
+leave out everything new that nothing uses, because libraries hold much that the game never used.
 
 Three things make this step necessary:
 - The original linker dropped code and data the game never uses.
@@ -60,7 +64,7 @@ class PlannedRange:
 class Place:
     """Where a section goes."""
     range: PlannedRange
-    address: int | None                 # of the section's start, or None for a function the config doesn't know
+    address: int | None                 # in the original, or None for a function the config doesn't know
 
 
 class Fitter:

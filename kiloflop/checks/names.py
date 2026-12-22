@@ -3,7 +3,8 @@
 The project's file of names holds what is known about each function and variable: `names` in the game's config. A name
 in symbols.txt has to be the one there, unless it is still one that dsd made up from the address.
 
-The other half is `words` in the config, a file with three tables. Each line has what was replaced, and what to write:
+The other half is `words` in the config, a file with three tables of words, and one that says
+where to look. A line of the first three has what was replaced, and what to write:
 
     [words]                             # wrong anywhere, in any case and also as part of another word
     colour = "color"

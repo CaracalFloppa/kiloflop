@@ -54,8 +54,13 @@ assembler instead, and may take tables from the unpacked ROM with `.incbin`.
 the plan does not name it and nothing that is kept uses it. The result is `build/link/src/farm/chicken.o`. There are
 several, `chicken@02081234.o` and so on, when the file is in several places.
 
-A function you add is in no plan. In the game's own code it is kept, after the function that is before it in the
-source. In library code it is dropped, because libraries are full of functions that the game does not use.
+An object holds no addresses. It has the right parts in the right order, and the linker puts one after the other. So
+everything is at its address only while each part has its original size: when a function gets longer, all that follows
+it in the module moves, and so do the calls to it.
+
+A function you add is in no plan. In the game's own code it is kept, after the function that is before it in the source.
+(A `static` one is kept if something uses it.) In library code it is dropped, because libraries are full of functions
+that the game does not use.
 
 **4. Split.** What has no source yet still has to be in the game. dsd cuts it out of the ROM as objects, called gaps
 (`build/link/delinks/_dsd_gap@...`). In the same folder dsd puts the original of each source, to compare yours with in
@@ -84,7 +89,8 @@ dump of the game for that.
 | Nothing | Nothing |
 | A source | Compile and fit for that source, link, compare |
 | A header | Compile for every source that reads it, fit where the object changed, link, compare |
-| A line of `symbols.txt` | Place, fit for the source that has the address, split, script, link, compare. When it changes which names several sources define, fit looks at every source again |
+| A name in `symbols.txt` and in the source | Place, compile, fit for the sources with the name, split, script, link, compare. In `symbols.txt` alone, the name of a function no longer fits its source, and the build says so: `kiloflop rename` changes both |
+| Another line of `symbols.txt` | Place, fit for the source that has the address, split, script, link, compare. When it changes which names several sources define, fit looks at every source again |
 | An address range in `delinks.txt` | The same, and `build.ninja` is written again first |
 | A flag in `kiloflop.toml` | `build.ninja` is written again, then compile for the sources whose flags changed |
 

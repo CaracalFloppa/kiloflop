@@ -177,6 +177,8 @@ src/lib/nitro/os/os_irq.c
 `=` takes lines from the library's file, by number, and `+` is a line of our own. A recipe with only the `from` line is
 an exact copy. The start of `setup/sources.py` describes the rest.
 
+Git doesn't show these files as new, because setup lists them in `.git/info/exclude`, the ignore file of your own clone.
+
 Edit such a file as you would any other: setup leaves a file alone once you have changed it. To keep the change, record
 it with `kiloflop library src/lib/nitro/os/os_irq.c`, which rewrites the recipe. For a new file, name the original
 too: `kiloflop library src/lib/nitro/os/os_tick.c vendor/nitro-sdk/libraries/os/src/os_tick.c`.

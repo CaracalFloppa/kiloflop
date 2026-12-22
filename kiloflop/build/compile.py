@@ -11,7 +11,7 @@ import re
 import shlex
 from pathlib import Path
 
-from kiloflop.errors import run
+from kiloflop.errors import UserError, run
 from kiloflop.tools import run_metrowerks
 
 
@@ -27,7 +27,7 @@ def compile_c(compiler: Path, source: Path, target: Path, flags: list[str]) -> N
 
 def assemble(compiler: Path, source: Path, target: Path, flags: list[str], data_folder: Path) -> None:
     """Assemble a .s file. The assembler reads an included binary as text and damages it, so its bytes are written
-    into a copy of the source first."""
+    into a copy of the source first. It has to say which bytes: `.incbin "file", start, size`."""
     included = []
 
     def bytes_of(line: re.Match) -> str:
@@ -39,6 +39,9 @@ def assemble(compiler: Path, source: Path, target: Path, flags: list[str], data_
 
     text = re.sub(r'^\s*\.incbin\s+"([^"]+)",\s*(\w+),\s*(\w+)', bytes_of, source.read_text(encoding="utf-8"),
                   flags=re.M)
+    if other := re.search(r"^\s*\.incbin.*", text, re.M):
+        raise UserError(f"{source}: this line does not say which bytes to take: {other[0].strip()}",
+                        'Write `.incbin "file", start, size`.')
     copy = target.with_suffix(".s")
     copy.write_text(text, encoding="utf-8", newline="\n")
     run_metrowerks(compiler / "mwasmarm.exe", [*flags, copy.as_posix(), "-o", target.as_posix()])
