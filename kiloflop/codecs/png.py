@@ -1,7 +1,7 @@
 """Indexed PNG pictures, the editable form of a game's graphics: a pixel is its palette index, so a picture saved
 by an image editor in indexed mode builds back to the same bytes. Written and read with the standard library
-(zlib) only: palette pictures (colour type 3) of 1, 2, 4 or 8 bits, not interlaced; any of the five row filters
-on reading. Pictures whose colours are their own (a direct-colour texture) are 8-bit RGBA (colour type 6)."""
+(zlib) only: palette pictures (color type 3) of 1, 2, 4 or 8 bits, not interlaced; any of the five row filters
+on reading. Pictures whose colors are their own (a direct-color texture) are 8-bit RGBA (color type 6)."""
 
 from __future__ import annotations
 
@@ -60,18 +60,18 @@ def write_rgba(width: int, height: int, rgba: bytes | bytearray) -> bytes:
 
 def read_rgba(data: bytes, where: str = "png") -> tuple[int, int, bytes]:
     """(width, height, the pixels as red, green, blue, alpha bytes) of an 8-bit RGBA PNG."""
-    width, height, depth, colour, rows, _palette = decode(data, where)
-    if (depth, colour) != (8, 6):
-        raise DataError(f"{where}: save it as 8-bit RGBA (colour type {colour}, {depth} bits)")
+    width, height, depth, color, rows, _palette = decode(data, where)
+    if (depth, color) != (8, 6):
+        raise DataError(f"{where}: save it as 8-bit RGBA (color type {color}, {depth} bits)")
     return width, height, rows
 
 
 def read(data: bytes, where: str = "png") -> tuple[int, int, bytes, list[tuple[int, int, int]]]:
     """(width, height, the pixels' palette indexes row by row, the palette) of an indexed PNG."""
-    width, height, depth, colour, rows, palette = decode(data, where)
-    if colour != 3:
+    width, height, depth, color, rows, palette = decode(data, where)
+    if color != 3:
         raise DataError(f"{where}: save it as an indexed (palette) picture: the pixels are palette indexes "
-                        f"(colour type {colour})")
+                        f"(color type {color})")
     if depth == 8:
         return width, height, rows, palette
     stride = (width * depth + 7) // 8
@@ -85,7 +85,7 @@ def read(data: bytes, where: str = "png") -> tuple[int, int, bytes, list[tuple[i
 
 
 def decode(data: bytes, where: str) -> tuple[int, int, int, int, bytes, list[tuple[int, int, int]]]:
-    """(width, height, bit depth, colour type, the rows unfiltered back to back, the palette) of a PNG that is
+    """(width, height, bit depth, color type, the rows unfiltered back to back, the palette) of a PNG that is
     not interlaced."""
     if not data.startswith(SIGNATURE):
         raise DataError(f"{where}: not a PNG picture")
@@ -104,12 +104,12 @@ def decode(data: bytes, where: str) -> tuple[int, int, int, int, bytes, list[tup
             break
     if ihdr is None:
         raise DataError(f"{where}: no IHDR")
-    width, height, depth, colour, _comp, _filt, interlace = ihdr
-    if interlace or (colour, depth) not in {(3, 1), (3, 2), (3, 4), (3, 8), (6, 8)}:
-        raise DataError(f"{where}: save it not interlaced, as an indexed (palette) picture (colour type {colour}, "
+    width, height, depth, color, _comp, _filt, interlace = ihdr
+    if interlace or (color, depth) not in {(3, 1), (3, 2), (3, 4), (3, 8), (6, 8)}:
+        raise DataError(f"{where}: save it not interlaced, as an indexed (palette) picture (color type {color}, "
                         f"interlace {interlace})")
     raw = zlib.decompress(bytes(idat))
-    bpp = 4 if colour == 6 else 1
+    bpp = 4 if color == 6 else 1
     stride = (width * depth * bpp + 7) // 8
     out = bytearray()
     prev = bytearray(stride)
@@ -134,4 +134,4 @@ def decode(data: bytes, where: str) -> tuple[int, int, int, int, bytes, list[tup
                 raise DataError(f"{where}: row filter {f}")
         prev = line
         out += line
-    return width, height, depth, colour, bytes(out), palette
+    return width, height, depth, color, bytes(out), palette

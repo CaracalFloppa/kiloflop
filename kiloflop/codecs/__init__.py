@@ -2,7 +2,7 @@
 (plain data, written as YAML) and back, byte for byte. A game's own formats build on them, in its own
 repository, and the `data` check (checks/data.py) runs them all.
 
-    base.py      the codec interface (Codec), DataError, the document helpers, BGR555 colours as text
+    base.py      the codec interface (Codec), DataError, the document helpers, BGR555 colors as text
     yamlout.py   the YAML writer: a table row on one line, comments for indexes and ids
     nitro.py     the NITRO resource file container (NCLR, NCBR, NCER, NANR, NSBMD, ...)
     lz.py        LZ77 compression, as the BIOS / NitroSDK decompress it

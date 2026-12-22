@@ -1,5 +1,5 @@
 """What every codec shares: the error a file that does not fit its format raises, the codec interface, the
-document helpers, the payload names a container may write as files, and the DS's BGR555 colours as text."""
+document helpers, the payload names a container may write as files, and the DS's BGR555 colors as text."""
 
 from __future__ import annotations
 
@@ -49,8 +49,8 @@ def items_of(doc: dict, key: str) -> list:
     return value
 
 
-def colour_text(c: int) -> str | int:
-    """A BGR555 colour as #rrggbb (each 5-bit channel scaled to 8 bits, which reads back exactly); a value with
+def color_text(c: int) -> str | int:
+    """A BGR555 color as #rrggbb (each 5-bit channel scaled to 8 bits, which reads back exactly); a value with
     bit 15 set stays a number."""
     if c >> 15:
         return c
@@ -58,7 +58,7 @@ def colour_text(c: int) -> str | int:
     return "#" + "".join(f"{v << 3 | v >> 2:02x}" for v in (r, g, b))
 
 
-def colour_value(v, where: str) -> int:
+def color_value(v, where: str) -> int:
     if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 0xFFFF:
         return v
     if isinstance(v, str) and len(v) == 7 and v[0] == "#":
@@ -68,15 +68,15 @@ def colour_value(v, where: str) -> int:
             pass
         else:
             return r | g << 5 | b << 10
-    raise DataError(f"{where}: a colour is #rrggbb (or a BGR555 number), not {v!r}")
+    raise DataError(f"{where}: a color is #rrggbb (or a BGR555 number), not {v!r}")
 
 
-def colours(data: bytes) -> list:
-    """The colours of `data` (BGR555, two bytes each), each with its index as a comment."""
-    return [Note(colour_text(c), str(i)) for i, c in enumerate(struct.unpack(f"<{len(data) // 2}H", data))]
+def colors(data: bytes) -> list:
+    """The colors of `data` (BGR555, two bytes each), each with its index as a comment."""
+    return [Note(color_text(c), str(i)) for i, c in enumerate(struct.unpack(f"<{len(data) // 2}H", data))]
 
 
-def colour_bytes(values, where: str) -> bytes:
+def color_bytes(values, where: str) -> bytes:
     if not isinstance(values, list):
-        raise DataError(f"{where}: a list of colours expected")
-    return b"".join(struct.pack("<H", colour_value(v, f"{where}[{i}]")) for i, v in enumerate(values))
+        raise DataError(f"{where}: a list of colors expected")
+    return b"".join(struct.pack("<H", color_value(v, f"{where}[{i}]")) for i, v in enumerate(values))

@@ -27,4 +27,4 @@ def check(tree: Tree) -> Report:
         elif path.read_bytes() != recipe.make(read_original(game, library, recipe.original)):
             problems.append(f"{recipe.path} is not what its recipe makes. If you meant to change it, record that with "
                             f"`kiloflop library {recipe.path}`. If not, delete it, and run `kiloflop setup`.")
-    return Report(f"{len(recipes)} files from {len(game.libraries)} libraries", problems)
+    return Report(len(recipes), f"{len(recipes)} files from {len(game.libraries)} libraries", problems)

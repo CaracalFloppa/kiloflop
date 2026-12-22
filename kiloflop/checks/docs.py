@@ -34,4 +34,4 @@ def check(tree: Tree) -> Report:
                 links += 1
                 if os.path.normpath(PurePosixPath(path).parent / target).replace("\\", "/") not in exist:
                     problems.append(f"{path}:{line_of(text, link.start())}: there is no {target} in the repository")
-    return Report(f"{links} links, {len(files)} files", problems)
+    return Report(len(files), f"{links} links, {len(files)} files", problems)

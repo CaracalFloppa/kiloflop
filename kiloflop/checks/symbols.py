@@ -14,6 +14,6 @@ def check(tree: Tree) -> Report:
         run_program(dsd_path(tree.game.toolchain), "check", "symbols", "--fail", "--config-path",
                     link / "config" / "config.yaml", "--elf-path", link / "game.elf", "--max-lines", "20")
     except UserError as error:
-        return Report("", str(error).splitlines())
+        return Report(0, "", str(error).splitlines())
     count = sum(len(read_symbols(module.symbols)) for module in tree.game.modules)
-    return Report(f"{count} names")
+    return Report(count, f"{count} names")

@@ -48,7 +48,7 @@ def check(tree: Tree) -> Report:
         path, line, _ = finding.split(":", 2)
         return path, int(line)
 
-    return Report(f"{len(results)} sources", sorted(own, key=place))
+    return Report(len(results), f"{len(results)} sources", sorted(own, key=place))
 
 
 def main() -> None:

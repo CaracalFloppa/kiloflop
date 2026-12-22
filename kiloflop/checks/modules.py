@@ -11,17 +11,18 @@ from kiloflop.tools import dsd_path, run_program
 def check(tree: Tree) -> Report:
     game = tree.game
     if found := differences(game):
-        return Report("", [found])
+        return Report(0, "", [found])
     try:                                                # the modules are right here, so only a hash can be wrong
         run_program(dsd_path(game.toolchain), "check", "modules", "--fail", "--config-path",
                     game.build / "link" / "config" / "config.yaml")
     except UserError as error:
         config = game.dsd_config.relative_to(game.root).as_posix()
         wrong = [line for line in str(error).splitlines() if not line.endswith(": OK")]
-        return Report("", [f"Every module matches, but a `hash` in {config} is out of date. dsd says:", *wrong])
+        return Report(0, "", [f"Every module matches, but a `hash` in {config} is out of date. dsd says:", *wrong])
     if (game.build / f"{game.name}.nds").read_bytes() != game.read_rom():
-        return Report("", [f"build/{game.name}.nds is not the original ROM, although every program in it is. Its other "
-                           f"files come from {game.extracted_rom.relative_to(game.root).as_posix()}: delete that "
-                           "folder, and run `kiloflop setup` to unpack your ROM again."])
+        unpacked = game.extracted_rom.relative_to(game.root).as_posix()
+        return Report(0, "", [f"build/{game.name}.nds is not the original ROM, although every program in it is. Its "
+                              f"other files come from {unpacked}: delete that folder, and run `kiloflop setup` to "
+                              "unpack your ROM again."])
     programs = f"{len(game.modules)} modules{' and the ARM7 program' if game.arm7 else ''}"
-    return Report(f"{programs} match, and so does the ROM")
+    return Report(len(game.modules), f"{programs} match, and so does the ROM")

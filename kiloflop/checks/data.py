@@ -34,7 +34,7 @@ def check(tree: Tree) -> Report:
     paths.sort(key=lambda path: -(files / path).stat().st_size)
     with ProcessPoolExecutor(min(os.cpu_count() or 1, 8)) as pool:
         problems += sorted(filter(None, pool.map(partial(problem_with, package, files), paths, chunksize=8)))
-    return Report(f"{len(paths)} files", problems)
+    return Report(len(paths), f"{len(paths)} files", problems)
 
 
 def load(package: Path):

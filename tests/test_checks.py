@@ -1,8 +1,10 @@
 """What the checks find in a small game, and when they are run again. No compiler or ROM is needed."""
 from __future__ import annotations
 
+import json
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -162,13 +164,37 @@ class ChecksTest(unittest.TestCase):
         tree = Tree(Game.load(self.folder))
         by_name = {check.name: check for check in CHECKS}
         self.assertEqual(result_of(by_name["docs"], tree)[0], "passed")
-        self.assertEqual(result_of(by_name["modules"], tree), ("skipped", Report("needs your ROM")))
+        self.assertEqual(result_of(by_name["modules"], tree), ("skipped", Report(0, "needs your ROM")))
         self.assertEqual(result_of(by_name["format"], tree)[0], "skipped")
         self.write("words.toml", "[look\n")
         self.assertEqual(result_of(by_name["names"], tree)[0], "failed")
         self.write("words.toml", "")
         self.write("names.yaml", "functions:\n  - addr: 0x02000000\n")
         self.assertEqual(result_of(by_name["names"], tree)[0], "broken")
+
+    def test_a_check_that_looked_at_nothing_has_not_passed(self):
+        self.write(".clang-format", "BasedOnStyle: LLVM\n")
+        self.write(".clang-tidy", "")
+        config = self.folder / "kiloflop.toml"
+        config.write_text(config.read_text().replace("src/farm/*", "src/ranch/*"))
+        self.write("libraries.toml", "")
+        self.write("names.yaml", "functions:\n")
+        self.write("config/symbols.txt", "")
+        tree = Tree(Game.load(self.folder))
+        for check in CHECKS:
+            if check.name in ("format", "lint", "source", "names", "libraries"):
+                self.assertEqual(result_of(check, tree),
+                                 ("skipped", Report(0, f"needs {check.subject}, and found none")), check.name)
+
+    def test_what_was_skipped_is_said_at_the_end(self):
+        for check in CHECKS:
+            skipped = check.name in ("gcc", "data")
+            result = {"outcome": "skipped", "summary": "needs GCC"} if skipped else {"outcome": "passed", "summary": ""}
+            self.write(f"build/check/{check.name}.json", json.dumps({**result, "problems": []}))
+        report = subprocess.run([sys.executable, "-m", "kiloflop.checks.report"], cwd=self.folder, text=True,
+                                capture_output=True)
+        self.assertEqual(report.returncode, 0)
+        self.assertTrue(report.stdout.endswith("nobody looked: gcc (needs GCC), data (needs GCC).\n"), report.stdout)
 
     def test_an_exception_from_lint_has_a_reason(self):
         self.write(".clang-tidy", "")

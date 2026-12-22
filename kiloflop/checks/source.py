@@ -52,7 +52,7 @@ def check(tree: Tree) -> Report:
         problems += [f"{path}:{number}: {problem}" for number, problem in sorted(numbered)
                      if not is_excepted(lines, number, "source-ok")]
     problems += unused_sources(tree, files)
-    return Report(f"{len(files)} sources and headers", problems)
+    return Report(len(files), f"{len(files)} sources and headers", problems)
 
 
 def unused_sources(tree: Tree, files: list[str]) -> list[str]:

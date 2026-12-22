@@ -5,17 +5,19 @@
 ```
 modules    passed   13 modules and the ARM7 program match, and so does the ROM
 symbols    passed   19513 names
-gcc        passed   compiles with GCC 16.2.0 and links
+gcc        passed   369 sources compile with GCC 16.2.0 and link
 format     passed   808 files
 lint       failed   369 sources, 1 problem
 source     passed   808 sources and headers
-names      passed   symbols.txt and names.yaml agree, no replaced word is back
+names      passed   18204 names are the same in names.yaml, no replaced word in 2131 files
 libraries  passed   574 files from 12 libraries
 data       skipped  needs your ROM
 docs       passed   2165 links, 2192 files
 
 lint failed. When it passes: clang-tidy has nothing to say about the game's own code.
 src/farm/chicken.cpp:41: variable name 'n' is too short, expected at least 3 characters [readability-identifier-length]
+
+Skipped, so nobody looked: data (needs your ROM).
 ```
 
 Run it before you share a change. There is no quicker set of checks for daily use, because this one is quick: a check
@@ -26,7 +28,7 @@ ninja which files it read, in `build/check/<name>.d`.
 | --- | --- |
 | passed | It looked and found nothing |
 | failed | It found the problems below the table. The first 20 are shown, and `build/check/<name>.json` has all |
-| skipped | It can't be answered here, and the table says why. The other checks still count |
+| skipped | It can't be answered here, or it found nothing to look at. The last line of the output repeats what was skipped and why. The other checks still count |
 | broken | The check itself stopped with an error, which is a fault in Kiloflop. It counts as failed, and runs again every time |
 
 A source that doesn't compile stops ninja before the table, with the compiler's message.

@@ -17,18 +17,22 @@ RUN_AGAIN = "build/check/never-there"       # ninja runs a step every time while
 
 def result_of(check: Check, tree: Tree) -> tuple[str, Report]:
     if check.needs_rom and not tree.game.has_rom:
-        return "skipped", Report("needs your ROM")
+        return "skipped", Report(0, "needs your ROM")
     try:
         report = check.function()(tree)
     except Skipped as reason:
-        return "skipped", Report(str(reason))
+        return "skipped", Report(0, str(reason))
     except UserError as error:
-        return "failed", Report("", [str(error)])
+        return "failed", Report(0, "", [str(error)])
     except Exception:
         tree.seen.add(RUN_AGAIN)
-        return "broken", Report("this is a fault in Kiloflop. Please report it, with the lines below",
+        return "broken", Report(0, "this is a fault in Kiloflop. Please report it, with the lines below",
                                 [traceback.format_exc()])
-    return "failed" if report.problems else "passed", report
+    if report.problems:
+        return "failed", report
+    if not report.looked_at:
+        return "skipped", Report(0, f"needs {check.subject}, and found none")
+    return "passed", report
 
 
 def main() -> None:

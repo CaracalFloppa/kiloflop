@@ -13,14 +13,14 @@ Texture block (NNSG3dResTex, offsets from the block's start, its 8-byte header i
     0x08  texInfo      u32 VRAM key (0), u16 the texels' size / 8, u16 the dictionary (0x3C), u16 flag, u16 0,
                        u32 where the texels start
     0x18  tex4x4Info   the same and u32 where the 4x4 blocks' palette indexes start
-    0x2C  plttInfo     u32 VRAM key (0), u16 the colours' size / 8, u16 flag, u16 the palette dictionary, u16 0,
-                       u32 where the colours start
+    0x2C  plttInfo     u32 VRAM key (0), u16 the colors' size / 8, u16 flag, u16 the palette dictionary, u16 0,
+                       u32 where the colors start
     0x3C  the texture dictionary (an entry: u32 TEXIMAGE_PARAM, u32 the size before the converter rounded it up),
-          the palette dictionary (an entry: u16 the palette's offset / 8, u16 flag), the texels, the colours
+          the palette dictionary (an entry: u16 the palette's offset / 8, u16 flag), the texels, the colors
 
 Each texture decodes to a picture (`<name>.png`): an indexed PNG of its texels for the palette formats (palette4,
 palette16, palette256: the palette index; a3i5 / a5i3: the texel byte, the index in its low 5 / 3 bits, alpha in
-the rest), an RGBA PNG for direct colour. Its TEXIMAGE_PARAM bits are YAML; the palettes are colour lines. The
+the rest), an RGBA PNG for direct color. Its TEXIMAGE_PARAM bits are YAML; the palettes are color lines. The
 model's materials pair textures with palettes (MDL0), so a picture's palette is greys."""
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from __future__ import annotations
 import struct
 
 from . import png
-from .base import SAFE_PATH, Codec, DataError, colour_bytes, colours, items_of
+from .base import SAFE_PATH, Codec, DataError, color_bytes, colors, items_of
 
 NAME_SIZE = 16
 
@@ -121,14 +121,14 @@ TEX_FORMATS = {1: ("a3i5", 8), 2: ("palette4", 2), 3: ("palette16", 4), 4: ("pal
                7: ("direct", 16)}
 TEX_FORMAT_IDS = {name: k for k, (name, _bits) in TEX_FORMATS.items()}
 # TEXIMAGE_PARAM's flag bits: the YAML keys.
-TEX_FLAGS = {"repeat_s": 16, "repeat_t": 17, "flip_s": 18, "flip_t": 19, "colour0_transparent": 29}
+TEX_FLAGS = {"repeat_s": 16, "repeat_t": 17, "flip_s": 18, "flip_t": 19, "color0_transparent": 29}
 
 
 class TextureBlock(Codec):
     name = "nitro_tex"
     page = "nitro_3d"
     media = True
-    title = "Textures: each a picture, the palettes' colours"
+    title = "Textures: each a picture, the palettes' colors"
 
     def decode(self, data):
         block = b"TEX0" + struct.pack("<I", len(data) + 8) + data  # the offsets count from the block's start
@@ -166,7 +166,7 @@ class TextureBlock(Codec):
         for (off, flag), end, name in zip(pal_offsets, ends, pal_names, strict=True):
             if flag or end < off:
                 raise DataError(f"{self.name}: palette {name!r} is not one that Kiloflop lays out")
-            doc["palettes"].append({"name": name, "colours": colours(block[pltt_at + off * 8:pltt_at + end * 8])})
+            doc["palettes"].append({"name": name, "colors": colors(block[pltt_at + off * 8:pltt_at + end * 8])})
         return doc, files  # romdata.tree builds it again and compares
 
     def encode(self, doc, files):
@@ -194,10 +194,10 @@ class TextureBlock(Codec):
         for i, row in enumerate(items_of(doc, "palettes")):
             where = f"palettes[{i}]"
             if not isinstance(row, dict):
-                raise DataError(f"{where}: name and colours")
-            raw = colour_bytes(row.get("colours"), f"{where}.colours")
+                raise DataError(f"{where}: name and colors")
+            raw = color_bytes(row.get("colors"), f"{where}.colors")
             if len(raw) % 8:
-                raise DataError(f"{where}.colours: a multiple of 4 colours")
+                raise DataError(f"{where}.colors: a multiple of 4 colors")
             pal_names.append(row.get("name"))
             pal_entries.append(struct.pack("<HH", len(cols) // 8, 0))
             cols += raw
@@ -210,7 +210,7 @@ class TextureBlock(Codec):
         tex_at = pltt_dict_at + len(pltt_dict)
         pltt_at = tex_at + len(texels)
         if len(texels) // 8 > 0xFFFF or len(cols) // 8 > 0xFFFF:
-            raise DataError("the texels or the colours pass 512 KB")
+            raise DataError("the texels or the colors pass 512 KB")
         head = struct.pack("<IHHHHI", 0, len(texels) // 8, 0x3C, 0, 0, tex_at) + \
             struct.pack("<IHHHHII", 0, 0, 0x3C, 0, 0, pltt_at, pltt_at) + \
             struct.pack("<IHHHHI", 0, len(cols) // 8, 0, pltt_dict_at, 0, pltt_at)
