@@ -148,7 +148,7 @@ These outputs may be relied on:
 | `build/link/delinks/<source>.o` | The original of it, cut from the ROM, which objdiff calls "target" |
 | `build/link/config/config.yaml` | dsd's config for this link. Give this one to dsd, not the game's own |
 | `build/link/game.elf` | The linked game, with all symbols |
-| `build/link/game.elf.xMAP` | The linker's map: what each object gave to the game, and what was left out |
+| `build/link/game.elf.xMAP` | The linker's map: what each object gave to the game, and what was left out. `.text.chicken` is the `.text` of `chicken.o` |
 | `build/link/build/*.bin` | Each module |
 | `build/progress/report.json` | objdiff's comparison of every function, after `ninja progress` |
 | `build/compare.stamp` | Is newer than `game.elf` when every module matches |
