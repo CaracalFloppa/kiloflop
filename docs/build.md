@@ -113,7 +113,8 @@ ninja goes by the times of files, and so it misses two things:
   the next `ninja` builds everything again.
 
 Run one `ninja` at a time. When two build the same game, as when objdiff builds while you do, one of them can stop with an
-error about a file. Nothing is broken: run `ninja` again.
+error about a file: run `ninja` again. If every build then says "premature end of file; recovering" and takes long, the
+two have damaged ninja's own record, which it doesn't repair by itself. Run `ninja -t recompact` once.
 
 ## Adding to the build
 
