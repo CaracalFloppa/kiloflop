@@ -106,11 +106,11 @@ def make_plans(game: Game, files: list[LinkedFile]) -> tuple[dict[str, dict], li
                       "startup_sections": startup[source],
                       "objects": parts} for source, parts in objects.items()}
 
-    # Names that several sources define are `weak`. The others are still in the part cut from the ROM. dsd's own names
-    # (func_02001234) are left out. No source defines one of those before it claims the address, and leaving them out
-    # keeps names_elsewhere.json from changing at every claim.
+    # A name can have a copy in another source, and then it is `weak`. Or its copy is in no source yet, but in the part
+    # cut from the ROM. dsd's own names for things there (func_02001234) don't count: no source defines one of those,
+    # and without them names_elsewhere.json doesn't change each time a source claims some of that part.
     elsewhere = {symbol.name for rows in symbols.values() for symbol in rows
-                 if symbol.scope == "weak" or symbol not in placed and not AUTOMATIC_NAME.fullmatch(symbol.name)}
+                 if symbol.scope == "weak" or (symbol not in placed and not AUTOMATIC_NAME.fullmatch(symbol.name))}
     return plans, sorted(elsewhere)
 
 

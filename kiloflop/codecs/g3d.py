@@ -38,7 +38,7 @@ FIRST_DICTIONARY = 0x3C
 # ------------------------------------------------------------------------------------------------------- dictionaries
 
 def read_dict(block: bytes, at: int, where: str) -> tuple[list[bytes], list[str], int, int]:
-    """The dictionary at `at`: its entries, their names, its third number, and where it ends."""
+    """The dictionary at `at`: its entries, their names, a u16 that the DS doesn't use, and where it ends."""
     _, count, size, reserved, header_at = struct.unpack("<BBHHH", bytes_at(block, at, TREE_AT))
     entry_size, names_at = struct.unpack("<HH", bytes_at(block, at + header_at, 4))
     start = at + header_at + 4
@@ -72,7 +72,7 @@ def tree_nodes(keys: list[bytes]) -> list[tuple[int, int, int, int]]:
 
     So the names below a node agree in all bits above its own, and it is there because they differ in this one. Its
     entry is the first in the dictionary that differs there from the earliest of them. Node 0 stands for a name of
-    zeros, which counts as earlier than all others."""
+    zeros, which counts as earlier than all others, and looks at the highest bit there is, 127."""
     names = [0, *(int.from_bytes(key, "little") for key in keys)]       # entry 0 is names[1]
     nodes, node_of = [()], {0: 0}                       # node_of: a name's place in `names` -> the node of its entry
 
@@ -84,7 +84,7 @@ def tree_nodes(keys: list[bytes]) -> list[tuple[int, int, int, int]]:
         bit = max((names[place] ^ earliest).bit_length() for place in branch) - 1
         sides = [[place for place in branch if names[place] >> bit & 1 == side] for side in (0, 1)]
         first_to_differ = sides[1 - (earliest >> bit & 1)][0]
-        node = node_of[first_to_differ] = len(nodes)
+        node = node_of[first_to_differ] = len(nodes)    # known before its sides are made: one of them can lead to it
         nodes.append(())                                # it comes before the nodes below it
         nodes[node] = (bit, add(sides[0]), add(sides[1]), first_to_differ - 1)
         return node

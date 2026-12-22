@@ -41,7 +41,7 @@ source, `src/farm/chicken.cpp`.
 
 **1. Place.** dsd's `delinks.txt` says which addresses the file has, and `symbols.txt` says what is at each address.
 `place.py` collects what these say about `chicken.cpp` in `build/plan/src/farm/chicken.cpp.json`. Every source has a
-plan of its own, so a change to `symbols.txt` only makes new objects for the sources it is about.
+plan of its own, so a change to `symbols.txt` makes new objects only for the sources whose plan it changes.
 
 **2. Compile.** `compile.py` runs the original compiler, with the version and flags the config gives, and writes
 `build/obj/src/farm/chicken.cpp.o`. The compiler puts each function in a section of its own. It also lists the headers
@@ -89,14 +89,14 @@ for the ROM's header and to say whether the result is the original game.
 
 ## One source by itself
 
-objdiff shows a function again each time you save, and `kiloflop diff` whenever you ask. You may be running `ninja` at that
-moment. ninja keeps a record of what it has built, and two of them in one game's folder can damage that record. So
-neither of the two runs ninja. `one_source.py` takes the same steps, place, compile and fit, for the one source they
+objdiff builds a source again each time you save it, and `kiloflop diff` whenever you ask. You may be running `ninja` at
+that moment. ninja keeps a record of what it has built, and two of them in one game's folder can damage that record. So
+neither objdiff nor `kiloflop diff` runs ninja. `one_source.py` takes the same steps, place, compile and fit, for the one source they
 want. It reads only the source and the config, and writes in a folder of its own, `build/objdiff/`. The object is the
 same as the one ninja makes in `build/link/`. That takes about half a second.
 
 `kiloflop diff` cuts the originals out of the ROM for itself, too. objdiff shows those that `ninja` made: run it after a
-change in `symbols.txt` or `delinks.txt`.
+change in `symbols.txt` or `delinks.txt`. While `ninja` cuts them again, about a second, objdiff may not find them.
 
 ## What is built again
 

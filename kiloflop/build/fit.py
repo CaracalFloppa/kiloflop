@@ -16,6 +16,9 @@ Three things make this step necessary:
 - One source file can end up in several places, such as main memory and the fast ITCM. It then becomes several
   objects.
 
+An object is one file for the linker, and a module is a part of the game that is loaded as a whole: the main program, an
+overlay, or what is copied to the CPU's own fast memory (the ITCM for code, the DTCM for data).
+
 The compiler puts each function and each variable in a section of its own, so a section is what gets placed, named or
 left out here. What the config says about a source comes as its plan: place.py shows one.
 
@@ -64,10 +67,10 @@ RUN_AT_START = (".init", ".ctor")       # static constructors and the table that
 @dataclass(frozen=True)
 class ConfigName:
     """What symbols.txt calls something."""
-    name: str
+    full_name: str                      # as it is there: `_ZTV7Chicken@coop`, `coop$update`
+    source_name: str                    # as the compiler knows it: `_ZTV7Chicken`, `update`
     address: int
     binding: Binding
-    source_name: str                    # the compiler's name for it: without the file that `@coop` or `coop$` adds
 
 
 @dataclass(eq=False)
@@ -101,8 +104,8 @@ class Fitter:
         self.ranges = [read_range(part, area, self.file_name) for part in plan["objects"] for area in part["ranges"]]
         names = [name for area in self.ranges for name in area.names]
         self.known_names = {name.source_name for name in names}
-        # A copy with a `local` name is not the one the game uses. It only takes up space there, because it came with
-        # something else in its section.
+        # If the config names our copy, that is the one the game uses. But a `local` name marks a copy that nobody uses:
+        # it is only in the game because it came with something else in its section.
         self.names_elsewhere = names_elsewhere - {name.source_name for name in names if name.binding != Binding.LOCAL}
         self.symbols_in: dict[Section, list[Symbol]] = {section: [] for section in compiled.sections}
         for symbol in compiled.symbols:
@@ -120,7 +123,7 @@ class Fitter:
         """Say where each section goes. One that is missing from the result is left out of the game."""
         named = {section: place for section in self.compiled.sections if (place := self.named_place(section))}
         kept = self.with_everything_used([section for section in self.compiled.sections
-                                          if section in named or self.plan["keep_new"] and self.is_new(section)])
+                                          if section in named or (self.plan["keep_new"] and self.is_new(section))])
         places = {}
         # A new function goes in the range of the function before it. The first one starts in the source's first range.
         code_range = next((area for area in self.ranges if area.kind == CODE), None) or self.room_for_new(CODE)
@@ -146,7 +149,7 @@ class Fitter:
     def is_new(self, section: Section) -> bool:
         """Whether the section holds something that another file could use and the config doesn't know. The compiler
         writes each constructor and destructor twice, for a whole object (C1, D1) and for the base part of a larger one
-        (C2, D2). The game mostly uses one, so the config knows both if it has either."""
+        (C2, D2). The game mostly uses one of them, so neither is new if the config has the other."""
         usable = [symbol.name for symbol in self.symbols_in[section]
                   if symbol.is_named and symbol.binding == Binding.GLOBAL]
         return section.is_loaded and any(other_constructor(name) not in self.known_names for name in usable)
@@ -167,7 +170,8 @@ class Fitter:
     def place_data(self, sections: list[Section], kind: str) -> dict[Section, Place]:
         """Work out where the linker will put one kind of data. It fills this file's ranges in the order the compiler
         wrote the data, each piece right after the one before it. That finds a string's address without a name for it,
-        and the address then gives it the name it has in the config."""
+        and the address then gives it the name it has in the config. The addresses that the config has for named data
+        only say what is kept: if the order is wrong, the comparison with the ROM says so."""
         areas = [area for area in self.ranges if area.kind == kind] or [self.room_for_new(kind)]
         places, current, address = {}, 0, areas[0].start
         for section in sections:
@@ -182,10 +186,10 @@ class Fitter:
     def room_for_new(self, kind: str) -> PlannedRange:
         """Where code or data goes when the file had none of its kind. script.py gives every module such sections."""
         home = self.plan["objects"][0]
-        module, linked_as = home["module"], kind
-        if kind.startswith(".dtcm"):
-            module, linked_as = "dtcm", kind.removeprefix(".dtcm") or ".data"
-        return PlannedRange(home["object"], module, kind, f"{linked_as}.new.{module}")
+        module, section = home["module"], kind
+        if kind.startswith(".dtcm"):                    # the compiler's names for data there: .dtcm and .dtcm.bss
+            module, section = "dtcm", ".bss" if kind.endswith(".bss") else ".data"
+        return PlannedRange(home["object"], module, kind, f"{section}.new.{module}")
 
     # --------------------------------------------------------------------------------------- what things are called
 
@@ -195,7 +199,7 @@ class Fitter:
         return symbol.binding != Binding.LOCAL and symbol.name in self.names_elsewhere
 
     def final_name(self, symbol: Symbol) -> tuple[str, Binding]:
-        """What a symbol of this file is called in the linked game: the table at the top of this file."""
+        """What a symbol of this file is called in the linked game. This file's docstring has a table of the cases."""
         name, binding = symbol.name, Binding.LOCAL if self.is_kept_elsewhere(symbol) else symbol.binding
         place = self.places.get(symbol.section)
         if place and place.address is not None and symbol.is_named:
@@ -204,7 +208,7 @@ class Fitter:
             # A name that other files may use has to stay. Without one, whatever the config has here is as good.
             known = by_name or (here if symbol.binding != Binding.GLOBAL else [])
             if known:
-                name, binding = known[0].name, known[0].binding
+                name, binding = known[0].full_name, known[0].binding
         if binding == Binding.LOCAL and symbol in self.used_by_two_objects and not self.is_kept_elsewhere(symbol):
             if symbol.kind == SymbolKind.SECTION:
                 name = f"section{self.compiled.sections.index(symbol.section)}"
@@ -272,7 +276,7 @@ def read_range(part: dict, area: dict, file_name: str) -> PlannedRange:
                 labels[name] = address
             else:
                 source_name = name.removeprefix(f"{file_name}$").removesuffix(f"@{file_name}")
-                names.append(ConfigName(name, address, BINDINGS[scope], source_name))
+                names.append(ConfigName(name, source_name, address, BINDINGS[scope]))
     return PlannedRange(part["object"], part["module"], area["kind"], area["linked_as"], area["start"], area["end"],
                         names, labels)
 

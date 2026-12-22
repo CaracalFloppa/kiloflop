@@ -10,7 +10,7 @@
     script   write the linker script                              build/link/arm9.lcf
     link     join all of it into the game's modules               build/link/build/<module>.bin
     arm7     compile and link the program of the DS's second CPU  build/arm7/arm7.bin
-    compare  check every module against the ROM's                 what `ninja` does unless told otherwise
+    compare  check every module against the ROM's                 what a plain `ninja` ends with
     rom      pack the modules into a ROM                          `ninja rom`
 
 Each step is a file in kiloflop/build. More branches start from the same sources:
@@ -101,10 +101,11 @@ def step_code(*names: str) -> list[str]:
         file = waiting.pop()
         if file not in found and file.is_file():
             found.add(file)
-            for module, members in re.findall(r"^from (kiloflop[.\w]*) import (.*)", file.read_text("utf-8"), re.M):
+            imports = re.findall(r"^from (kiloflop[.\w]*) import (\([^)]*|.*)", file.read_text("utf-8"), re.M)
+            for module, members in imports:
                 source = package.parent.joinpath(*module.split("."))
                 waiting += [source.with_suffix(".py"), source / "__init__.py",
-                            *(source / f"{member}.py" for member in members.split(", "))]
+                            *(source / f"{member}.py" for member in re.findall(r"\w+", members))]
     return sorted(file.as_posix() for file in found)
 
 
@@ -308,8 +309,9 @@ def add_lint(ninja: NinjaFile, game: Game, sources: list[str]) -> list[str]:
 
 
 def add_checks(ninja: NinjaFile, game: Game, config: list[str], made_by: dict[str, list[str]]) -> None:
-    """`ninja check`. Each check says which files it read, and runs again when one of them changes. All read `config`.
-    `made_by` has the results of the build's steps, some of which a check may need."""
+    """`ninja check`. Each check says which files it read, in the form that GCC uses for headers, and runs again when
+    one of them changes. All read the files in `config`. `made_by` has the results of the build's steps, some of which a
+    check may need."""
     ninja.rule("check", [*step("checks/run"), "$check $out"], "Check $check", depfile="build/check/$check.d",
                deps="gcc")
     for check in CHECKS:

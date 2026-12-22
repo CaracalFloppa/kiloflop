@@ -9,11 +9,12 @@
     FAT   file table    u32 number of files, then for each: u32 place, u32 size, 8 zero bytes
     FILE  files         u32 number of files, 4 zero bytes, then the files, each at a multiple of 32
 
-SYMB and INFO start in the same way. All places in them count from the start of the block:
+Each block starts with its name, 4 bytes, and its u32 size. SYMB and INFO go on in the same way. All places in them
+count from the start of the block:
 
-    0x00  signature, u32 size
     0x08  u32 for each of the eight lists: where it is. Then 24 zero bytes
-    0x40  the lists     each u32 number of entries, and u32 for each: where its name or its record is, or 0 for none
+    0x40  the lists     each u32 number of entries, and u32 for each: where its name or its record is, or 0 for none.
+                        A sequence archive has two numbers in SYMB: its name, and a list of its sequences' names
 
 Entries refer to each other by number. In the YAML they do by label, if the other one has a label of its own. The files
 are beside the YAML, each with the label of the first entry that uses it as its name.
@@ -79,6 +80,7 @@ ENTRIES = {
                 Reserved(4)),
 }
 GROUP_ITEM = (Choice("type", {0: "sequence", 1: "bank", 2: "wave_archive", 3: "sequence_archive"}),
+              # Each type is the name of a list without its s.
               Bits("load", ("sequence", "bank", "wave", "sequence_archive")), Reserved(2), Number("index", 4))
 EXTENSIONS = {"sequences": "sseq", "sequence_archives": "ssar", "banks": "sbnk", "wave_archives": "swar",
               "streams": "strm"}
@@ -93,17 +95,17 @@ class SoundArchive(Codec):
     title = "Sound archive: the sequences, banks, wave archives and streams, by label"
 
     def decode(self, data):
-        signature, _, version, size, header_size, _, labels_at, _, entries_at, _, table_at, _, _, _ = \
-            HEADER.unpack(bytes_at(data, 0, HEADER.size))
+        signature, _, version, size, header_size, _, *blocks = HEADER.unpack(bytes_at(data, 0, HEADER.size))
+        labels_at, entries_at, table_at, _ = blocks[::2]                # between them are the blocks' sizes
         if (signature, size, header_size) != (SIGNATURE, len(data), HEADER.size):
             raise DataError("sdat: this is not a sound archive")
         lists = {}
         for index, name in enumerate(ENTRIES):
             places = list_places(data, entries_at, index)
-            labels = [label_at(data, place) for place in list_places(data, labels_at, index)] if labels_at else []
-            labels += [None] * (len(places) - len(labels))
+            names = [label_at(data, place) for place in list_places(data, labels_at, index)] if labels_at else []
+            names += [None] * (len(places) - len(names))
             lists[name] = [{"name": label, **read_entry(name, data, place)} if place else None
-                           for label, place in zip(labels, places, strict=False)]
+                           for label, place in zip(names, places, strict=False)]
         table = [u32s(data, table_at + 12 + 16 * number, 2) for number in range(u32(data, table_at + 8))]
         file_names = names_for_files(lists, len(table))
         labels = {name: labels_of(rows) for name, rows in lists.items()} | {"files": dict(enumerate(file_names))}
@@ -152,7 +154,6 @@ class SoundArchive(Codec):
 def list_places(data: bytes, block: int, index: int) -> list[int]:
     """Where each entry of one of a block's eight lists is in the file. 0 stands for none."""
     at = block + u32(data, block + 8 + 4 * index)
-    # In SYMB, the entry of a sequence archive is two numbers: its name, and a list of its sequences' names.
     step = 2 if list(ENTRIES)[index] == "sequence_archives" and data[block:block + 4] == b"SYMB" else 1
     return [block + place if place else 0 for place in u32s(data, at + 4, step * u32(data, at))[::step]]
 
