@@ -26,6 +26,7 @@ class CompareTest(unittest.TestCase):
         text = compare({"first": (0x100, 12), "second": (0x10C, 16)}, bytes(28))
         self.assertIn("first   src/pair.cpp", text)
         self.assertIn("8 bytes in the ROM, 12 in yours", text)
+        self.assertTrue(text.endswith("See it: kiloflop diff src/pair.cpp first"), text)
         self.assertNotIn("second", text)
 
     def test_functions_in_another_order(self):

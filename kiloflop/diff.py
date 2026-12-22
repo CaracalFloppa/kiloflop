@@ -80,7 +80,8 @@ def chosen(pairs: list, wanted: str, name: str) -> list:
     found = [pair for pair, own in zip(pairs, names, strict=True) if wanted in own]
     found = found or [pair for pair, own in zip(pairs, names, strict=True) if any(wanted in each for each in own)]
     if not found:
-        raise UserError(f"{name} has no function with {wanted} in its name.", f"List them: kiloflop diff {name}")
+        raise UserError(f"{name} has no function with {wanted} in its name. It has:",
+                        "\n".join(f"  {readable(original or yours)}" for original, yours in pairs))
     return found
 
 
@@ -111,8 +112,11 @@ def instruction(row: dict, function: dict) -> str:
     """One instruction, after its distance from the start of the function. Empty where the other side has one more."""
     if "instruction" not in row:
         return ""
-    offset = int(row["instruction"].get("address", 0)) - int(function.get("address", 0))
-    return f"{offset:4x}  {row['instruction']['formatted']}"
+    start = int(function.get("address", 0))
+    text, target = row["instruction"]["formatted"], row["instruction"].get("branch_dest")
+    if target:                                          # it counts from the start of the object
+        text = text.replace(f"0x{int(target):x}", f"0x{int(target) - start:x}")
+    return f"{int(row['instruction'].get('address', 0)) - start:4x}  {text}"
 
 
 def readable(symbol: dict) -> str:

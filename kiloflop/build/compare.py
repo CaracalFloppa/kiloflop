@@ -15,6 +15,12 @@ from kiloflop.game import Game
 SHOWN = 10                              # how many differences to list for a module
 
 
+@dataclass(frozen=True)
+class Difference:
+    symbol: DsdSymbol | None            # None when it is about the module as a whole
+    text: str
+
+
 @dataclass(eq=False)
 class ModuleComparison:
     module: Module
@@ -25,14 +31,14 @@ class ModuleComparison:
     files: list[DelinkedFile]
     start: int
 
-    def layout_differences(self) -> list[str]:
+    def layout_differences(self) -> list[Difference]:
         """What is missing or in the wrong place. The most telling kind only: a function of another size moves all
         that follows it."""
         present = [symbol for symbol in self.symbols if symbol.name in self.built_symbols]
         missing = [symbol for symbol in self.symbols
                    if symbol.name not in self.built_symbols and not is_numbered(symbol.name)]
         if missing:
-            return [f"{self.describe(symbol)}\n    is in symbols.txt, but the build has nothing of that name"
+            return [Difference(symbol, "is in symbols.txt, but the build has nothing of that name")
                     for symbol in missing]
         resized = []
         for symbol in present:
@@ -40,14 +46,15 @@ class ModuleComparison:
             if symbol.is_function and symbol.size and any(sizes) and symbol.size not in sizes:
                 resized.append(symbol)              # an assembled function has no size in its object
         if resized:
-            return [f"{self.describe(symbol)}\n    {symbol.size} bytes in the ROM, "
-                    f"{min(self.built_symbols[symbol.name].values())} in yours" for symbol in resized]
+            return [Difference(symbol, f"{symbol.size} bytes in the ROM, "
+                                       f"{min(self.built_symbols[symbol.name].values())} in yours")
+                    for symbol in resized]
         moved = next((symbol for symbol in present if symbol.address not in self.built_symbols[symbol.name]), None)
         if moved is None or self.moved_as_a_whole():
             return []
         address = min(self.built_symbols[moved.name])
-        return [f"{self.describe(moved)}\n    is at 0x{address:08x} in yours. What comes before it has another size, "
-                "or another order"]
+        return [Difference(moved, f"is at 0x{address:08x} in yours. What comes before it has another size, or another "
+                                  "order")]
 
     def moved_as_a_whole(self) -> bool:
         """Whether nothing is wrong with the module but that another one before it in memory grew or shrank."""
@@ -55,12 +62,11 @@ class ModuleComparison:
                      for symbol in self.symbols if symbol.name in self.built_symbols]
         return bool(distances and set.intersection(*distances) - {0})
 
-    def content_differences(self) -> list[str]:
+    def content_differences(self) -> list[Difference]:
         if self.built == self.original:
             return []
-        found = [f"{self.describe(symbol)}\n    has other contents, from 0x{address:08x}"
-                 for symbol, address in self.changed()]
-        return found or [f"  It has {len(self.built)} bytes, and the ROM's has {len(self.original)}."]
+        found = [Difference(symbol, f"has other contents, from 0x{address:08x}") for symbol, address in self.changed()]
+        return found or [Difference(None, f"It has {len(self.built)} bytes, and the ROM's has {len(self.original)}.")]
 
     def changed(self) -> list[tuple[DsdSymbol, int]]:
         """Each symbol with bytes of its own that differ, and the address of the first of them."""
@@ -74,10 +80,17 @@ class ModuleComparison:
             found.setdefault(symbol, address)
         return list(found.items())
 
-    def describe(self, symbol: DsdSymbol) -> str:
-        source = next((file.source for file in self.files for area in file.ranges
-                       if area.start <= symbol.address < area.end), "a part of the ROM that has no source yet")
-        return f"  {readable(symbol.name)}   {source}\n    0x{symbol.address:08x}  {symbol.name}"
+    def source_of(self, symbol: DsdSymbol) -> str | None:
+        return next((file.source for file in self.files if file.complete for area in file.ranges
+                     if area.start <= symbol.address < area.end), None)
+
+    def describe(self, difference: Difference) -> str:
+        symbol = difference.symbol
+        if symbol is None:
+            return f"  {difference.text}"
+        source = self.source_of(symbol) or "a part of the ROM that has no source yet"
+        return (f"  {readable(symbol.name)}   {source}\n    0x{symbol.address:08x}  {symbol.name}\n"
+                f"    {difference.text}")
 
 
 def readable(name: str) -> str:
@@ -126,15 +139,19 @@ def report(comparisons: list[ModuleComparison]) -> str:
     """What to look at first. One thing out of place changes every address that points past it, in all modules, so
     differences in contents only mean something once the layout is right."""
     differences = {comparison: found for comparison in comparisons if (found := comparison.layout_differences())}
-    advice = "Other differences are not shown: they can come from this one."
+    advice = ["Other differences are not shown: they can come from this one."]
     if not differences:
         differences = {comparison: found for comparison in comparisons if (found := comparison.content_differences())}
-        advice = ""
-    messages = []
+        advice = []
+    messages, commands = [], []
     for comparison, found in differences.items():
         more = [f"  and {len(found) - SHOWN} more"] if len(found) > SHOWN else []
-        messages.append("\n".join([f"{comparison.module.name} differs from the ROM:", *found[:SHOWN], *more]))
-    return "\n\n".join([*messages, advice]).rstrip()
+        messages.append("\n".join([f"{comparison.module.name} differs from the ROM:",
+                                   *map(comparison.describe, found[:SHOWN]), *more]))
+        commands += [f"See it: kiloflop diff {source} {readable(difference.symbol.name)}" for difference in found
+                     if difference.symbol and difference.symbol.is_function
+                     and (source := comparison.source_of(difference.symbol))]
+    return "\n\n".join([*messages, *advice, *commands[:1]])
 
 
 def main() -> None:
