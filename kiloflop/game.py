@@ -1,0 +1,182 @@
+"""What Kiloflop knows about a game: `kiloflop.toml` and `libraries.toml` in the game's repository.
+
+`Game.find()` reads them from the folder a command runs in, or the nearest one above it. Everything that differs from
+one game to the next is in those two files or in dsd's own config, never in Kiloflop's code.
+"""
+from __future__ import annotations
+
+import re
+import tomllib
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from pathlib import Path, PurePosixPath
+
+from kiloflop.errors import UserError
+from kiloflop.formats.dsd import Module, read_modules
+
+GAME_FILE = "kiloflop.toml"
+LIBRARIES_FILE = "libraries.toml"
+
+
+@dataclass(frozen=True)
+class CompileRule:
+    """How the sources that match a pattern are compiled.
+
+    Rules are tried in order and later ones win: `flags` replaces the flags so far, `extra_flags` adds to them, and a
+    missing `compiler` keeps the one so far.
+    """
+    files: tuple[str, ...]              # patterns such as "src/lib/msl/*.c", where * also matches folders
+    compiler: str | None = None         # a folder of the compiler package, "2.0/sp1p5"
+    flags: tuple[str, ...] | None = None
+    extra_flags: tuple[str, ...] = ()
+    original: str | None = None         # the folder the library's own sources came from
+    drop_unused: bool | None = None     # leave out functions and data that the game's config does not name
+
+    def matching_pattern(self, source: str) -> str | None:
+        return next((pattern for pattern in self.files if fnmatchcase(source, pattern)), None)
+
+    def original_folder(self, source: str, pattern: str) -> str:
+        """The folder that held `source` in its library's own repository, for the headers beside it."""
+        below_pattern = source[len(pattern.split("*")[0]):]
+        return PurePosixPath(self.original or "", below_pattern).parent.as_posix()
+
+
+@dataclass(frozen=True)
+class CompileSettings:
+    """What the rules come to for one source."""
+    compiler: str
+    flags: list[str]
+    drop_unused: bool
+
+
+def settings_for(source: str, rules: tuple[CompileRule, ...]) -> CompileSettings:
+    compiler, flags, drop_unused = "", [], False
+    for rule in rules:
+        pattern = rule.matching_pattern(source)
+        if pattern is None:
+            continue
+        added = [*(rule.flags or ()), *rule.extra_flags]
+        if rule.original:
+            added = [flag.replace("{original}", rule.original_folder(source, pattern)) for flag in added]
+        flags = added if rule.flags is not None else flags + added
+        compiler = rule.compiler or compiler
+        drop_unused = drop_unused if rule.drop_unused is None else rule.drop_unused
+    return CompileSettings(compiler, flags, drop_unused)
+
+
+@dataclass(frozen=True)
+class StartupSection:
+    """A section the SDK places in the block right after its start-up code, whichever module its file is in."""
+    source: str
+    section: str
+    label: str | None                   # a name for its address, where code in another module needs one
+
+
+@dataclass(frozen=True)
+class Arm7:
+    """How to rebuild the program of the DS's second CPU, which is all Nintendo's code."""
+    layout: Path                        # what goes where: see build/arm7.py
+    linker: str
+    link_flags: tuple[str, ...]
+    compile_rules: tuple[CompileRule, ...]
+
+    def compile_settings(self, source: str) -> CompileSettings:
+        return settings_for(source, self.compile_rules)
+
+
+@dataclass(frozen=True)
+class Game:
+    root: Path
+    name: str                           # short, for file names: "ioh"
+    title: str
+    rom: Path
+    rom_sha1: str
+    dsd_config: Path
+    linker: str
+    link_flags: tuple[str, ...]
+    irq_stack_size: int                 # what NitroSDK's linker script calls IRQSTACKSIZE and STACKSIZE
+    system_stack_size: int
+    startup: tuple[StartupSection, ...]
+    arm7: Arm7 | None
+    compile_rules: tuple[CompileRule, ...]
+
+    @classmethod
+    def find(cls, start: Path | None = None) -> Game:
+        folder = (start or Path.cwd()).resolve()
+        for root in (folder, *folder.parents):
+            if (root / GAME_FILE).is_file():
+                return cls.load(root)
+        raise UserError(f"No {GAME_FILE} in {folder} or any folder above it.", "Run this in a game's repository.")
+
+    @classmethod
+    def load(cls, root: Path) -> Game:
+        settings = read_toml(root / GAME_FILE)
+        libraries = read_toml(root / LIBRARIES_FILE) if (root / LIBRARIES_FILE).is_file() else {}
+        flag_sets = settings.get("flags", {})
+
+        def rule(table: dict, drop_unused: bool | None = None) -> CompileRule:
+            flags = expand_flags(table["flags"], flag_sets) if "flags" in table else None
+            return CompileRule(tuple(table["files"]), table.get("compiler"), flags,
+                               expand_flags(table.get("extra_flags", ()), flag_sets), table.get("original"),
+                               table.get("drop_unused", drop_unused))
+
+        try:
+            game, link = settings["game"], settings["link"]
+            rules = [rule({"files": ["*"], **settings["compile"]})]
+            rules += [rule(table, drop_unused=True) for library in libraries.get("library", ())
+                      for table in library.get("build", ())]
+            rules += [rule(table) for table in settings.get("exception", ())]
+            arm7 = settings.get("arm7")
+            return cls(
+                root=root, name=game["name"], title=game["title"], rom=root / game["rom"], rom_sha1=game["rom_sha1"],
+                dsd_config=root / game["dsd_config"], linker=link["linker"], link_flags=tuple(link["flags"]),
+                irq_stack_size=link["irq_stack_size"], system_stack_size=link["system_stack_size"],
+                startup=tuple(StartupSection(row["source"], row["section"], row.get("label"))
+                              for row in link.get("startup", ())),
+                arm7=arm7 and Arm7(root / arm7["layout"], arm7["linker"], tuple(arm7["link_flags"]),
+                                   tuple(rule(table) for table in arm7["build"])),
+                compile_rules=tuple(rules))
+        except KeyError as missing:
+            raise UserError(f"{GAME_FILE} or {LIBRARIES_FILE} lacks the setting {missing}.",
+                            "Kiloflop's docs/config.md describes every setting.") from None
+
+    @property
+    def modules(self) -> list[Module]:
+        return read_modules(self.dsd_config)
+
+    @property
+    def extracted_rom(self) -> Path:
+        """The folder dsd unpacked the ROM into."""
+        location = re.search(r"^rom_config: (\S+)$", self.dsd_config.read_text(), re.M)
+        return (self.dsd_config.parent / location[1]).resolve().parent
+
+    @property
+    def build(self) -> Path:
+        return self.root / "build"
+
+    @property
+    def toolchain(self) -> Path:
+        return self.root / "toolchain"
+
+    def compile_settings(self, source: str) -> CompileSettings:
+        return settings_for(source, self.compile_rules)
+
+
+def read_toml(path: Path) -> dict:
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as error:
+        raise UserError(f"{path.name} is not valid TOML: {error}") from None
+
+
+def expand_flags(flags: list[str], flag_sets: dict[str, list[str]]) -> tuple[str, ...]:
+    """Replace each "@name" with the flags `[flags]` lists under that name."""
+    expanded: list[str] = []
+    for flag in flags:
+        if not flag.startswith("@"):
+            expanded.append(flag)
+        elif flag[1:] in flag_sets:
+            expanded += expand_flags(flag_sets[flag[1:]], flag_sets)
+        else:
+            raise UserError(f'The flags "{flag}" are used, but [flags] in {GAME_FILE} does not list them.')
+    return tuple(expanded)

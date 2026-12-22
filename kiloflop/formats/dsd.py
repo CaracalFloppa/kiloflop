@@ -1,0 +1,93 @@
+"""The text files ds-decomp (dsd) keeps a game's layout in. Its own documentation describes each format in full.
+
+    config.yaml     the game's modules: the main program (`main`), `itcm`, `dtcm` and the overlays (`ov000`, ...)
+    delinks.txt     one a module: which addresses belong to which source file
+    symbols.txt     one a module: the name and address of each function and variable
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Module:
+    name: str                           # main, itcm, dtcm, ov000, ...
+    binary: Path                        # where the linker writes it
+    delinks: Path
+    symbols: Path
+
+
+@dataclass(frozen=True)
+class Range:
+    """Addresses of one section: from `start` up to, not including, `end`."""
+    section: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class DelinkedFile:
+    path: str                           # as written, `src/system/sprite@0203e0cc.cpp`
+    complete: bool                      # built from source, not taken from the ROM
+    ranges: tuple[Range, ...]
+
+    @property
+    def source(self) -> str:
+        """The file to compile. A source whose code is not in one piece has several entries, told apart by an
+        `@address` after the name."""
+        return re.sub(r"@[0-9a-f]{8}(\.\w+)$", r"\1", self.path)
+
+
+@dataclass(frozen=True)
+class DsdSymbol:
+    name: str
+    address: int
+    size: int | None
+    is_function: bool
+    scope: str                          # "global", "local" or "weak"
+
+
+def read_modules(config: Path) -> list[Module]:
+    """The modules config.yaml lists, in the order the linker places them."""
+    modules, fields = [], {}
+    for key, value in re.findall(r"^[\s-]*(name|object|delinks|symbols): (\S+)$", config.read_text(), re.M):
+        fields[key] = value
+        if len(fields) == 4:
+            modules.append(Module(fields["name"], *(config.parent / fields[key]
+                                                    for key in ("object", "delinks", "symbols"))))
+            fields = {}
+    return modules
+
+
+RANGE = re.compile(r"^\s+(\.\S+)\s+start:0x([0-9a-fA-F]+)\s+end:0x([0-9a-fA-F]+)", re.M)
+
+
+def read_delinks(path: Path) -> tuple[list[Range], list[DelinkedFile]]:
+    """A module's own sections, then the files its addresses are divided between."""
+    header, *blocks = re.split(r"^(?=\S.*:\s*$)", path.read_text(), flags=re.M)
+
+    def ranges(text: str) -> tuple[Range, ...]:
+        return tuple(Range(section, int(start, 16), int(end, 16)) for section, start, end in RANGE.findall(text))
+
+    files = []
+    for block in blocks:
+        name, _, body = block.partition("\n")
+        files.append(DelinkedFile(name.rstrip()[:-1], bool(re.search(r"^\s+complete\s*$", body, re.M)), ranges(body)))
+    return list(ranges(header)), files
+
+
+SYMBOL_LINE = re.compile(r"^(\S+) kind:(\w+)(?:\(([^)]*)\))? addr:0x([0-9a-fA-F]+)(.*)$", re.M)
+
+
+def read_symbols(path: Path) -> list[DsdSymbol]:
+    symbols = []
+    for name, kind, details, address, flags in SYMBOL_LINE.findall(path.read_text()):
+        if kind == "label" or details == "byte[0]":     # names for a place inside something else
+            continue
+        size = re.search(r"size=0x([0-9a-fA-F]+)", details)
+        scope = "local" if " local" in flags else "weak" if " weak" in flags else "global"
+        symbols.append(DsdSymbol(name, int(address, 16), int(size[1], 16) if size else None, kind == "function",
+                                 scope))
+    return symbols

@@ -1,0 +1,132 @@
+"""Step 1 of the build: decide where every source file's code and data go.
+
+dsd's config says which addresses belong to each source, and what is at each address. This step turns that into one
+small plan per source, `build/plan/<source>.json`, and rewrites a plan only when it changes. Editing a line of
+`symbols.txt` therefore rebuilds the one object it is about.
+
+It also writes the copy of dsd's config that the link reads, in `build/link/config/`. The linker tells objects apart
+by file name alone, so in that copy no two files share a name.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from kiloflop.files import write_if_changed
+from kiloflop.formats.dsd import DelinkedFile, Module, Range, read_delinks, read_symbols
+from kiloflop.game import Game
+
+# The compiler puts data meant for the DTCM (the CPU's fast data memory) in sections of its own.
+DTCM_SECTIONS = {".data": ".dtcm", ".bss": ".dtcm.bss"}
+
+
+@dataclass(frozen=True)
+class LinkedFile:
+    """One entry of a module's delinks.txt, and the path it is linked under."""
+    module: Module
+    entry: DelinkedFile
+    link_path: str
+
+    @property
+    def object_path(self) -> str:
+        """Where its object goes, inside build/link."""
+        return PurePosixPath(self.link_path).with_suffix(".o").as_posix()
+
+
+def linked_files(modules: list[Module]) -> list[LinkedFile]:
+    """Every file of the game. A file whose name is taken gets its module's added: `util.c`, then `util@ov008.c`.
+
+    Names that differ only in upper and lower case count as the same, as they do for a Windows program.
+    """
+    taken, files = set(), []
+    for module in modules:
+        for entry in read_delinks(module.delinks)[1]:
+            path = PurePosixPath(entry.path)
+            if path.stem.lower() in taken:
+                path = path.with_name(f"{path.stem}@{module.name}{path.suffix}")
+            taken.add(path.stem.lower())
+            files.append(LinkedFile(module, entry, path.as_posix()))
+    return files
+
+
+def write_plans(game: Game, files: list[LinkedFile]) -> None:
+    symbols = {module.name: read_symbols(module.symbols) for module in game.modules}
+    startup = defaultdict(list)
+    for row in game.startup:
+        startup[row.source].append(row.section)
+
+    objects = defaultdict(list)
+    for file in files:
+        if file.entry.complete:
+            objects[file.entry.source].append({
+                "object": file.object_path,
+                "module": file.module.name,
+                "ranges": [plan_range(file.module, area) for area in file.entry.ranges],
+                "symbols": [[symbol.address, symbol.name, symbol.scope] for symbol in symbols[file.module.name]
+                            if any(area.start <= symbol.address < area.end for area in file.entry.ranges)],
+            })
+    for source, parts in objects.items():
+        plan = {
+            "keep_new": not game.compile_settings(source).drop_unused,
+            "startup_sections": startup[source],
+            "objects": parts,
+        }
+        write_if_changed(game.build / "plan" / f"{source}.json", json.dumps(plan, indent=1))
+    shared = sorted({symbol.name for rows in symbols.values() for symbol in rows if symbol.scope == "weak"})
+    write_if_changed(game.build / "plan" / "shared_names.json", json.dumps(shared, indent=0))
+
+
+def plan_range(module: Module, area: Range) -> dict:
+    """A range, with the name the compiler gives such a section and the name the linker script knows it by."""
+    compiled = "." + area.section.split(".")[1]         # a module may split .rodata into .rodata.first, .rodata.second
+    if module.name == "dtcm":
+        compiled = DTCM_SECTIONS[compiled]
+    return {"compiled": compiled, "linked": area.section, "start": area.start, "end": area.end}
+
+
+def write_link_config(game: Game, files: list[LinkedFile]) -> None:
+    """Copy dsd's config into build/link/config, with each file's `link_path` and with all output in build/link."""
+    folder = game.build / "link" / "config"
+    link_paths = {(file.module.name, file.entry.path): file.link_path for file in files}
+    for module in game.modules:
+        lines = module.delinks.read_text(encoding="utf-8").splitlines()
+        lines = [f"{link_paths[module.name, line.rstrip()[:-1]]}:" if line[:1].strip() else line for line in lines]
+        write_if_changed(folder / f"{module.name}.delinks.txt", "\n".join(lines) + "\n")
+
+    module_name = ""
+
+    def new_value(line: re.Match) -> str:
+        nonlocal module_name
+        before, key, value = line.groups()
+        if key == "name":
+            module_name = value
+        elif key == "build_path":
+            value = ".."
+        elif key == "delinks_path":
+            value = "../delinks"
+        elif key == "object":
+            value = f"../build/{PurePosixPath(value).name}"
+        elif key == "delinks":
+            value = f"{module_name}.delinks.txt"
+        else:
+            value = Path(os.path.relpath(game.dsd_config.parent / value, folder)).as_posix()
+        return f"{before}{key}: {value}"
+
+    keys = "name|rom_config|build_path|delinks_path|object|delinks|symbols|relocations"
+    config = re.sub(rf"^([\s-]*)({keys}): (\S+)$", new_value, game.dsd_config.read_text(encoding="utf-8"), flags=re.M)
+    write_if_changed(folder / "config.yaml", config)
+
+
+def main() -> None:
+    game = Game.load(Path.cwd())
+    files = linked_files(game.modules)
+    write_plans(game, files)
+    write_link_config(game, files)
+
+
+if __name__ == "__main__":
+    main()
