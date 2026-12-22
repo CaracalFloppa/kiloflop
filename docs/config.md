@@ -85,6 +85,7 @@ Optional. Without `[arm7]`, the ROM gets the original's.
 ```toml
 [arm7]
 layout = "config/arm7/layout.txt"       # what goes where: build/arm7.py describes this file
+symbols = "config/arm7/symbols.txt"     # optional: its names and addresses, for `ninja check`
 linker = "2.0/sp1p2"
 link_flags = ["-proc", "arm7tdmi", "-m", "_start"]
 irq_stack_size = 0x400

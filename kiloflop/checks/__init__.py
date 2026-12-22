@@ -52,7 +52,7 @@ CHECKS = (
     Check("modules", "Every ARM9 module, the ARM7 program and the ROM are the original's, byte for byte.",
           "modules in dsd's config", after=("link", "arm7", "rom"), needs_rom=True),
     Check("symbols", "Every name in symbols.txt is at its address in the linked game.", "names in symbols.txt",
-          after=("link",), needs_rom=True),
+          after=("link", "arm7"), needs_rom=True),
     Check("gcc", "The game's own code compiles with GCC, and the GCC build links.", OWN_SOURCES,
           after=("gcc",)),
     Check("format", "clang-format would change nothing.", OWN_SOURCES),

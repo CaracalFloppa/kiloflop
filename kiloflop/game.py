@@ -99,6 +99,7 @@ class CheckSettings:
 class Arm7:
     """How to rebuild the program of the DS's second CPU, which is all Nintendo's code."""
     layout: Path                        # what goes where: see build/arm7.py
+    symbols: Path | None                # the names and addresses of what is in it, as dsd writes them
     linker: str
     link_flags: tuple[str, ...]
     irq_stack_size: int
@@ -166,7 +167,8 @@ class Game:
                 irq_stack_size=link["irq_stack_size"], system_stack_size=link["system_stack_size"],
                 startup=tuple(StartupSection(row["source"], row["section"], row.get("label"))
                               for row in link.get("startup", ())),
-                arm7=arm7 and Arm7(root / arm7["layout"], arm7["linker"], tuple(arm7["link_flags"]),
+                arm7=arm7 and Arm7(root / arm7["layout"], root / arm7["symbols"] if "symbols" in arm7 else None,
+                                   arm7["linker"], tuple(arm7["link_flags"]),
                                    arm7["irq_stack_size"], arm7["system_stack_size"],
                                    tuple(rule(table) for table in arm7["build"])),
                 compile_rules=(*rules, *exceptions), exceptions=tuple(exceptions),
