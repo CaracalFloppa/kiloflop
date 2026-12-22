@@ -12,7 +12,7 @@ from kiloflop.checks.tree import Tree
 from kiloflop.errors import UserError, run
 from kiloflop.game import Game
 
-NEVER_THERE = "build/check/again"       # ninja runs a step again until the files it read exist
+RUN_AGAIN = "build/check/never-there"       # ninja runs a step every time while a file it read is missing
 
 
 def result_of(check: Check, tree: Tree) -> tuple[str, Report]:
@@ -25,7 +25,7 @@ def result_of(check: Check, tree: Tree) -> tuple[str, Report]:
     except UserError as error:
         return "failed", Report("", [str(error)])
     except Exception:
-        tree.seen.add(NEVER_THERE)
+        tree.seen.add(RUN_AGAIN)
         return "broken", Report("this is a fault in Kiloflop. Please report it, with the lines below",
                                 [traceback.format_exc()])
     return "failed" if report.problems else "passed", report

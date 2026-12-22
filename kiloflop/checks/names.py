@@ -31,7 +31,7 @@ from fnmatch import fnmatchcase
 import yaml
 
 from kiloflop.build.place import AUTOMATIC_NAME
-from kiloflop.checks import Report
+from kiloflop.checks import Report, Skipped
 from kiloflop.checks.text import is_excepted
 from kiloflop.checks.tree import Tree, path_in
 from kiloflop.errors import UserError
@@ -41,6 +41,8 @@ from kiloflop.game import read_toml
 
 def check(tree: Tree) -> Report:
     settings = tree.game.checks
+    if not settings.names and not settings.words:
+        raise Skipped("the game has no list of names or of words")
     problems, summary = [], []
     if settings.names:
         problems += disagreements(tree)
@@ -80,7 +82,7 @@ def replaced_words(tree: Tree) -> list[str]:
     anywhere = re.compile("|".join(map(re.escape, words)) or r"(?!)", re.I)
     names = config.get("names", {})
     parts = config.get("parts", {})
-    look = config["look"]
+    look = {"files": tree.game.checks.own_code, **config.get("look", {})}
 
     @functools.cache                    # a name stands in many places
     def correction(name: str) -> str | None:

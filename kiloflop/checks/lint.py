@@ -27,6 +27,8 @@ CLANG_ONLY = ["--target=armv5te-none-eabi", "-mcpu=arm946e-s", "-mfloat-abi=soft
 # templates that nobody uses.
 CLANG_ONLY_CPP = ["-std=gnu++11", "-fdelayed-template-parsing"]
 
+UNEXPLAINED = re.compile(r"\bNOLINT(?!END)\w*(?:\([^)]*\))?(?!:\s*\S)(?![\w(])")     # clang-tidy itself wants none
+
 
 def clang_flags(source: str, flags: list[str]) -> list[str]:
     return [*language_flags(source, flags), *CLANG_ONLY, *([] if source.endswith(".c") else CLANG_ONLY_CPP)]
@@ -36,7 +38,10 @@ def check(tree: Tree) -> Report:
     if not tree.files(".clang-tidy"):
         raise Skipped("the game has no .clang-tidy")
     results = [path for source in tree.own_code() if (path := tree.game.build / "lint" / f"{source}.txt").is_file()]
-    findings = {finding for path in results for finding in path.read_text(encoding="utf-8").splitlines()}
+    findings = {f"{path}:{number}: give the reason after this NOLINT, as in `// NOLINT(rule): the reason`"
+                for path in tree.own_code() for number, line in enumerate(tree.read(path).split("\n"), 1)
+                if UNEXPLAINED.search(line)}
+    findings |= {finding for path in results for finding in path.read_text(encoding="utf-8").splitlines()}
     own = {finding for finding in findings if tree.game.is_own_code(finding.split(":")[0])}
 
     def place(finding: str) -> tuple[str, int]:

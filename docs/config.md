@@ -112,11 +112,11 @@ data_formats = "tools/farm_data"                # the Python package that reads 
 | --- | --- |
 | `own_code` | The code that `gcc`, `format`, `lint` and `source` look at. Without it, all of `src/` |
 | `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program |
-| `words` | Three tables of words with their replacements: `checks/names.py` describes them |
+| `words` | A TOML file: words, names and parts of names with their replacements, and where to look for them. `checks/names.py` describes its tables |
 | `data_formats` | A package with the functions that `checks/data.py` describes |
 
 A check with nothing to go by is skipped: `format` without a `.clang-format`, `lint` without a `.clang-tidy`, `data`
-without `data_formats`.
+without `data_formats`, `names` without `names` and `words`.
 
 ## `requirements.txt`
 

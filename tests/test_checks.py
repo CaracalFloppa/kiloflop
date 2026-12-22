@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kiloflop.checks import CHECKS, Report, docs, format, libraries, names, source
+from kiloflop.checks import CHECKS, Report, docs, format, libraries, lint, names, source
 from kiloflop.checks.run import result_of
 from kiloflop.checks.tree import Tree
 from kiloflop.errors import UserError
@@ -167,7 +167,15 @@ class ChecksTest(unittest.TestCase):
         self.write("words.toml", "[look\n")
         self.assertEqual(result_of(by_name["names"], tree)[0], "failed")
         self.write("words.toml", "")
+        self.write("names.yaml", "functions:\n  - addr: 0x02000000\n")
         self.assertEqual(result_of(by_name["names"], tree)[0], "broken")
+
+    def test_an_exception_from_lint_has_a_reason(self):
+        self.write(".clang-tidy", "")
+        self.write("src/farm/hen.cpp", "int a; // NOLINT(some-rule): the formula's letter\n"
+                   "int b; // NOLINT(some-rule)\nint c; // NOLINT\n// NOLINTBEGIN(some-rule): a\n// NOLINTEND\n")
+        self.assertEqual([problem.split(": ")[0] for problem in self.problems(lint)],
+                         ["src/farm/hen.cpp:2", "src/farm/hen.cpp:3"])
 
     def test_the_layout_of_the_code(self):
         self.write(".clang-format", "BasedOnStyle: LLVM\n")

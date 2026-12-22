@@ -32,7 +32,7 @@ FLAGS = ["-nostdlib", "--gc-sections", "--use-blx", "--no-demangle",
 def link(folder: Path, game: Game) -> None:
     sources = sorted({file.entry.source for file in linked_files(game.modules)
                       if file.entry.complete and game.is_own_code(file.entry.source)})
-    report_errors(folder, sources)
+    stop_on_errors(folder, sources)
     if not game.has_rom:
         return                          # a part of what is linked comes out of the ROM
 
@@ -65,7 +65,7 @@ def link(folder: Path, game: Game) -> None:
     shutil.copytree(game.build / "link" / "config", folder / "config", dirs_exist_ok=True)      # rom.py reads it
 
 
-def report_errors(folder: Path, sources: list[str]) -> None:
+def stop_on_errors(folder: Path, sources: list[str]) -> None:
     errors = [text for source in sources
               if (text := (folder / "obj" / f"{source}.errors").read_text(encoding="utf-8"))]
     if errors:
