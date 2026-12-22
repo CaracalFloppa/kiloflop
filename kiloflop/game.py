@@ -169,7 +169,7 @@ class Game:
     @property
     def extracted_rom(self) -> Path:
         """The folder dsd unpacked the ROM into."""
-        location = re.search(r"^rom_config: (\S+)$", self.dsd_config.read_text(), re.M)
+        location = re.search(r"^rom_config: (\S+)$", self.dsd_config.read_text(encoding="utf-8"), re.M)
         return Path(os.path.normpath(self.dsd_config.parent / location[1])).parent
 
     @property

@@ -28,11 +28,12 @@ function it calls. This is what happens to `src/farm/chicken.cpp`.
 
 **1. Place.** dsd's `delinks.txt` says which addresses the file has, and `symbols.txt` says what is at each address.
 `place.py` collects what these say about `chicken.cpp` in `build/plan/src/farm/chicken.cpp.json`. Every source has a
-plan of its own so that a change to `symbols.txt` only affects the sources it is about.
+plan of its own, so a change to `symbols.txt` only makes new objects for the sources it is about.
 
 **2. Compile.** `compile.py` runs the original compiler, with the version and flags the config gives, and writes
 `build/obj/src/farm/chicken.cpp.o`. The compiler puts each function in a section of its own. It also lists the headers
-it read, and ninja compiles the file again when one of them changes.
+it read, in `chicken.cpp.d`, and ninja compiles the file again when one of them changes. A `.s` file goes through the
+assembler instead, and may take tables from the unpacked ROM with `.incbin`.
 
 **3. Fit.** That object is not yet what was in the game:
 
@@ -64,7 +65,8 @@ functions. It reports sizes and addresses first: one function that is 4 bytes lo
 `arm7.py` links it and compares it by itself.
 
 **ROM.** `ninja rom` packs the modules with the original's pictures, sounds and text. It does not need the comparison
-to succeed, so it also packs a game you have changed.
+to succeed, so it also packs a game you have changed. It says whether the result is the original game, and needs your
+dump of the game for that.
 
 ## What is built again
 
@@ -78,16 +80,16 @@ to succeed, so it also packs a game you have changed.
 | A flag in `kiloflop.toml` | `build.ninja` is written again, then compile for the sources whose flags changed |
 
 A step that writes the same output as before stops the chain. A changed comment, for example, compiles one file and
-goes no further.
+goes no further. Changed flags count as a change because ninja keeps the command of every step it ran.
 
 ## Adding to the build
 
-A new part of Kiloflop needs three things from this one:
+A new part of Kiloflop needs to know three things:
 
 - `Game.find()` in `game.py` gives the game's settings. `Game.modules` lists the modules with their dsd files.
 - `linked_files(game.modules)` in `build/place.py` lists every part of every source: its module, its addresses and the
   object it becomes. `read_delinks` and `read_symbols` in `formats/dsd.py` read the files themselves.
-- `write_graph` in `graph.py` is where steps are added. A step is a Python module with a `main()`, an `argparse`
+- `write_graph` in `graph.py`, here in Kiloflop, is where steps are added. A game can't add its own. A step is a Python module with a `main()`, an `argparse`
   command line, and a `ninja.rule` and `ninja.edge` in the graph. The edge must name every file the step reads.
 
 These outputs may be relied on:

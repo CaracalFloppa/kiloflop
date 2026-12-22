@@ -48,8 +48,11 @@ def linked_files(modules: list[Module]) -> list[LinkedFile]:
     for module in modules:
         for entry in read_delinks(module.delinks)[1]:
             path = PurePosixPath(entry.path)
-            if path.stem.lower() in taken:
-                path = path.with_name(f"{path.stem}@{module.name}{path.suffix}")
+            name, copies = path.stem, 1
+            while path.stem.lower() in taken:
+                number = f"-{copies}" if copies > 1 else ""
+                path = path.with_name(f"{name}@{module.name}{number}{path.suffix}")
+                copies += 1
             taken.add(path.stem.lower())
             files.append(LinkedFile(module, entry, path.as_posix()))
     return files

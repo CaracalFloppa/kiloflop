@@ -131,8 +131,9 @@ class Fitter:
                 if section in kept and section.name not in self.plan["startup_sections"]]
 
     def place_data(self, sections: list[Section], kind: str) -> dict[Section, Place]:
-        """Lay out one kind of data in this file's ranges, in the order the compiler wrote it. Most data has no name
-        in the config: a string is found by its place between its neighbours."""
+        """Work out where the linker will put one kind of data. It fills this file's ranges in the order the compiler
+        wrote the data, each piece right after the one before it. That finds a string's address without a name for it,
+        and the address then gives it the name it has in the config."""
         areas = [area for area in self.ranges if area.compiled == kind] or [self.room_for_new(kind)]
         places, current, address = {}, 0, areas[0].start
         for section in sections:

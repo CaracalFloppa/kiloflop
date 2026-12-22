@@ -34,9 +34,11 @@ class ModuleComparison:
         if missing:
             return [f"{self.describe(symbol)}\n    is in symbols.txt, but the build has nothing of that name"
                     for symbol in missing]
-        resized = [symbol for symbol in present             # assembled functions have no size in the object
-                   if symbol.is_function and symbol.size not in (sizes := self.built_symbols[symbol.name].values())
-                   and any(sizes)]
+        resized = []
+        for symbol in present:
+            sizes = self.built_symbols[symbol.name].values()
+            if symbol.is_function and symbol.size and any(sizes) and symbol.size not in sizes:
+                resized.append(symbol)              # an assembled function has no size in its object
         if resized:
             return [f"{self.describe(symbol)}\n    {symbol.size} bytes in the ROM, "
                     f"{min(self.built_symbols[symbol.name].values())} in yours" for symbol in resized]

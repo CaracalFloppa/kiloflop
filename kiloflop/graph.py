@@ -83,7 +83,7 @@ def write_graph(game: Game) -> None:
     ninja.rule("graph", [quote(sys.executable), "-m", "kiloflop", "graph"], "Write build.ninja", generator="1",
                restat="1")
     arm7_layout = [game.arm7.layout.relative_to(game.root).as_posix()] if game.arm7 else []
-    ninja.edge(["build.ninja"], "graph", [*settings, *(path for path in config if path.endswith("delinks.txt"))],
+    ninja.edge(["build.ninja"], "graph", [*settings, *(path for path in config if not path.endswith("symbols.txt"))],
                [*arm7_layout, *step_files("graph", "game", "build/place", "build/arm7", "formats/dsd")])
 
     # place
@@ -92,7 +92,7 @@ def write_graph(game: Game) -> None:
         if file.entry.complete:
             parts[file.entry.source].append(f"build/link/{file.object_path}")
     for rule in game.exceptions:
-        if not any(rule.matching_pattern(source) for source in parts):
+        if not any(rule.matching_pattern(file.entry.source) for file in files):
             raise UserError(f"An [[exception]] in {GAME_FILE} is for {', '.join(rule.files)}, but the game has no such "
                             "source.", "Correct the path, or take the exception out.")
     plans = {source: f"build/plan/{source}.json" for source in parts}
@@ -114,7 +114,7 @@ def write_graph(game: Game) -> None:
                restat="1")
     for source, objects in parts.items():
         ninja.edge(objects, "fit", [f"build/obj/{source}.o", plans[source]],
-                   ["build/plan/names_elsewhere.json", *step_files("build/fit", "formats/elf")], source=source)
+                   ["build/plan/names_elsewhere.json", *step_files("build/fit", "formats/elf")], source=quote(source))
 
     # split
     dsd = installed(dsd_path(game.toolchain)).relative_to(game.root)
@@ -128,10 +128,11 @@ def write_graph(game: Game) -> None:
     ninja.edge(script, "script", link_config, [*settings, *config, *step_files("build/script", "build/place", "game")])
 
     # link
-    ninja.rule("link", step("link"), "Link the game", restat="1")
+    ninja.rule("link", step("link"), "Link the game")
     objects = [path for paths in parts.values() for path in paths]
     program = "build/link/game.elf"
-    ninja.edge([program], "link", ["build/link/delinks.stamp", *script, *objects],
+    binaries = [f"build/link/build/{module.binary.name}" for module in game.modules]
+    ninja.edge([program, *binaries], "link", ["build/link/delinks.stamp", *script, *objects],
                [*settings, *step_files("build/link", "game")])
 
     # compare

@@ -53,7 +53,8 @@ class DsdSymbol:
 def read_modules(config: Path) -> list[Module]:
     """The modules config.yaml lists, in the order the linker places them."""
     modules, fields = [], {}
-    for key, value in re.findall(r"^[\s-]*(name|object|delinks|symbols): (\S+)$", config.read_text(), re.M):
+    text = config.read_text(encoding="utf-8")
+    for key, value in re.findall(r"^[\s-]*(name|object|delinks|symbols): (\S+)$", text, re.M):
         fields[key] = value
         if len(fields) == 4:
             modules.append(Module(fields["name"], *(config.parent / fields[key]
@@ -67,7 +68,7 @@ RANGE = re.compile(r"^\s+(\.\S+)\s+start:0x([0-9a-fA-F]+)\s+end:0x([0-9a-fA-F]+)
 
 def read_delinks(path: Path) -> tuple[list[Range], list[DelinkedFile]]:
     """A module's own sections, then the files its addresses are divided between."""
-    header, *blocks = re.split(r"^(?=\S.*:\s*$)", path.read_text(), flags=re.M)
+    header, *blocks = re.split(r"^(?=\S.*:\s*$)", path.read_text(encoding="utf-8"), flags=re.M)
 
     def ranges(text: str) -> tuple[Range, ...]:
         return tuple(Range(section, int(start, 16), int(end, 16)) for section, start, end in RANGE.findall(text))
@@ -84,7 +85,7 @@ SYMBOL_LINE = re.compile(r"^(\S+) kind:(\w+)(?:\(([^)]*)\))? addr:0x([0-9a-fA-F]
 
 def read_symbols(path: Path) -> list[DsdSymbol]:
     symbols = []
-    for name, kind, details, address, flags in SYMBOL_LINE.findall(path.read_text()):
+    for name, kind, details, address, flags in SYMBOL_LINE.findall(path.read_text(encoding="utf-8")):
         size = re.search(r"size=0x([0-9a-fA-F]+)", details)
         scope = "local" if " local" in flags else "weak" if " weak" in flags else "global"
         symbols.append(DsdSymbol(name, int(address, 16), int(size[1], 16) if size else None, kind == "function",

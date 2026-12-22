@@ -39,8 +39,9 @@ SDK_SYMBOLS = """
     SDK_AUTOLOAD_LIST_END = SDK_AUTOLOAD_LIST + 2 * 12;
     __sinit__ = ARM9_CTOR_START;
 """
-# Second names: the last two are what dsd looks for when it packs the ROM. A game that has the start-up code from
-# source knows these places by NitroSDK's names, and until then by dsd's.
+# Second names for a place, where the game has the first. The digest is a table that this kind of game has no use for,
+# so it ends where it starts. The other two are the names dsd looks for when it packs the ROM. It gives them to the
+# places itself while the start-up code comes from the ROM, but NitroSDK's source of that code has names of its own.
 SDK_ALIASES = {"SDK_OVERLAY_DIGEST_END": "SDK_OVERLAY_DIGEST", "BuildInfo": "_start_ModuleParams",
                "AutoloadCallback": "_start_AutoloadDoneCallback"}
 

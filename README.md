@@ -16,7 +16,7 @@ kiloflop graph              # writes build.ninja, the list of all steps
 ninja                       # builds the game and compares it with the ROM
 ```
 
-`ninja` says nothing more when every byte matches. Change a function and run it again: it takes a few seconds, because
+`ninja` ends without an error when every byte matches. Change a function and run it again: it takes a few seconds, because
 only what depends on your change is built again. `ninja rom` packs `build/<game>.nds`, which also works for a game you
 have changed on purpose.
 

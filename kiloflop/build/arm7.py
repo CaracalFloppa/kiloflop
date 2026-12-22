@@ -1,6 +1,8 @@
 """The program of the DS's second CPU, the ARM7: sound, touch screen, wireless. Every game carries Nintendo's own.
 
 dsd copies this program from the ROM as it is. Here it is rebuilt from NitroSDK's source, and must come out the same.
+The linker writes it to `build/arm7/arm7.bin`, as the linker script says.
+
 The layout file says what goes where, one line each:
 
     static NAME ADDRESS             a block of memory; the lines after it say what it holds
@@ -86,9 +88,8 @@ def read_layout(path: Path) -> Layout:
 
 
 def object_stem(source: str) -> str:
-    """A name for the object that no other source has: the linker script tells objects apart by file name alone."""
-    parts = PurePosixPath(source).with_suffix("").parts
-    return "_".join(part for part in parts[2:] if part not in ("libraries", "components", "src", "asm"))
+    """The whole path in one name: the linker script tells objects apart by file name alone."""
+    return "_".join(PurePosixPath(source).with_suffix("").parts)
 
 
 def linker_script(layout: Layout, irq_stack: int, system_stack: int) -> str:
