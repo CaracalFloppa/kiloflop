@@ -69,7 +69,7 @@ that Nintendo's own script defined, and lets modules move when one grows.
 functions. It reports sizes and addresses first: one function that is 4 bytes longer changes thousands of addresses.
 
 **ARM7.** The DS has a second CPU for sound, touch and wireless. Its program is Nintendo's code in every game.
-`arm7.py` links it and compares it by itself.
+`arm7.py` links it, and `compare.py` compares it too.
 
 **ROM.** `ninja rom` packs the modules with the original's pictures, sounds and text. It does not need the comparison
 to succeed, so it also packs a game you have changed. It says whether the result is the original game, and needs your
@@ -112,5 +112,6 @@ These outputs may be relied on:
 | `build/link/game.elf` | The linked game, with all symbols |
 | `build/link/build/*.bin` | Each module |
 | `build/compare.stamp` | Is newer than `game.elf` when every module matches |
+| `build/check/<name>.json` | The result of a check and all it found |
 
 To stop with a message, raise `UserError(problem, fix)`: what is wrong and where, then what to do.

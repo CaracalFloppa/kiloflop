@@ -96,6 +96,28 @@ compiler = "2.0/sp1p2"
 flags = ["-O4,s", "-proc", "arm7tdmi"]
 ```
 
+### What the checks need
+
+Optional. [checks.md](checks.md) says what each check asks. In all patterns `*` stands for any text, slashes included.
+
+```toml
+[checks]
+own_code = ["src/farm/*", "include/farm/*"]     # what the project wrote itself, sources and headers
+names = "symbols/farm.yaml"                     # what is known about each function and variable
+words = "config/words.toml"                     # words that must not come back
+data_formats = "tools/farm_data"                # the Python package that reads the game's data files
+```
+
+| Setting | What it does |
+| --- | --- |
+| `own_code` | The code that `gcc`, `format`, `lint` and `source` look at. Without it, all of `src/` |
+| `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program |
+| `words` | Three tables of words with their replacements: `checks/names.py` describes them |
+| `data_formats` | A package with the functions that `checks/data.py` describes |
+
+A check with nothing to go by is skipped: `format` without a `.clang-format`, `lint` without a `.clang-tidy`, `data`
+without `data_formats`.
+
 ## `requirements.txt`
 
 One line names the version of Kiloflop the game uses, by the address and the SHA-256 of its package:

@@ -19,12 +19,18 @@ ninja                                               # builds the game and compar
 ```
 
 `ninja` ends without an error when every byte matches. Change a function and run it again: it takes a few seconds,
-because only what depends on your change is built again.
+because only what depends on your change is built again. `ninja check` asks more: whether the names, the documents and
+the code itself are in order, too.
+
+Without a dump you can still work on names and documents. `kiloflop setup --without-rom` gets the rest, and `ninja
+check` runs every check that needs no ROM.
 
 | Command | What it does |
 | --- | --- |
 | `ninja` | Builds the game and compares it with the ROM |
+| `ninja check` | Ten checks, from the bytes to the documents: [docs/checks.md](docs/checks.md) |
 | `ninja rom` | Packs `build/<game>.nds`, also when you have changed the game on purpose |
+| `ninja gcc` | Builds the game with GCC: [docs/checks.md](docs/checks.md#the-gcc-build) |
 | `kiloflop diff FILE [FUNCTION]` | Shows how a source, or one function of it, differs from the original |
 | `kiloflop setup [ROM]` | Gets what is missing or out of date. Safe to run again at any time |
 | `kiloflop library FILE` | Records a change you made to a library's file: [docs/config.md](docs/config.md) |
@@ -45,11 +51,15 @@ Start with `kiloflop/graph.py`: it names every step of the build in order. Then 
 | | `build/arm7.py` | Rebuilds the program of the DS's second CPU |
 | | `build/rom.py` | Packs the ROM |
 
+Two more folders are laid out the same way, each with its parts listed in its `__init__.py`: `checks/`, with a file for
+each check of `ninja check`, and `gcc/`, the build with GCC.
+
 They use `game.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/` (dsd's text files and
-object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order, the way `graph.py`
+object files). `codecs/` reads and writes Nintendo's file formats, for a game's own data tools. `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order, the way `graph.py`
 does for the build, and `diff.py` is `kiloflop diff`.
 
 - [docs/build.md](docs/build.md): what the build needs, and the way of one function from source to ROM
+- [docs/checks.md](docs/checks.md): what each check asks, and how to write an exception
 - [docs/config.md](docs/config.md): every setting of a game
 
 `python -m unittest discover -s tests` runs the tests. They need ninja, but no compiler and no ROM.

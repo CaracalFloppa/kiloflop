@@ -1,0 +1,82 @@
+# The checks
+
+`ninja check` answers ten questions about a game and prints one table:
+
+```
+modules    passed   13 modules and the ARM7 program match, and so does the ROM
+symbols    passed   19513 names
+gcc        passed   links, with GCC 16.2.0
+format     passed   808 files
+lint       failed   369 sources, 1 problem
+source     passed   808 sources and headers
+names      passed   symbols.txt and names.yaml agree, no replaced word is back
+libraries  passed   574 files from 12 libraries
+data       skipped  needs your ROM
+docs       passed   2165 links, 2192 files
+
+lint failed. When it passes: clang-tidy has nothing to say about the game's own code.
+src/farm/chicken.cpp:41: variable name 'n' is too short, expected at least 3 characters [readability-identifier-length]
+```
+
+Run it before you share a change. There is no quicker set of checks for daily use, because this one is quick: a check
+runs only when a file it reads has changed. With nothing changed, ninja only prints the table again.
+
+| Result | What it means |
+| --- | --- |
+| passed | It looked and found nothing |
+| failed | It found the problems below the table. The first 20 are shown, and `build/check/<name>.json` has all |
+| skipped | It can't be answered here, and the table says why. The other checks still count |
+| broken | The check itself stopped with an error. This is a fault in Kiloflop, and `ninja check` fails |
+
+A source that doesn't compile stops ninja before the table, with the compiler's message.
+
+## What each one asks
+
+| Check | When it passes | What to do when it fails |
+| --- | --- | --- |
+| `modules` | Every ARM9 module, the ARM7 program and the packed ROM are the original's, byte for byte | It names the functions that differ. `kiloflop diff FILE FUNCTION` shows one |
+| `symbols` | Every name in `symbols.txt` is at its address in the linked game | Correct the name or address it lists |
+| `gcc` | The game's own code compiles with GCC, and links | See [the GCC build](#the-gcc-build) |
+| `format` | clang-format would change nothing. `.clang-format` in the game's repository has the style | `clang-format -i FILE` |
+| `lint` | clang-tidy finds nothing. `.clang-tidy` lists what it looks for, such as names that are too short | Correct the code |
+| `source` | No assembly, no field read by its offset, no call through a cast, no statement that does nothing, no address as a number, and no source that isn't in the game | Write what the developers would have written |
+| `names` | `symbols.txt` and the project's file of names agree, and no replaced word is back | Correct the one that is wrong, or write the word it asks for |
+| `libraries` | `vendor/` holds the versions that `libraries.toml` asks for, and each library file is what its recipe makes | `kiloflop library FILE` records a change, and `kiloflop setup` undoes one |
+| `data` | Every data file of the game that is decoded builds back to the same bytes | Correct the format, in the game's own tools |
+| `docs` | Links between documents work, and no file has the marks of an unfinished merge | Correct the link, or finish the merge |
+
+`format`, `lint` and `source` are about the project's own code, which `own_code` in the game's config names. The
+others look at every file, or at the built game. [config.md](config.md#what-the-checks-need) has the settings.
+
+## Exceptions
+
+An exception stands in the code it is about, at the end of the line or in the comment above it, with its reason. There
+are no lists of exceptions elsewhere.
+
+| Check | How to write it |
+| --- | --- |
+| `source` | `// source-ok: the start-up code has to know this address` |
+| `names` | `// word-ok: the title of an event in the game` |
+| `lint` | `// NOLINT(readability-identifier-length): the letters of the formula above` |
+
+## Without a ROM
+
+`kiloflop setup --without-rom` gets the compilers and the libraries. `ninja check` then runs what needs no ROM and
+skips `modules`, `symbols` and `data`. `gcc` compiles but doesn't link, because a part of what it links is cut from
+the ROM. This is what a server can run that must not have the ROM.
+
+## The GCC build
+
+`ninja gcc` makes `build/<game>-gcc.nds`: the game's own code compiled by a GCC of today, with the libraries as the
+original compiler made them. It doesn't match and isn't meant to. It shows that the source is real C++, and it runs.
+It needs `arm-none-eabi-g++` 15 or later, from your system's package manager or from
+[Arm](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads). `kiloflop/gcc/__init__.py` lists its steps.
+
+Everything else that the checks use comes with Kiloflop in a fixed version, so the answers are the same on every
+computer. GCC is the exception, and the table shows its version.
+
+## Adding a check
+
+`CHECKS` in `kiloflop/checks/__init__.py` is the table. Write `kiloflop/checks/<name>.py` with a function
+`check(tree)` that returns a `Report`, and add its row. Read files through `tree` only: it is how ninja learns when to
+run the check again.

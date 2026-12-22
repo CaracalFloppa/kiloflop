@@ -237,7 +237,7 @@ def add_lint(ninja: NinjaFile, game: Game, sources: list[str]) -> list[str]:
     if not settings:
         return []
     ninja.rule("lint", [*step("checks/lint"), "$in $out --flags $stem.flags"], "Lint $in", rspfile="$stem.flags",
-               rspfile_content="$flags", depfile="$stem.d", deps="gcc")
+               rspfile_content="$flags", depfile="$stem.d", deps="gcc", restat="1")
     findings = {source: f"build/lint/{source}.txt" for source in sources}
     program = Path(clang_tidy.get_executable("clang-tidy")).as_posix()
     for source, path in findings.items():

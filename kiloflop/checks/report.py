@@ -17,7 +17,8 @@ def main() -> None:
         path = Path("build") / "check" / f"{check.name}.json"
         result = json.loads(path.read_text(encoding="utf-8"))
         problems = result["problems"]
-        table.append(f"{check.name:<11}{result['outcome']:<9}{result['summary']}")
+        count = [f"{len(problems)} problem{'s' * (len(problems) > 1)}"] if problems else []
+        table.append(f"{check.name:<11}{result['outcome']:<9}{', '.join(filter(None, [result['summary'], *count]))}")
         if problems:
             details += ["", f"{check.name} {result['outcome']}. When it passes: {check.sentence}", *problems[:SHOWN]]
             if len(problems) > SHOWN:

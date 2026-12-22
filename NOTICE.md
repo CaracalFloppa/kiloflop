@@ -10,6 +10,9 @@ Kiloflop downloads or runs programs that are not part of it and keep their own l
 | [wibo](https://github.com/decompals/wibo) | Runs the Windows compiler and linker on Linux and macOS |
 | [ninja](https://ninja-build.org) | Runs the steps of the build |
 | [objdiff](https://github.com/encounter/objdiff) | Compares two objects, for `kiloflop diff` |
+| [clang-format and clang-tidy](https://clang.llvm.org) | Check the layout and the quality of the code |
+| [PyYAML](https://pyyaml.org) | Reads YAML files |
+| [GCC and GNU Binutils](https://gcc.gnu.org) | Compile and link the GCC build. You install these yourself |
 | Metrowerks CodeWarrior for Nintendo DS | The compiler, assembler and linker the games were built with |
 
 The build graph follows the idea of [dtk-template](https://github.com/encounter/dtk-template) and of the
