@@ -64,7 +64,6 @@ class SoundArchive(Codec):
         fat_entries = [struct.unpack_from("<4I", data, fat + 12 + 16 * i) for i in range(fat_count)]
         if any(a or b for _o, _s, a, b in fat_entries):
             raise DataError("sdat: a FAT entry with a memory address")
-        file_names: list[str | None] = [None] * fat_count
         doc: dict = {"format": self.name, "version": version, "symbols": bool(symb)}
         entries: dict[str, list] = {}
         for k, list_name in enumerate(LISTS):
@@ -80,28 +79,33 @@ class SoundArchive(Codec):
                 row.update(self.entry(list_name, data, info + off))
                 rows.append(row)
             entries[list_name] = rows
-        # Name each file after the first entry that uses it.
-        for list_name in LISTS:
-            for i, row in enumerate(entries[list_name]):
-                if row is None or "file_id" not in row:
-                    continue
-                fid = row.pop("file_id")
-                if fid >= fat_count:
-                    raise DataError(f"sdat: {list_name}[{i}] uses file {fid} of {fat_count}")
-                if file_names[fid] is None:
-                    label = row["name"] if row["name"] and SAFE_NAME.fullmatch(row["name"]) else f"{list_name}_{i}"
-                    file_names[fid] = f"{label}.{EXTENSIONS[list_name]}"
-                entries[list_name][i] = {"name": row.pop("name"), "file": file_names[fid], **row}
+        file_names = self.name_files(entries, fat_count)
         name_references(entries)
-        for fid, n in enumerate(file_names):
-            if n is None:
-                file_names[fid] = f"file_{fid}.bin"
-        if len(set(file_names)) != len(file_names):
-            raise DataError("sdat: two files take one name")
         doc.update({k: [Note(r, str(i)) for i, r in enumerate(rows)] for k, rows in entries.items()})
         doc["files"] = file_names
         files = {file_names[i]: data[o:o + s] for i, (o, s, _a, _b) in enumerate(fat_entries)}
         return doc, files
+
+    @staticmethod
+    def name_files(entries: dict[str, list], count: int) -> list[str]:
+        """Name each of the archive's files after the first entry that uses it, and give the entries that name."""
+        file_names = [f"file_{number}.bin" for number in range(count)]
+        named = set()
+        for list_name, rows in entries.items():
+            for i, row in enumerate(rows):
+                if row is None or "file_id" not in row:
+                    continue
+                number = row.pop("file_id")
+                if number >= count:
+                    raise DataError(f"sdat: {list_name}[{i}] uses file {number} of {count}")
+                if number not in named:
+                    named.add(number)
+                    label = row["name"] if SAFE_NAME.fullmatch(row["name"] or "") else f"{list_name}_{i}"
+                    file_names[number] = f"{label}.{EXTENSIONS[list_name]}"
+                rows[i] = {"name": row.pop("name"), "file": file_names[number], **row}
+        if len(set(file_names)) != count:
+            raise DataError("sdat: two files take one name")
+        return file_names
 
     @staticmethod
     def symbols(data: bytes, symb: int) -> list[list[str | None]]:
@@ -162,49 +166,60 @@ class SoundArchive(Codec):
     # --- encode ---------------------------------------------------------------------------------------------------
 
     def encode(self, doc, files):
-        file_names = [str(n) for n in items_of(doc, "files")]
-        file_id = {n: i for i, n in enumerate(file_names)}
-        if len(file_id) != len(file_names):
+        file_names = [str(name) for name in items_of(doc, "files")]
+        if len(set(file_names)) != len(file_names):
             raise DataError("files: a name is listed twice")
-        lists = {k: items_of(doc, k) for k in LISTS}
-        lists = number_references(lists)
-        with_symbols = bool(doc.get("symbols", True))
-        if not with_symbols and any(isinstance(r, dict) and r.get("name") is not None for v in lists.values()
-                                    for r in v):
-            raise DataError("symbols: false, yet an entry has a name")
-        # SYMB
-        tables, strings = bytearray(), bytearray()
-        offsets = []
-        base = 0x40
-        table_size = sum(4 + (8 if k == 1 else 4) * len(lists[name]) for k, name in enumerate(LISTS))
-        string_at = base + table_size
-        for k, name in enumerate(LISTS):
-            offsets.append(base + len(tables))
-            rows = lists[name]
-            tables += struct.pack("<I", len(rows))
-            for row in rows:
-                label = row.get("name") if isinstance(row, dict) else None
-                if label is None:
-                    off = 0
-                else:
-                    off = string_at + len(strings)
-                    strings += str(label).encode("latin-1") + b"\0"
-                tables += struct.pack("<II", off, 0) if k == 1 else struct.pack("<I", off)
-        if with_symbols and any(lists["sequence_archives"]):  # this would need name lists of their sequences
+        if missing := [name for name in file_names if name not in files]:
+            raise DataError(f"files: no payload file {missing[0]!r}")
+        lists = number_references({name: items_of(doc, name) for name in LISTS})
+        symbols = self.symbol_block(lists, bool(doc.get("symbols", True)))
+        info = self.info_block(lists, {name: number for number, name in enumerate(file_names)})
+        info_at = align(HEADER_SIZE + len(symbols), 4)
+        table_at = align(info_at + len(info), 4)
+        table_size = 12 + 16 * len(file_names)
+        files_at = align(table_at + table_size, 4)
+        table, contents = self.file_blocks([files[name] for name in file_names], files_at)
+        blocks = [(HEADER_SIZE if symbols else 0, symbols), (info_at, info), (table_at, table), (files_at, contents)]
+        out = bytearray(struct.pack("<4sHHIHH", SIGNATURE, 0xFEFF, int(doc.get("version", 0x100)),
+                                    files_at + len(contents), HEADER_SIZE, 4 if symbols else 3))
+        for at, block in blocks:
+            out += struct.pack("<II", at, len(block))
+        for at, block in blocks:
+            if block:
+                out = out.ljust(at, b"\0") + block
+        return bytes(out)
+
+    @staticmethod
+    def symbol_block(lists: dict[str, list], wanted: bool) -> bytes:
+        """SYMB: for each list, where its entries' names are, and then all the names."""
+        names = {list_name: [row.get("name") if isinstance(row, dict) else None for row in rows]
+                 for list_name, rows in lists.items()}
+        if not wanted:
+            if any(name is not None for each in names.values() for name in each):
+                raise DataError("symbols: false, yet an entry has a name")
+            return b""
+        if lists["sequence_archives"]:                  # this would need the names of the sequences in each
             raise DataError("sequence_archives: Kiloflop does not build an archive with symbols and sequence "
                             "archives yet")
-        # The block's own size counts the zero bytes to the next 4-byte boundary; the header's does not.
-        symb = struct.pack("<8I", *offsets) + bytes(24) + bytes(tables) + bytes(strings)
-        symb = b"SYMB" + struct.pack("<I", align(8 + len(symb), 4)) + symb
-        # INFO
-        body = bytearray()
-        offsets = []
-        for name in LISTS:
-            rows = lists[name]
-            offsets.append(0x40 + len(body))
+        strings_at = 0x40 + sum(4 + 4 * len(each) for each in names.values())
+        offsets, tables, strings = [], b"", b""
+        for each in names.values():
+            offsets.append(0x40 + len(tables))
+            tables += struct.pack("<I", len(each))
+            for name in each:
+                tables += struct.pack("<I", 0 if name is None else strings_at + len(strings))
+                strings += b"" if name is None else str(name).encode("latin-1") + b"\0"
+        size = strings_at + len(strings)
+        # The block's own size counts the zero bytes to the next 4-byte boundary; the archive's header does not.
+        return struct.pack("<4sI8I24x", b"SYMB", align(size, 4), *offsets) + tables + strings
+
+    def info_block(self, lists: dict[str, list], file_id: dict[str, int]) -> bytes:
+        """INFO: for each list, where its entries are, and the entries."""
+        offsets, body = [], bytearray()
+        for name, rows in lists.items():
             table_at = len(body)
-            body += bytes(4 + 4 * len(rows))
-            struct.pack_into("<I", body, table_at, len(rows))
+            offsets.append(0x40 + table_at)
+            body += struct.pack("<I", len(rows)) + bytes(4 * len(rows))
             for i, row in enumerate(rows):
                 if row is None:
                     continue
@@ -212,39 +227,20 @@ class SoundArchive(Codec):
                     raise DataError(f"{name}[{i}]: a mapping or null expected")
                 struct.pack_into("<I", body, table_at + 4 + 4 * i, 0x40 + len(body))
                 body += self.pack_entry(name, row, file_id, f"{name}[{i}]")
-        info = b"INFO" + struct.pack("<I", 0x40 + len(body)) + struct.pack("<8I", *offsets) + bytes(24) + bytes(body)
-        # FAT and FILE
-        if not with_symbols:
-            symb = b""
-        symb_at = HEADER_SIZE if with_symbols else 0
-        info_at = align(HEADER_SIZE + len(symb), 4)
-        fat_at = align(info_at + len(info), 4)
-        fat_size = 12 + 16 * len(file_names)
-        file_at = align(fat_at + fat_size, 4)
-        image = bytearray()
-        fat = bytearray(b"FAT " + struct.pack("<II", fat_size, len(file_names)))
-        at = file_at + 16
-        for n in file_names:
-            if n not in files:
-                raise DataError(f"files: no payload file {n!r}")
-            payload = files[n]
-            start = align(at + len(image), 32)
-            image += bytes(start - at - len(image))
-            fat += struct.pack("<4I", start, len(payload), 0, 0)
-            image += payload
-        image += bytes(align(at + len(image), 32) - at - len(image))
-        file_block = b"FILE" + struct.pack("<III", 16 + len(image), len(file_names), 0) + bytes(image)
-        total = file_at + len(file_block)
-        head = struct.pack("<4sHHIHH", SIGNATURE, 0xFEFF, int(doc.get("version", 0x100)), total, HEADER_SIZE,
-                           4 if with_symbols else 3)
-        head += struct.pack("<8I", symb_at, len(symb), info_at, len(info), fat_at, fat_size, file_at, len(file_block))
-        out = bytearray(head + bytes(16))
-        for at, block in ((symb_at, symb), (info_at, info), (fat_at, bytes(fat)), (file_at, file_block)):
-            if not block:
-                continue
-            out += bytes(at - len(out))
-            out += block
-        return bytes(out)
+        return struct.pack("<4sI8I24x", b"INFO", 0x40 + len(body), *offsets) + bytes(body)
+
+    @staticmethod
+    def file_blocks(files: list[bytes], start: int) -> tuple[bytes, bytes]:
+        """FAT, which says where each file is, and FILE, which has them. FILE begins at `start` in the archive, and each
+        file at a multiple of 32."""
+        table = struct.pack("<4sII", b"FAT ", 12 + 16 * len(files), len(files))
+        body = bytearray()
+        for file in files:
+            at = align(start + 16 + len(body), 32)
+            body += bytes(at - start - 16 - len(body)) + file
+            table += struct.pack("<4I", at, len(file), 0, 0)
+        body += bytes(-(start + 16 + len(body)) % 32)
+        return table, struct.pack("<4sIII", b"FILE", 16 + len(body), len(files), 0) + bytes(body)
 
     def pack_entry(self, list_name: str, row: dict, file_id: dict, where: str) -> bytes:
         def fid() -> int:

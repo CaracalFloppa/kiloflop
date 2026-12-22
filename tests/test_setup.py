@@ -54,6 +54,7 @@ class FolderTest(unittest.TestCase):
                 (new / "half").touch()
                 raise KeyboardInterrupt
             self.assertFalse(folder.exists())
+            folder.mkdir()                              # an empty folder is in nobody's way
             for version in ("1", "2"):
                 with new_folder(folder, version) as new:
                     (new / f"file{version}").touch()

@@ -24,7 +24,7 @@ def is_current(folder: Path, version: str) -> bool:
 @contextmanager
 def new_folder(folder: Path, version: str) -> Iterator[Path]:
     """Give the caller an empty folder to fill, and put it in the place of `folder` when that is done."""
-    if folder.exists() and not (folder / STAMP).is_file():
+    if folder.exists() and any(folder.iterdir()) and not (folder / STAMP).is_file():     # ninja makes an empty one
         raise UserError(f"{folder} is in the way: `kiloflop setup` makes this folder, but it did not make that one.",
                         "Move it somewhere else, and run `kiloflop setup` again.")
     partial = folder.with_name(folder.name + ".partial")
