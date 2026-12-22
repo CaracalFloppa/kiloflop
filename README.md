@@ -90,4 +90,4 @@ reads and writes Nintendo's file formats, for a game's own data tools.
 
 `python -m unittest discover -s tests` runs the tests. They need ninja, but no compiler and no ROM.
 
-Kiloflop is under the MIT licence. [NOTICE.md](NOTICE.md) names the programs it runs.
+Kiloflop is under the MIT license. [NOTICE.md](NOTICE.md) names the programs it runs.

@@ -1,0 +1,77 @@
+# Kiloflop's own tests, and a game set up and checked from nothing without its ROM, on Linux and on Windows.
+# A tag v1.2.3 also makes the package and publishes it as a release, with the line for a game's requirements.txt.
+name: checks
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install --quiet . ruff==0.17.8
+      - run: ruff check .
+      - run: python -m unittest discover tests
+
+  game:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: kiloflop
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: CaracalFloppa/hm-ioh-decomp
+          path: game
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install --quiet ./kiloflop
+      - run: kiloflop setup --without-rom
+        working-directory: game
+      - run: ninja check
+        working-directory: game
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: tests
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip wheel --quiet --no-deps --wheel-dir dist .
+      - name: Publish the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          package=$(basename dist/*.whl)
+          address=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$package
+          line="kiloflop @ $address#sha256=$(sha256sum "dist/$package" | cut -d' ' -f1)"
+          gh release create "$GITHUB_REF_NAME" "dist/$package" --title "$GITHUB_REF_NAME" --notes "For \`requirements.txt\`:
+
+          $line"

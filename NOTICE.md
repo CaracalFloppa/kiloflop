@@ -1,8 +1,8 @@
-# What the licence covers
+# What the license covers
 
-Everything in this repository is our own work, under the MIT licence in `LICENSE`.
+Everything in this repository is our own work, under the MIT license in `LICENSE`.
 
-Kiloflop downloads or runs programs that are not part of it and keep their own licences:
+Kiloflop downloads or runs programs that are not part of it and keep their own licenses:
 
 | Program | What it does here |
 | --- | --- |
