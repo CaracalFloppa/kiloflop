@@ -1,0 +1,149 @@
+"""Renaming, the files for objdiff and decomp.me, and the figures. No compiler or ROM is needed."""
+from __future__ import annotations
+
+import contextlib
+import io
+import subprocess
+import tempfile
+import unittest
+from collections import deque
+from pathlib import Path
+
+from kiloflop.editor.context import headers_entered, with_headers
+from kiloflop.errors import UserError
+from kiloflop.game import Game
+from kiloflop.progress import figures, percent
+from kiloflop.rename import Name, rename, renamed
+
+FILES = {
+    "kiloflop.toml": """
+[game]
+name = "farm"
+title = "Farm"
+rom = "farm.nds"
+rom_sha1 = ""
+dsd_config = "config/config.yaml"
+[compile]
+[link]
+linker = "2.0/sp1p5"
+flags = []
+irq_stack_size = 0
+system_stack_size = 0
+[checks]
+own_code = ["src/farm/*"]
+names = "names.yaml"
+""",
+    ".clang-format": "BasedOnStyle: LLVM\n",
+    "config/config.yaml": "rom_config: ../rom/config.yaml\nmain_module:\n  name: main\n  object: main.bin\n"
+                          "  delinks: delinks.txt\n  symbols: symbols.txt\n  relocations: relocs.txt\n",
+    "config/delinks.txt": "    .text start:0x02000000 end:0x02000040 kind:code align:4\n\n"
+                          "src/farm/hen.cpp:\n    complete\n    .text start:0x02000000 end:0x02000030\n\n"
+                          "src/lib/tick.c:\n    complete\n    .text start:0x02000030 end:0x02000040\n",
+    "config/symbols.txt": "_ZN3Hen3layEi kind:function(arm,size=0x10) addr:0x02000000\n"
+                          "_ZN3Hen4feedEv kind:function(arm,size=0x10) addr:0x02000010\n"
+                          "_ZN3Cow4feedEP3Hen kind:function(arm,size=0x10) addr:0x02000020\n"
+                          "OS_Tick kind:function(arm,size=0x10) addr:0x02000030\n",
+    "names.yaml": "# The farm\nfunctions:\n  - addr: 0x02000000\n    name: _ZN3Hen3layEi\n    aka: hen_lay\n"
+                  "    comment: \"Hen::lay, by its message\"\n  - addr: 0x02000010\n    name: _ZN3Hen4feedEv\n",
+    "src/farm/hen.cpp": '#include "Hen.hpp"\n// Hens lay in the morning.\n'
+                        'void Hen::lay(int eggs) { print("lay", eggs); }\n'
+                        "void Hen::feed() {}\nvoid Cow::feed(Hen *hen) { hen->lay(1); }\n",
+    "docs/hens.md": "Hens lay eggs. See Hen.\n",
+}
+
+
+class RenameTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        for name, text in FILES.items():
+            path = self.folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        subprocess.run(["git", "init", "-q"], cwd=self.folder, check=True)
+
+    def rename(self, *arguments) -> str:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            rename(Game.load(self.folder), *arguments)
+        return output.getvalue()
+
+    def text(self, path: str) -> str:
+        return (self.folder / path).read_text()
+
+    def test_a_member(self):
+        output = self.rename("Hen::lay", "Hen::lay_eggs")
+        self.assertIn("_ZN3Hen8lay_eggsEi kind", self.text("config/symbols.txt"))
+        self.assertIn("    name: _ZN3Hen8lay_eggsEi\n    aka: [hen_lay, _ZN3Hen3layEi]\n", self.text("names.yaml"))
+        source = self.text("src/farm/hen.cpp")
+        self.assertIn('void Hen::lay_eggs(int eggs) { print("lay", eggs); }', source)
+        self.assertIn("hen->lay_eggs(1)", source)
+        self.assertIn("// Hens lay in", source)                         # an ordinary word, so it is only listed
+        self.assertIn("docs/hens.md:1", output)
+
+    def test_a_class(self):
+        self.rename("Hen", "Chicken")
+        symbols = self.text("config/symbols.txt")
+        self.assertIn("_ZN7Chicken3layEi", symbols)
+        self.assertIn("_ZN3Cow4feedEP7Chicken", symbols)
+        self.assertIn('#include "Hen.hpp"', self.text("src/farm/hen.cpp"))
+        self.assertIn("void Cow::feed(Chicken *hen)", self.text("src/farm/hen.cpp"))
+
+    def test_what_it_refuses(self):
+        before = {name: self.text(name) for name in FILES}
+        for old, new, message in (("Hen::feed", "Hen::eat", "feed is also a name in Cow"),
+                                  ("OS_Tick", "tick", "src/lib/tick.c, which is not the project's own code"),
+                                  ("Hen::lay", "Cow::lay", "would move to Cow"),
+                                  ("Hen::lay", "Hen::lay eggs", "is not a name"),
+                                  ("Goat", "Sheep", "Nothing here is called Goat")):
+            with self.assertRaisesRegex(UserError, message):
+                self.rename(old, new)
+        self.assertEqual(before, {name: self.text(name) for name in FILES})
+
+    def test_only_the_symbols(self):
+        self.rename("Hen::feed", "Hen::eat", True)
+        self.assertIn("_ZN3Hen3eatEv", self.text("config/symbols.txt"))
+        self.assertIn("_ZN3Cow4feedEP3Hen", self.text("config/symbols.txt"))
+        self.assertEqual(self.text("src/farm/hen.cpp"), FILES["src/farm/hen.cpp"])
+
+    def test_the_compilers_names(self):
+        for symbol, old, expected in (
+                ("_ZN4Coop3HenC1EPS_", "Hen", "_ZN4Coop3newC1EPS_"),
+                ("_ZN5ArrayI3HenLi12EE4sizeEv", "size", "_ZN5ArrayI3HenLi12EE3newEv"),
+                ("_ZN5Vec203addES0_S0_", "add", "_ZN5Vec203newES0_S0_"),
+                ("_ZTV3Hen", "Hen", "_ZTV3new"), ("count$12", "count", "new$12"), ("hen$eggs", "hen", "hen$eggs"),
+                ("feed@hen", "feed", "new@hen")):
+            self.assertEqual(renamed(symbol, Name("", old), "new"), expected)
+
+
+class ContextTest(unittest.TestCase):
+    def test_only_the_headers_that_the_compiler_entered(self):
+        with tempfile.TemporaryDirectory() as folder:
+            hen, types = Path(folder, "hen.h"), Path(folder, "types.h")
+            hen.write_text('#include "types.h"\n#ifdef PC\n#include "pc.h"\n#endif\nstruct Hen; // a hen\n')
+            types.write_text("#ifndef TYPES\n#define TYPES\ntypedef int s32;\n#endif\n")
+            entered = headers_entered(f'#line 1 "a.cpp"\t/* stack depth 0 */\n'
+                                      f'#line 1 "(command-line defines)"\t/* stack depth 1 */\n'
+                                      f'#line 1 "a.cpp"\t/* stack depth 0 */\n'
+                                      f'#line 1 "{hen}"\t/* stack depth 1 */\n#line 1 "{types}"\t/* stack depth 2 */\n'
+                                      f'#line 2 "{hen}"\t/* stack depth 1 */\n#line 2 "a.cpp"\t/* stack depth 0 */\n'
+                                      f'#line 1 "{types}"\t/* stack depth 1 */\n')
+            self.assertEqual(entered, deque([hen, types, types]))
+            context = with_headers('#include "hen.h"\n#include "types.h"\n', entered, set())
+            self.assertEqual(context.count("typedef int s32;"), 1)
+            self.assertIn("#ifdef PC\n\n#endif\nstruct Hen;", context)
+
+
+class ProgressTest(unittest.TestCase):
+    def test_only_a_finished_game_says_100(self):
+        self.assertEqual([percent(99_999, 100_000), percent(1, 1), percent(1, 3)], ["99.99%", "100%", "33.33%"])
+
+    def test_the_report_leaves_out_zeros(self):
+        measures = {"total_code": "200", "matched_functions": 2, "total_functions": 4}
+        self.assertEqual(figures({"categories": [{"name": "Game code", "measures": measures}]}),
+                         [("Game code: functions", 2, 4), ("Game code: bytes of code", 0, 200)])
+
+
+if __name__ == "__main__":
+    unittest.main()

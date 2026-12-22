@@ -32,5 +32,5 @@ def check(tree: Tree) -> Report:
         lines.setdefault(path, line)
     if not lines and (output or any(result.returncode for result in results)):
         return Report(0, "", [output or "clang-format stopped without a message"])      # .clang-format may be wrong
-    return Report(len(files), f"{len(files)} files", [f"{path}:{line}: run `clang-format -i {path}`"
+    return Report(len(files), f"{len(files)} files", [f"{path}:{line}: run `kiloflop fix {path}`"
                                           for path, line in sorted(lines.items())])

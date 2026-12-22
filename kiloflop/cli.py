@@ -9,8 +9,10 @@ from pathlib import Path
 
 from kiloflop.diff import show_diff
 from kiloflop.errors import UserError, run
+from kiloflop.fix import fix
 from kiloflop.game import Game
 from kiloflop.graph import write_graph
+from kiloflop.rename import rename
 from kiloflop.setup.run import setup
 from kiloflop.setup.sources import record_library_file
 
@@ -32,6 +34,16 @@ def main() -> None:
     command.add_argument("source", type=Path)
     command.add_argument("function", nargs="?", help="its name, or a part of it")
     command.set_defaults(run=lambda game, options: show_diff(game, options.source, options.function))
+
+    command = commands.add_parser("fix", help="lay out the code as the `format` check wants it")
+    command.add_argument("file", type=Path, nargs="?", help="one file, and not all of the project's own code")
+    command.set_defaults(run=lambda game, options: fix(game, options.file))
+
+    command = commands.add_parser("rename", help="give a function, variable or class another name everywhere")
+    command.add_argument("old", help="func_ov002_0218d204, Chicken or Chicken::lay")
+    command.add_argument("new")
+    command.add_argument("--symbols-only", action="store_true", help="leave the sources alone: an editor renamed it")
+    command.set_defaults(run=lambda game, options: rename(game, options.old, options.new, options.symbols_only))
 
     command = commands.add_parser("library", help="record how a file differs from the library's own")
     command.add_argument("file", type=Path)

@@ -11,8 +11,10 @@ from pathlib import Path
 
 from kiloflop.checks import CHECKS, Report, docs, format, libraries, lint, names, source
 from kiloflop.checks.run import result_of
+from kiloflop.checks.symbols import target_in_rom
 from kiloflop.checks.tree import Tree
 from kiloflop.errors import UserError
+from kiloflop.formats.dsd import Reference
 from kiloflop.game import Game
 
 FILES = {
@@ -127,6 +129,16 @@ class ChecksTest(unittest.TestCase):
         self.write("src/farm/cow.cpp", "")
         self.assertRegex("".join(self.problems(source)), "^src/farm/cow.cpp: no delinks.txt")
 
+    def test_where_a_reference_leads(self):
+        """A pointer, one to Thumb code, a call to 0x02000010 from 0x02000000, and the same call in Thumb code."""
+        for kind, contents, target in (("load", "10000002", 0x02000010), ("load", "11000002", 0x02000010),
+                                       ("arm_call", "020000eb", 0x02000010), ("arm_call", "fdffffeb", 0x01FFFFFC),
+                                       ("arm_call_thumb", "010000fb", 0x0200000E),
+                                       ("thumb_call", "00f006f8", 0x02000010),
+                                       ("thumb_call_arm", "00f006e8", 0x02000010)):
+            reference = Reference(0x02000000, kind, 0x02000010)
+            self.assertEqual(target_in_rom(reference, bytes.fromhex(contents)), target, kind)
+
     def test_a_replaced_word(self):
         for line, found in (("the colour of an egg", '"colour": write color'), ("ANIMAL_HEN_S", "write ANIMAL_CHICK"),
                             ("LilyHouse", "with LANNA"), ("_Z8lily_eggv", "with LANNA"),
@@ -206,7 +218,7 @@ class ChecksTest(unittest.TestCase):
     def test_the_layout_of_the_code(self):
         self.write(".clang-format", "BasedOnStyle: LLVM\n")
         self.write("src/farm/hen.cpp", "int  hens;\n")
-        self.assertEqual(self.problems(format), ["src/farm/hen.cpp:1: run `clang-format -i src/farm/hen.cpp`"])
+        self.assertEqual(self.problems(format), ["src/farm/hen.cpp:1: run `kiloflop fix src/farm/hen.cpp`"])
 
 
 if __name__ == "__main__":

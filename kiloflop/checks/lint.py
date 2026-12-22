@@ -21,8 +21,7 @@ from kiloflop.errors import run
 from kiloflop.files import write_if_changed
 from kiloflop.gcc.compile import language_flags
 
-CLANG_ONLY = ["--target=armv5te-none-eabi", "-mcpu=arm946e-s", "-mfloat-abi=soft", "-w",
-              "-H"]                     # list the headers it reads, for ninja
+CLANG_ONLY = ["--target=armv5te-none-eabi", "-mcpu=arm946e-s", "-mfloat-abi=soft", "-w"]
 # The language of 2003 with the few later things that the headers' translation needs, and no complaints about
 # templates that nobody uses.
 CLANG_ONLY_CPP = ["-std=gnu++11", "-fdelayed-template-parsing"]
@@ -58,8 +57,9 @@ def main() -> None:
     arguments.add_argument("--flags", type=Path, help="a file with clang's flags")
     options = arguments.parse_args()
     flags = shlex.split(options.flags.read_text(encoding="utf-8"))
+    # -H lists the headers it reads, for ninja.
     result = subprocess.run([clang_tidy.get_executable("clang-tidy"), "--quiet", "--header-filter=.*", options.source,
-                             "--", *flags], capture_output=True, text=True, encoding="utf-8", errors="replace")
+                             "--", *flags, "-H"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     found = re.findall(r"^(\S.*?):(\d+):\d+: (?:warning|error): (.*)$", result.stdout, re.M)
     if result.returncode and not found:
         found = [(options.source.as_posix(), 1, " ".join((result.stderr or result.stdout).split()))]

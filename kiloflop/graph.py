@@ -13,11 +13,14 @@
     compare  check every module against the ROM's                 what `ninja` does unless told otherwise
     rom      pack the modules into a ROM                          `ninja rom`
 
-Each step is a file in kiloflop/build. Two more branches start from the same sources:
+Each step is a file in kiloflop/build. More branches start from the same sources:
 
+    editor   write the project files of objdiff and of clangd,    objdiff.json, compile_commands.json
+             which a code editor uses: kiloflop/editor            (`ninja` keeps them up to date)
     gcc      build the game with GCC instead: kiloflop/gcc        `ninja gcc`
     check    answer ten questions about the game, from its bytes  `ninja check`
              to the links in its documents: kiloflop/checks
+    progress count what matches: kiloflop/progress.py             `ninja progress`
 
 All output goes to `build/`. Without a ROM, a game can't be linked, and the graph has only what works: most checks.
 
@@ -48,7 +51,7 @@ from kiloflop.files import write_if_changed
 from kiloflop.game import GAME_FILE, LIBRARIES_FILE, CompileSettings, Game
 from kiloflop.gcc.compile import gcc_flags
 from kiloflop.gcc.headers import headers_to_copy
-from kiloflop.tools import dsd_path, installed
+from kiloflop.tools import dsd_path, installed, program_path
 
 HEADER = "# Written by `kiloflop graph` from kiloflop.toml and libraries.toml. Do not edit.\n"
 
@@ -95,17 +98,14 @@ def write_graph(game: Game) -> None:
     files = linked_files(game.modules)
     check_exceptions(game, files)
 
-    def path(file: Path) -> str:
-        return Path(os.path.relpath(file, game.root)).as_posix()
-
     # What the user or dsd wrote, and the steps read.
     settings = [name for name in (GAME_FILE, LIBRARIES_FILE) if (game.root / name).is_file()]
-    layout = [path(game.dsd_config), *(path(module.delinks) for module in game.modules)]
-    symbols = [path(module.symbols) for module in game.modules]
-    relocations = [path(module.relocations) for module in game.modules]
-    arm7_layout = [path(game.arm7.layout)] if game.arm7 else []
-    unpacked_rom = path(game.extracted_rom)
-    dsd = path(installed(dsd_path(game.toolchain)))
+    layout = [path_of(game, game.dsd_config), *(path_of(game, module.delinks) for module in game.modules)]
+    symbols = [path_of(game, module.symbols) for module in game.modules]
+    relocations = [path_of(game, module.relocations) for module in game.modules]
+    arm7_layout = [path_of(game, game.arm7.layout)] if game.arm7 else []
+    unpacked_rom = path_of(game, game.extracted_rom)
+    dsd = path_of(game, installed(dsd_path(game.toolchain)))
 
     # This file itself. ninja runs this step first and starts over with the new graph. `generator` tells it that a
     # changed command, such as another path to Python, is no reason to do so.
@@ -141,6 +141,7 @@ def write_graph(game: Game) -> None:
         compile_edge(ninja, game, source, f"build/obj/{source}", game.compile_settings(source))
 
     # fit
+    fitted_objects = [each for fitted in objects.values() for each in fitted]
     ninja.rule("fit", [*step("build/fit"), f"$source $in {names_elsewhere} build/link"], "Fit $source", restat="1")
     for source, fitted in objects.items():
         ninja.edge(fitted, "fit", [f"build/obj/{source}.o", plans[source]],
@@ -161,10 +162,10 @@ def write_graph(game: Game) -> None:
     # link
     program = "build/link/game.elf"
     binaries = [f"build/link/build/{module.binary.name}" for module in game.modules]
-    linker = path(game.toolchain / "mwccarm" / game.linker / "mwldarm.exe")
+    linker = path_of(game, game.toolchain / "mwccarm" / game.linker / "mwldarm.exe")
     ninja.rule("link", step("build/link"), "Link the game")
     ninja.edge([program, *binaries], "link",
-               ["build/link/delinks.stamp", *script, *(each for fitted in objects.values() for each in fitted)],
+               ["build/link/delinks.stamp", *script, *fitted_objects],
                [linker, *settings, *step_code("build/link", "game")])
 
     # arm7
@@ -192,14 +193,54 @@ def write_graph(game: Game) -> None:
     ninja.edge(["rom"], "phony", [rom])                 # a short name for it: `ninja rom`
 
     own_sources = [source for source in objects if game.is_own_code(source)]
-    original_link = ["build/link/delinks.stamp", *script, *(each for fitted in objects.values() for each in fitted)]
+    original_link = ["build/link/delinks.stamp", *script, *fitted_objects]
     gcc_errors = add_gcc(ninja, game, own_sources, original_link if game.has_rom else [])
     findings = add_lint(ninja, game, own_sources)
     add_checks(ninja, game, {"link": [program], "arm7": arm7_program, "rom": [rom], "gcc": [gcc_errors],
                              "lint": findings})
 
-    ninja.lines += ["", f"default {'build/compare.stamp' if game.has_rom else 'check'}", ""]
+    project_files = add_editor(ninja, game, list(objects), [*settings, *layout, *symbols], link_config)
+    if game.has_rom:
+        add_progress(ninja, game, ["build/link/delinks.stamp", *fitted_objects])
+
+    ninja.lines += ["", f"default {'build/compare.stamp' if game.has_rom else 'check'} {' '.join(project_files)}", ""]
     write_if_changed(game.root / "build.ninja", "\n".join(ninja.lines))
+
+
+def add_editor(ninja: NinjaFile, game: Game, sources: list[str], config: list[str],
+               link_config: list[str]) -> list[str]:
+    """The files that objdiff and a code editor look for at the top of the game's folder. Returns those files."""
+    ninja.rule("compile-commands", step("editor/compile_commands"), "Write $out", restat="1")
+    ninja.edge(["compile_commands.json"], "compile-commands", [],
+               [*config, "build/gcc/include.stamp",         # clangd reads the headers that were translated for GCC
+                *step_code("editor/compile_commands", "checks/lint", "gcc/compile", "game")])
+    if not game.has_rom:
+        return ["compile_commands.json"]
+
+    ninja.rule("objdiff", step("editor/objdiff"), "Write $out", restat="1")
+    ninja.edge(["objdiff.json"], "objdiff", [],
+               [*config, *link_config, *step_code("editor/objdiff", "build/place", "game")])
+    # Only objdiff asks for one of these, when you press its decomp.me button.
+    ninja.rule("context", [*step("editor/context"), "$compiler $in $out --flags $out.flags"],
+               "Collect what $in includes", rspfile="$out.flags", rspfile_content="$flags")
+    for source in sources:
+        if not source.endswith(".s"):
+            settings = game.compile_settings(source)
+            ninja.edge([f"build/context/{source}"], "context", [source], ["always"],
+                       compiler=f"toolchain/mwccarm/{settings.compiler}",
+                       flags=shlex.join(settings.flags).replace("$", "$$"))
+    return ["objdiff.json", "compile_commands.json"]
+
+
+def add_progress(ninja: NinjaFile, game: Game, objects: list[str]) -> None:
+    """`ninja progress`. objdiff compares every source with the original, and writes the report for decomp.dev."""
+    report = "build/progress/report.json"
+    objdiff = path_of(game, program_path(game.toolchain, "objdiff-cli"))
+    ninja.rule("count", [quote(objdiff), "-L warn report generate --project . --format json --output $out"],
+               "Count what matches")
+    ninja.edge([report], "count", [], ["objdiff.json", objdiff, *objects])
+    ninja.rule("progress", step("progress"), "Progress")
+    ninja.edge(["progress"], "progress", [report])      # not the name of a file, so ninja prints the totals every time
 
 
 def add_gcc(ninja: NinjaFile, game: Game, sources: list[str], original_link: list[str]) -> str:
@@ -295,9 +336,14 @@ def compile_edge(ninja: NinjaFile, game: Game, source: str, stem: str, settings:
                compiler=compiler, flags=shlex.join(settings.flags).replace("$", "$$"), stem=stem)
 
 
+def path_of(game: Game, file: Path) -> str:
+    """A path as it is written in build.ninja: from the game's folder on."""
+    return Path(os.path.relpath(file, game.root)).as_posix()
+
+
 def unpacked_config(game: Game) -> str:
     """The file that says the ROM is unpacked. A step that reads something of the ROM names it as an input."""
-    return Path(os.path.relpath(game.extracted_rom / "config.yaml", game.root)).as_posix()
+    return path_of(game, game.extracted_rom / "config.yaml")
 
 
 def quote(argument: str) -> str:

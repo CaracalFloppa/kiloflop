@@ -1,0 +1,99 @@
+"""Write `objdiff.json`, the project file of objdiff (https://github.com/encounter/objdiff).
+
+objdiff shows two objects side by side: the original of a source, which split.py cut out of the ROM, and yours as fit.py
+wrote it. With this file it knows both for every source. It also knows how to run ninja, so it builds a source again as
+soon as you save it.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import sys
+from functools import cache
+from pathlib import Path
+
+from kiloflop.build.place import LinkedFile, linked_files
+from kiloflop.errors import run
+from kiloflop.files import write_if_changed
+from kiloflop.formats.dsd import DsdSymbol, read_symbols
+from kiloflop.formats.elf import is_numbered
+from kiloflop.game import CompileSettings, Game
+from kiloflop.tools import dsd_path, run_metrowerks, run_program
+
+CATEGORIES = {"game": "Game code", "library": "Library code"}
+
+
+def project(game: Game) -> dict:
+    files = {f"build/link/delinks/{file.object_path}": file for file in linked_files(game.modules)}
+    symbols = {module.name: read_symbols(module.symbols) for module in game.modules}
+    units = [unit(game, file, symbols[file.module.name]) for file in files.values()]
+    units += [gap for gap in originals(game) if gap["target_path"] not in files]
+    return {
+        "$schema": "https://raw.githubusercontent.com/encounter/objdiff/main/config.schema.json",
+        "custom_make": Path(sys.executable).as_posix(),     # ninja by itself is only found inside the .venv
+        "custom_args": ["-m", "ninja"],
+        "build_target": False,
+        "build_base": True,
+        "progress_categories": [{"id": key, "name": name} for key, name in CATEGORIES.items()],
+        # The compiler gives each string a section of its own, and the original has one for all. objdiff's report joins
+        # such sections unless told otherwise, and then finds no pair for some.
+        "options": {"combineDataSections": False, "combineTextSections": False},
+        "units": units,
+    }
+
+
+def originals(game: Game) -> list[dict]:
+    """Every object that dsd cuts out of the ROM, those of code without a source included."""
+    config = "build/link/config/config.yaml"
+    units = json.loads(run_program(dsd_path(game.toolchain), "objdiff", "--config-path", config, "--stdout",
+                                   folder=game.root))["units"]
+    return [{"name": row["name"], "target_path": Path(game.root / row["target_path"]).resolve()
+             .relative_to(game.root).as_posix(), "metadata": {"auto_generated": True}} for row in units]
+
+
+def unit(game: Game, file: LinkedFile, symbols: list[DsdSymbol]) -> dict:
+    source = file.entry.source
+    result = {
+        "name": file.link_path,
+        "target_path": f"build/link/delinks/{file.object_path}",
+        "metadata": {"source_path": source, "complete": file.entry.complete,
+                     "progress_categories": ["game" if game.is_own_code(source) else "library"]},
+    }
+    if not file.entry.complete:                             # such a source is not compiled
+        return result
+    result["base_path"] = f"build/link/{file.object_path}"
+    if not source.endswith(".s"):
+        result["scratch"] = scratch(game, source, game.compile_settings(source))
+    # objdiff takes names such as @1234 for ones that the compiler made up anew, and guesses which belong together.
+    # Here fit.py has given both sides the same ones.
+    numbered = [symbol.name for symbol in symbols if is_numbered(symbol.name)
+                and any(area.start <= symbol.address < area.end for area in file.entry.ranges)]
+    if numbered:
+        result["symbol_mappings"] = {name: name for name in numbered}
+    return result
+
+
+def scratch(game: Game, source: str, settings: CompileSettings) -> dict:
+    """What objdiff's decomp.me button sends along. The context has the headers in it, so no flag names a file."""
+    flags = [flag for before, flag in zip(["", *settings.flags], settings.flags, strict=False)
+             if not {before, flag} & {"-i", "-ir", "-include"}]
+    return {"platform": "nds_arm9", "compiler": decomp_me_compiler(game.toolchain / "mwccarm" / settings.compiler),
+            "c_flags": shlex.join(flags), "ctx_path": f"build/context/{source}", "build_ctx": True}
+
+
+@cache
+def decomp_me_compiler(folder: Path) -> str:
+    """decomp.me's name for a compiler: `mwcc_30_131` for one that says it is "Version 3.0 build 131"."""
+    major, minor, build = re.search(r"Version (\d+)\.(\d+) build (\d+)",
+                                    run_metrowerks(folder / "mwccarm.exe", ["-version"])).groups()
+    return f"mwcc_{major}{minor}_{build}"
+
+
+def main() -> None:
+    game = Game.load(Path.cwd())
+    write_if_changed(game.root / "objdiff.json", json.dumps(project(game), indent=1) + "\n")
+
+
+if __name__ == "__main__":
+    run(main)
