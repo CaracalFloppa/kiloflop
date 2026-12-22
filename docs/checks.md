@@ -5,7 +5,7 @@
 ```
 modules    passed   13 modules and the ARM7 program match, and so does the ROM
 symbols    passed   19513 names
-gcc        passed   links, with GCC 16.2.0
+gcc        passed   compiles with GCC 16.2.0 and links
 format     passed   808 files
 lint       failed   369 sources, 1 problem
 source     passed   808 sources and headers

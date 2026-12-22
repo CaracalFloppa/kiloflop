@@ -12,5 +12,5 @@ def check(tree: Tree) -> Report:
         raise Skipped(missing)
     errors = (folder / "errors.txt").read_text(encoding="utf-8")
     version = (folder / "version.txt").read_text(encoding="utf-8")
-    linked = "links" if tree.game.has_rom else "compiles. Not linked: that needs your ROM"
-    return Report(f"{linked}, with GCC {version}" if not errors else "", errors.splitlines())
+    linked = " and links" if tree.game.has_rom else ". Not linked, which needs your ROM"
+    return Report(f"compiles with GCC {version}{linked}" if not errors else "", errors.splitlines())

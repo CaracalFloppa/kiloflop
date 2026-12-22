@@ -114,6 +114,10 @@ def write_graph(game: Game) -> None:
     ninja.edge(["build.ninja"], "graph", [*settings, *layout],
                [*arm7_layout, *step_code("graph", "game", "build/place", "build/arm7", "formats/dsd")])
 
+    if not game.has_rom:                # what asks for it gets setup's message about the missing ROM
+        ninja.rule("unpack", [quote(sys.executable), "-m", "kiloflop", "setup"], "Unpack the ROM")
+        ninja.edge([unpacked_config(game)], "unpack", [])
+
     # place. delinks.txt marks a source `complete` when it has all of its code: only then is it built from source.
     # A source gives several objects when it is in several places.
     objects = defaultdict(list)
@@ -145,7 +149,7 @@ def write_graph(game: Game) -> None:
     # split
     ninja.rule("split", [*step("build/split"), quote(dsd), "$in $out"], "Split the ROM")
     ninja.edge(["build/link/delinks.stamp"], "split", link_config[:1],
-               [dsd, *link_config[1:], *symbols, *relocations, f"{unpacked_rom}/config.yaml",
+               [dsd, *link_config[1:], *symbols, *relocations, unpacked_config(game),
                 *step_code("build/split")])
 
     # script
@@ -179,12 +183,12 @@ def write_graph(game: Game) -> None:
     # compare
     ninja.rule("compare", [*step("build/compare"), "$out"], "Compare with the ROM")
     ninja.edge(["build/compare.stamp"], "compare", [program, *arm7_program],
-               [*layout, *symbols, *step_code("build/compare")])
+               [unpacked_config(game), *layout, *symbols, *step_code("build/compare")])
 
     # rom
     rom = f"build/{game.name}.nds"
     ninja.rule("rom", [*step("build/rom"), "$out"], "Pack $out")
-    ninja.edge([rom], "rom", [program, *arm7_program], [dsd, f"{unpacked_rom}/config.yaml", *step_code("build/rom")])
+    ninja.edge([rom], "rom", [program, *arm7_program], [dsd, unpacked_config(game), *step_code("build/rom")])
     ninja.edge(["rom"], "phony", [rom])                 # a short name for it: `ninja rom`
 
     own_sources = [source for source in objects if game.is_own_code(source)]
@@ -226,7 +230,8 @@ def add_gcc(ninja: NinjaFile, game: Game, sources: list[str], original_link: lis
 
     rom = f"build/{game.name}-gcc.nds"
     ninja.rule("gcc-rom", [*step("gcc/rom"), "$out"], "Pack $out")
-    ninja.edge([rom], "gcc-rom", [errors], step_code("gcc/rom", "build/rom"))
+    ninja.edge([rom], "gcc-rom", [errors],
+               [unpacked_config(game), *step_code("gcc/rom", "build/rom")])
     ninja.edge(["gcc"], "phony", [rom])
     return errors
 
@@ -254,11 +259,12 @@ def add_checks(ninja: NinjaFile, game: Game, made_by: dict[str, list[str]]) -> N
     ninja.rule("check", [*step("checks/run"), "$check $out"], "Check $check", depfile="build/check/$check.d",
                deps="gcc")
     for check in CHECKS:
-        inputs = [] if check.needs_rom and not game.has_rom else [path for name in check.after
-                                                                  for path in made_by[name]]
-        ninja.edge([f"build/check/{check.name}.json"], "check", inputs,
-                   [GAME_FILE, *step_code("game", "checks/run", "checks/tree", "checks/text", f"checks/{check.name}")],
-                   check=check.name)
+        inputs = [path for name in check.after for path in made_by[name]]
+        rom = [unpacked_config(game)] if check.needs_rom else []
+        if rom and not game.has_rom:
+            inputs = rom = []                           # the check only says that it needs the ROM
+        code = step_code("game", "checks/run", "checks/tree", "checks/text", f"checks/{check.name}")
+        ninja.edge([f"build/check/{check.name}.json"], "check", inputs, [GAME_FILE, *rom, *code], check=check.name)
     # `check` is not the name of a file, so ninja prints the table every time.
     ninja.rule("report", step("checks/report"), "Report")
     ninja.edge(["check"], "report", [f"build/check/{check.name}.json" for check in CHECKS])
@@ -284,8 +290,14 @@ def compile_edge(ninja: NinjaFile, game: Game, source: str, stem: str, settings:
         raise UserError(f"{source} needs the compiler {settings.compiler}, but {program} does not exist.",
                         "Run `kiloflop setup` to get the compilers. If you have them, check the version in "
                         f"{GAME_FILE}.")
-    ninja.edge([f"{stem}.o"], "compile", [source], [program, *step_code("build/compile")],
+    data = [unpacked_config(game)] if source.endswith(".s") else []         # it may take tables from the ROM
+    ninja.edge([f"{stem}.o"], "compile", [source], [program, *data, *step_code("build/compile")],
                compiler=compiler, flags=shlex.join(settings.flags).replace("$", "$$"), stem=stem)
+
+
+def unpacked_config(game: Game) -> str:
+    """The file that says the ROM is unpacked. A step that reads something of the ROM names it as an input."""
+    return Path(os.path.relpath(game.extracted_rom / "config.yaml", game.root)).as_posix()
 
 
 def quote(argument: str) -> str:

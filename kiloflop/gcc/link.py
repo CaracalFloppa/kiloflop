@@ -33,6 +33,8 @@ def link(folder: Path, game: Game) -> None:
     sources = sorted({file.entry.source for file in linked_files(game.modules)
                       if file.entry.complete and game.is_own_code(file.entry.source)})
     report_errors(folder, sources)
+    if not game.has_rom:
+        return                          # a part of what is linked comes out of the ROM
 
     own, replaced = [], {}                              # the original compiler's object -> GCC's
     for source in sources:

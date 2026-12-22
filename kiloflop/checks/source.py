@@ -42,14 +42,13 @@ def check(tree: Tree) -> Report:
     for path in files:
         text = tree.read(path)
         lines, code = text.split("\n"), without_comments(text)
-        found = [(match.start(), problem) for rule, problem in RULES for match in rule.finditer(code)]
-        found += [(match.start(), f"the address {match[0]}. Use the name of what is there")
+        found = [(match, problem) for rule, problem in RULES for match in rule.finditer(code)]
+        found += [(match, f"the address {match[0]}. Use the name of what is there")
                   for match in ADDRESS.finditer(code)
                   if any(start <= int(match[1], 16) < end for start, end in PLACED_BY_THE_LINKER)]
-        found += [(match.start(), f"marked {match[0]}: it only matches by a trick")
+        found += [(match, f"marked {match[0]}: it only matches by a trick")
                   for match in FAKE_MATCH.finditer(text)]
-        numbered = {(line_of(code, start + len(code[start:]) - len(code[start:].lstrip())), problem)
-                    for start, problem in found}
+        numbered = {(line_of(text, match.end() - len(match[0].lstrip())), problem) for match, problem in found}
         problems += [f"{path}:{number}: {problem}" for number, problem in sorted(numbered)
                      if not is_excepted(lines, number, "source-ok")]
     problems += unused_sources(tree, files)

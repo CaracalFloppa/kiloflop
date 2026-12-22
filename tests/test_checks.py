@@ -1,0 +1,168 @@
+"""What the checks find in a small game, and when they are run again. No compiler or ROM is needed."""
+from __future__ import annotations
+
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from kiloflop.checks import CHECKS, Report, docs, format, libraries, names, source
+from kiloflop.checks.run import result_of
+from kiloflop.checks.tree import Tree
+from kiloflop.game import Game
+
+FILES = {
+    "kiloflop.toml": """
+[game]
+name = "farm"
+title = "Farm"
+rom = "farm.nds"
+rom_sha1 = ""
+dsd_config = "config/config.yaml"
+[compile]
+[link]
+linker = "2.0/sp1p5"
+flags = []
+irq_stack_size = 0
+system_stack_size = 0
+[checks]
+own_code = ["src/farm/*"]
+names = "names.yaml"
+words = "words.toml"
+""",
+    "libraries.toml": """
+[[library]]
+name = "sdk"
+repository = "https://example.com/sdk"
+commit = "1234"
+sources = "recipes.txt"
+""",
+    "recipes.txt": "src/lib/tick.c\n  from tick.c\n  = 1-2\n  + our_line();\n",
+    "vendor/sdk/.kiloflop": "1234\n",
+    "vendor/sdk/tick.c": "one();\ntwo();\nthree();\n",
+    "src/lib/tick.c": "one();\ntwo();\nour_line();\n",
+    "config/config.yaml": "rom_config: ../rom/config.yaml\nmain_module:\n  name: main\n  object: main.bin\n"
+                          "  delinks: delinks.txt\n  symbols: symbols.txt\n  relocations: relocs.txt\n",
+    "config/delinks.txt": "    .text start:0x02000000 end:0x02000010 kind:code align:4\n\n"
+                          "src/farm/hen.cpp:\n    complete\n    .text start:0x02000000 end:0x02000010\n",
+    "config/symbols.txt": "hen_feed kind:function(arm,size=0x10) addr:0x02000000\n",
+    "names.yaml": "functions:\n  - addr: 0x02000000\n    name: hen_feed\n",
+    "words.toml": """
+[look]
+files = ["src/farm/*", "docs/*"]
+kept_names = ["FALSE_*"]
+[words]
+colour = "color"
+[names]
+ANIMAL_HEN_S = "ANIMAL_CHICK"
+[parts]
+LILY = "LANNA"
+WITCH = "WITCH_PRINCESS"
+""",
+    "src/farm/hen.cpp": "int hen_feed(int amount) {\n    return amount;\n}\n",
+    "docs/README.md": "[The hens](hens.md#feeding) and [the web](https://example.com)\n",
+    "docs/hens.md": "# Hens\n",
+}
+
+
+class ChecksTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        for path, text in FILES.items():
+            self.write(path, text)
+        subprocess.run(["git", "init", "--quiet"], cwd=self.folder, check=True)
+
+    def write(self, path: str, text: str) -> None:
+        (self.folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.folder / path).write_text(text, encoding="utf-8", newline="\n")
+
+    def problems(self, check) -> list[str]:
+        self.tree = Tree(Game.load(self.folder))
+        return check.check(self.tree).problems
+
+    def test_a_game_in_order(self):
+        for check in (docs, libraries, names, source):
+            self.assertEqual(self.problems(check), [], check.__name__)
+
+    def test_a_check_says_what_it_read(self):
+        self.problems(names)
+        self.assertLessEqual({"src/farm", "src/farm/hen.cpp", "words.toml", "names.yaml", "config/symbols.txt"},
+                             self.tree.seen)
+
+    def assert_source(self, line: str, problem: str) -> None:
+        self.write("src/farm/hen.cpp", f"int x;\n{line}\n")
+        found = self.problems(source)
+        self.assertEqual(len(found), 1, f"{line} gives {found}")
+        self.assertRegex(found[0], f"^src/farm/hen.cpp:2: .*{re.escape(problem)}")
+
+    def test_forced_matches(self):
+        self.assert_source("asm void nop();", "assembly")
+        self.assert_source("int age = *(int *)((char *)hen + 0x10);", "by its offset")
+        self.assert_source("int age = ((u8 *)hen)[12];", "by its offset")
+        self.assert_source("((void (*)(int))hen_feed)(3);", "through a cast")
+        self.assert_source("    age = age;", "does nothing")
+        self.assert_source("int *eggs = (int *)0x02123456;", "the address 0x02123456")
+        self.assert_source("/* FAKEMATCH: the volatile */", "FAKEMATCH")
+
+    def test_what_only_looks_forced(self):
+        self.write("src/farm/hen.cpp", "\n".join([
+            "/* asm, and the address 0x02123456 */", 'const char *text = "asm 0x02123456";',
+            "u32 vram = 0x06000000;", "char *next = text + 1;", "int twice = age * 12;",
+            "age = age; // source-ok: the original has it too",
+            "/* source-ok: the start-up code\n * has to know it */", "int *start = (int *)0x02000400;"]))
+        self.assertEqual(self.problems(source), [])
+
+    def test_a_source_that_is_not_in_the_game(self):
+        self.write("src/farm/cow.cpp", "")
+        self.assertRegex("".join(self.problems(source)), "^src/farm/cow.cpp: no delinks.txt")
+
+    def test_a_replaced_word(self):
+        for line, found in (("the colour of an egg", '"colour": write color'), ("ANIMAL_HEN_S", "write ANIMAL_CHICK"),
+                            ("LilyHouse", "with LANNA"), ("_Z8lily_eggv", "with LANNA"),
+                            ("witch_house", "with WITCH_PRINCESS")):
+            self.write("docs/hens.md", f"# Hens\n{line}\n")
+            problems = self.problems(names)
+            self.assertEqual(len(problems), 1, f"{line} gives {problems}")
+            self.assertTrue(problems[0].startswith("docs/hens.md:2: ") and found in problems[0], problems[0])
+
+    def test_a_word_that_is_right(self):
+        for line in ("LILY", "witch_princess_house", "FALSE_LILY", "the colour <!-- word-ok: a title -->"):
+            self.write("docs/hens.md", line)
+            self.assertEqual(self.problems(names), [], line)
+
+    def test_two_names_for_one_address(self):
+        self.write("names.yaml", "functions:\n  - {addr: 0x02000000, name: hen_eat}\n")
+        self.assertRegex("".join(self.problems(names)), "main 0x02000000: symbols.txt has hen_feed.*hen_eat")
+
+    def test_a_changed_library_file(self):
+        self.write("src/lib/tick.c", "one();\n")
+        self.assertRegex("".join(self.problems(libraries)), "^src/lib/tick.c is not what its recipe makes")
+
+    def test_documents(self):
+        self.write("docs/README.md", "[gone](cows.md)\n`[code](x.md)`\n```\n[code](y.md)\n```\n")
+        self.write("config/notes.txt", "a\n<<<<<<< ours\nb\n")
+        self.assertEqual(self.problems(docs), ["config/notes.txt:2: finish this merge, and take out the marks",
+                                               "docs/README.md:1: there is no cows.md in the repository"])
+
+    def test_the_four_results(self):
+        tree = Tree(Game.load(self.folder))
+        by_name = {check.name: check for check in CHECKS}
+        self.assertEqual(result_of(by_name["docs"], tree)[0], "passed")
+        self.assertEqual(result_of(by_name["modules"], tree), ("skipped", Report("needs your ROM")))
+        self.assertEqual(result_of(by_name["format"], tree)[0], "skipped")
+        self.write("words.toml", "[look\n")
+        self.assertEqual(result_of(by_name["names"], tree)[0], "failed")
+        self.write("words.toml", "")
+        self.assertEqual(result_of(by_name["names"], tree)[0], "broken")
+
+    def test_the_layout_of_the_code(self):
+        self.write(".clang-format", "BasedOnStyle: LLVM\n")
+        self.write("src/farm/hen.cpp", "int  hens;\n")
+        self.assertEqual(self.problems(format), ["src/farm/hen.cpp:1: run `clang-format -i src/farm/hen.cpp`"])
+
+
+if __name__ == "__main__":
+    unittest.main()

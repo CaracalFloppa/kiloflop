@@ -20,9 +20,9 @@ def check(tree: Tree) -> Report:
     exist = {*files, *(folder.as_posix() for path in files for folder in PurePosixPath(path).parents)}
     problems, links = [], 0
     for path in files:
-        if b"\0" in (tree.game.root / path).open("rb").read(8000):      # git's own test for a file that isn't text
-            continue
         text = tree.read(path)
+        if "\0" in text[:8000]:                         # as git tells a file that isn't text
+            continue
         for mark in UNFINISHED_MERGE.finditer(text):
             problems.append(f"{path}:{line_of(text, mark.start())}: finish this merge, and take out the marks")
         if not path.endswith(".md"):
