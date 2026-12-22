@@ -14,15 +14,15 @@ from pathlib import Path
 from kiloflop.errors import UserError, run
 from kiloflop.tools import run_metrowerks
 
+LIST_HEADERS = ["-MD", "-gccdep"]       # the compiler and the assembler write them to a .d file beside the object
+
 
 def compile_c(compiler: Path, source: Path, target: Path, flags: list[str]) -> None:
-    warnings = run_metrowerks(compiler / "mwccarm.exe", [*flags, "-MD", "-gccdep", "-c", source.as_posix(),
-                                                         "-o", target.as_posix()])
+    warnings = run_metrowerks(compiler / "mwccarm.exe", [*flags, *LIST_HEADERS, "-c", source.as_posix(), "-o",
+                                                         target.as_posix()])
     if warnings:
         print(warnings)
-    headers_file = target.with_suffix(".d")
-    headers = re.findall(r"^\t(.*?) \\?$", headers_file.read_text(encoding="latin-1"), re.M)
-    write_header_list(headers_file, target, [local_path(header) for header in headers])
+    write_header_list(target.with_suffix(".d"), target, headers_read(target))
 
 
 def assemble(compiler: Path, source: Path, target: Path, flags: list[str], data_folder: Path) -> None:
@@ -44,8 +44,13 @@ def assemble(compiler: Path, source: Path, target: Path, flags: list[str], data_
                         'Write `.incbin "file", start, size`.')
     copy = target.with_suffix(".s")
     copy.write_text(text, encoding="utf-8", newline="\n")
-    run_metrowerks(compiler / "mwasmarm.exe", [*flags, copy.as_posix(), "-o", target.as_posix()])
-    write_header_list(target.with_suffix(".d"), target, included)
+    run_metrowerks(compiler / "mwasmarm.exe", [*flags, *LIST_HEADERS, copy.as_posix(), "-o", target.as_posix()])
+    write_header_list(target.with_suffix(".d"), target, [*included, *headers_read(target)])
+
+
+def headers_read(target: Path) -> list[str]:
+    text = target.with_suffix(".d").read_text(encoding="latin-1")
+    return [local_path(header) for header in re.findall(r"^\t(.*?) \\?$", text, re.M)]
 
 
 def local_path(path: str) -> str:
