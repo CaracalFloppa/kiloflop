@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import argparse
 import re
-import subprocess
 from pathlib import Path
 
+from kiloflop.errors import run
 from kiloflop.game import Game
+from kiloflop.tools import dsd_path, run_dsd
 
 # Two checksums in the header. The first is of the start of the program as the cartridge sends it, encrypted, which
 # takes keys from the console to compute. dsd writes 0 there, and the second one is of the header with that in it.
@@ -31,21 +32,20 @@ def main() -> None:
     arguments.add_argument("rom", type=Path)
     rom = arguments.parse_args().rom
     game = Game.load(Path.cwd())
-    dsd = game.toolchain / "dsd"
+    dsd = dsd_path(game.toolchain)
     link = game.build / "link"
-    subprocess.run([dsd, "rom", "config", "--elf", link / "game.elf", "--config", link / "config" / "config.yaml"],
-                   check=True)
+    run_dsd(dsd, "rom", "config", "--elf", link / "game.elf", "--config", link / "config" / "config.yaml")
     config = link / "build" / "rom_config.yaml"
     if game.arm7:
         text = re.sub(r"^arm7_bin: .*$", "arm7_bin: ../../arm7/arm7.bin", config.read_text(encoding="utf-8"),
                       flags=re.M)
         config.write_text(text, encoding="utf-8", newline="\n")
-    subprocess.run([dsd, "rom", "build", "--config", config, "--rom", rom], check=True)
-    if same_but_for_checksums(rom.read_bytes(), game.rom.read_bytes()):
+    run_dsd(dsd, "rom", "build", "--config", config, "--rom", rom)
+    if same_but_for_checksums(rom.read_bytes(), game.read_rom()):
         print(f"{rom} is the original game, byte for byte (only the header's checksums are not filled in).")
     else:
         print(f"{rom} differs from the original game.")
 
 
 if __name__ == "__main__":
-    main()
+    run(main)

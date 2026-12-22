@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import argparse
 import re
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from kiloflop.errors import UserError, run
 from kiloflop.formats.dsd import DelinkedFile, DsdSymbol, Module, read_delinks, read_symbols
 from kiloflop.formats.elf import ObjectFile
 from kiloflop.game import Game
@@ -47,7 +47,8 @@ class ModuleComparison:
     def changed(self) -> list[tuple[DsdSymbol, int]]:
         """Each symbol with bytes of its own that differ, and the address of the first of them."""
         found = []
-        for symbol, following in zip(self.symbols, [*self.symbols[1:], None], strict=True):
+        symbols = [symbol for symbol in self.symbols if not symbol.is_label]
+        for symbol, following in zip(symbols, [*symbols[1:], None], strict=True):
             first, end = symbol.address - self.start, following.address - self.start if following else len(self.built)
             built, original = self.built[first:end], self.original[first:end]
             if built != original:
@@ -114,9 +115,9 @@ def main() -> None:
     options = arguments.parse_args()
     messages = compare(Game.load(Path.cwd()))
     if messages:
-        sys.exit("\n\n".join(messages))
+        raise UserError("\n\n".join(messages))
     options.stamp.touch()
 
 
 if __name__ == "__main__":
-    main()
+    run(main)

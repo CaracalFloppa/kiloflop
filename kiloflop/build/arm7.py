@@ -13,12 +13,12 @@ The layout file says what goes where, one line each:
 from __future__ import annotations
 
 import argparse
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from kiloflop.build.compile import run_tool
+from kiloflop.errors import UserError, run
 from kiloflop.game import Game
+from kiloflop.tools import run_metrowerks
 
 # The sections of a block, in the order NitroSDK's own linker script puts them.
 STATIC_SECTIONS = (".text", ".init", ".rodata", ".ctor", ".wram", ".sdata", ".data")
@@ -141,17 +141,18 @@ def main() -> None:
     objects = [f"{object_stem(source)}.o" for source in layout.sources]
     objects += [f"../../{library}" for library in layout.libraries]
     (folder / "objects.txt").write_text("\n".join(objects) + "\n", encoding="utf-8", newline="\n")
-    run_tool(game.toolchain / "mwccarm" / game.arm7.linker / "mwldarm.exe",
-             [*game.arm7.link_flags, "@objects.txt", "arm7.lcf", "-o", "arm7.elf"], folder)
+    run_metrowerks(game.toolchain / "mwccarm" / game.arm7.linker / "mwldarm.exe",
+                   [*game.arm7.link_flags, "@objects.txt", "arm7.lcf", "-o", "arm7.elf"], folder)
 
     built, original = ((path / "arm7.bin").read_bytes() for path in (folder, game.extracted_rom / "arm7"))
     if built != original:
         first = next((index for index, pair in enumerate(zip(built, original, strict=False)) if pair[0] != pair[1]),
                      min(len(built), len(original)))
-        sys.exit(f"The ARM7 program differs from the ROM's: {len(built)} bytes, not {len(original)}, and the first "
-                 f"difference is at offset 0x{first:x}.\nIts source is Nintendo's, so check the [arm7] flags in "
-                 f"kiloflop.toml and {game.arm7.layout.relative_to(game.root)}.")
+        raise UserError(f"The ARM7 program differs from the ROM's: {len(built)} bytes, not {len(original)}, and the "
+                        f"first difference is at offset 0x{first:x}.",
+                        "Its source is Nintendo's, so check the [arm7] flags in kiloflop.toml and "
+                        f"{game.arm7.layout.relative_to(game.root)}.")
 
 
 if __name__ == "__main__":
-    main()
+    run(main)

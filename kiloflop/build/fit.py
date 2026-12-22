@@ -17,9 +17,11 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import struct
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from kiloflop.errors import run
 from kiloflop.formats.elf import (
     SHF_EXECUTE,
     Binding,
@@ -62,63 +64,51 @@ class Fitter:
         self.compiled = compiled
         self.plan = plan
         self.names_elsewhere = names_elsewhere
-        self.ranges = [
-            Range(part["object"], part["module"], area["compiled"], area["linked"], area["start"], area["end"],
-                  {name: (address, scope) for address, name, scope in part["symbols"]
-                   if area["start"] <= address < area["end"] and scope != "label"},
-                  {name: address for address, name, scope in part["symbols"]
-                   if area["start"] <= address < area["end"] and scope == "label"})
-            for part in plan["objects"] for area in part["ranges"]]
-        self.symbols_of: dict[int, list[Symbol]] = {id(section): [] for section in compiled.sections}
+        self.ranges = [plan_range(part, area) for part in plan["objects"] for area in part["ranges"]]
+        self.symbols_in: dict[Section, list[Symbol]] = {section: [] for section in compiled.sections}
         for symbol in compiled.symbols:
             if symbol.section:
-                self.symbols_of[id(symbol.section)].append(symbol)
-        self.places: dict[int, Place] = {}
-        self.place_everything()
+                self.symbols_in[symbol.section].append(symbol)
+        self.places = self.place_everything()
 
     # ------------------------------------------------------------------------------------------- where things go
+
+    def place_everything(self) -> dict[Section, Place]:
+        """Say where each section goes. One that is missing from the result is left out of the game."""
+        named = {section: place for section in self.compiled.sections if (place := self.named_place(section))}
+        kept = self.with_everything_used([section for section in self.compiled.sections
+                                          if section in named or self.plan["keep_new"] and self.is_new(section)])
+        places = {}
+        code_range = next((area for area in self.ranges if area.compiled == CODE), None)
+        for section in kept:
+            if kind_of(section) == CODE:
+                places[section] = named.get(section) or Place(code_range, None)
+                code_range = places[section].range      # a new function goes after the one before it
+        for kind in dict.fromkeys(kind_of(section) for section in kept):
+            if kind != CODE:
+                places.update(self.place_data([section for section in kept if kind_of(section) == kind], kind))
+        return places
+
+    def named_place(self, section: Section) -> Place | None:
+        """The place of a section that holds something the config names."""
+        for symbol in self.symbols_in[section]:
+            if symbol.is_named and not is_numbered(symbol.name):
+                for name in self.spellings(symbol):
+                    for area in self.ranges:
+                        if area.compiled == kind_of(section) and name in area.names:
+                            return Place(area, area.names[name][0] - symbol.offset)
+        return None
 
     def spellings(self, symbol: Symbol) -> tuple[str, str, str]:
         """The names symbols.txt may use. A module can hold two things of one name, so a copy of a shared function
         may be written `name@file`, and a static one `file$name`."""
         return symbol.name, f"{symbol.name}@{self.file_name}", f"{self.file_name}${symbol.name}"
 
-    def find(self, symbol: Symbol, kind: str) -> tuple[Range, str] | None:
-        """The range that names this symbol, and the name it uses."""
-        for name in self.spellings(symbol):
-            for area in self.ranges:
-                if area.compiled == kind and name in area.names:
-                    return area, name
-        return None
-
-    def named_place(self, section: Section) -> Place | None:
-        for symbol in self.symbols_of[id(section)]:
-            if symbol.is_named and not is_numbered(symbol.name) and (found := self.find(symbol, section_kind(section))):
-                area, name = found
-                return Place(area, area.names[name][0] - symbol.offset)
-        return None
-
-    def place_everything(self) -> None:
-        named = {id(section): place for section in self.compiled.sections
-                 if section.is_loaded and (place := self.named_place(section))}
-        kept = self.with_everything_used([section for section in self.compiled.sections
-                                          if id(section) in named or self.plan["keep_new"] and self.is_new(section)])
-
-        code_range = next((area for area in self.ranges if area.compiled == CODE), None)
-        for section in kept:
-            if section_kind(section) == CODE:
-                place = named.get(id(section)) or Place(code_range, None)
-                self.places[id(section)] = place
-                code_range = place.range        # a new function goes after the one before it
-        for kind in dict.fromkeys(section_kind(section) for section in kept):
-            if kind != CODE:
-                self.place_data([section for section in kept if section_kind(section) == kind], kind)
-
     def is_new(self, section: Section) -> bool:
         """Whether the section holds something another file could use and the config does not know."""
         return section.is_loaded and any(
             symbol.is_named and symbol.binding == Binding.GLOBAL and not self.is_spare_constructor(symbol.name)
-            for symbol in self.symbols_of[id(section)])
+            for symbol in self.symbols_in[section])
 
     def is_spare_constructor(self, name: str) -> bool:
         """The compiler writes each constructor and destructor twice: for a whole object (C1, D1) and for the base
@@ -129,34 +119,37 @@ class Fitter:
 
     def with_everything_used(self, sections: list[Section]) -> list[Section]:
         """These sections and all they refer to, directly or not, in the order the compiler wrote them."""
-        kept, waiting = {id(section) for section in sections}, list(sections)
+        kept, waiting = set(sections), list(sections)
         while waiting:
             for relocation in waiting.pop().relocations:
                 target = relocation.symbol.section
-                if target and id(target) not in kept and not self.is_kept_elsewhere(relocation.symbol):
-                    kept.add(id(target))
+                if target and target not in kept and not self.is_kept_elsewhere(relocation.symbol):
+                    kept.add(target)
                     waiting.append(target)
         return [section for section in self.compiled.sections
-                if id(section) in kept and section.name not in self.plan["startup_sections"]]
+                if section in kept and section.name not in self.plan["startup_sections"]]
 
-    def place_data(self, sections: list[Section], kind: str) -> None:
+    def place_data(self, sections: list[Section], kind: str) -> dict[Section, Place]:
         """Lay out one kind of data in this file's ranges, in the order the compiler wrote it. Most data has no name
         in the config: a string is found by its place between its neighbours."""
-        areas = [area for area in self.ranges if area.compiled == kind]
-        if not areas:                           # the file had none of this kind: link.py makes room for it
-            home, linked = self.ranges[0], kind
-            module = home.module
-            if kind.startswith(".dtcm"):
-                module, linked = "dtcm", kind.removeprefix(".dtcm") or ".data"
-            areas = [Range(home.object_path, module, kind, f"{linked}.new.{module}")]
-        current, address = 0, areas[0].start
+        areas = [area for area in self.ranges if area.compiled == kind] or [self.room_for_new(kind)]
+        places, current, address = {}, 0, areas[0].start
         for section in sections:
             start = align(address, section.alignment)
             while start + section.size > areas[current].end and current + 1 < len(areas):
                 current += 1
                 start = align(areas[current].start, section.alignment)
-            self.places[id(section)] = Place(areas[current], start)
+            places[section] = Place(areas[current], start)
             address = start + section.size
+        return places
+
+    def room_for_new(self, kind: str) -> Range:
+        """Where data goes when the file had none of its kind. link.py gives every module such sections."""
+        home = self.ranges[0]
+        module, linked = home.module, kind
+        if kind.startswith(".dtcm"):
+            module, linked = "dtcm", kind.removeprefix(".dtcm") or ".data"
+        return Range(home.object_path, module, kind, f"{linked}.new.{module}")
 
     # --------------------------------------------------------------------------------------- what things are called
 
@@ -169,104 +162,126 @@ class Fitter:
         plain, copy, _ = self.spellings(symbol)
         return not any(area.names.get(plain, (0, "local"))[1] != "local" or copy in area.names for area in self.ranges)
 
-    def final_name(self, symbol: Symbol, place: Place) -> tuple[str, Binding]:
-        """What a symbol defined in this file is called in the linked game."""
-        if symbol.is_named and place.address is not None:
+    def final_name(self, symbol: Symbol) -> tuple[str, Binding]:
+        """What a symbol of this file is called in the linked game."""
+        place = self.places.get(symbol.section)
+        if place and place.address is not None and symbol.is_named:
+            address = place.address + symbol.offset
             for name in self.spellings(symbol):
-                address, scope = place.range.names.get(name, (None, ""))
-                if address == place.address + symbol.offset:
-                    return name, BINDINGS[scope]
+                if name in place.range.names and place.range.names[name][0] == address:
+                    return name, BINDINGS[place.range.names[name][1]]
             if symbol.binding != Binding.GLOBAL:        # no other file relies on its name, so the config's is as good
-                for name, (address, scope) in place.range.names.items():
-                    if address == place.address + symbol.offset:
+                for name, (named_address, scope) in place.range.names.items():
+                    if named_address == address:
                         return name, BINDINGS[scope]
         if self.is_kept_elsewhere(symbol):
-            return symbol.name, Binding.LOCAL   # its name belongs to the copy that was kept
+            return symbol.name, Binding.LOCAL           # its name belongs to the copy that was kept
         return symbol.name, symbol.binding
+
+    def name_from_outside(self, symbol: Symbol) -> str:
+        """The name another object reaches a symbol by. What is private to this file needs a name no other file has."""
+        if symbol.section not in self.places or self.is_kept_elsewhere(symbol):
+            return symbol.name
+        name, binding = self.final_name(symbol)
+        if binding != Binding.LOCAL:
+            return name
+        if symbol.kind == SymbolKind.SECTION:
+            name = f"section{self.compiled.sections.index(symbol.section)}"
+        return f"{self.file_name}${name}"
 
     # ------------------------------------------------------------------------------------------- writing the objects
 
     def write(self, folder: Path) -> None:
+        startup = [section for section in self.compiled.sections if section.name in self.plan["startup_sections"]]
         for part in self.plan["objects"]:
-            path = part["object"]
-            sections = [section for section in self.compiled.sections
-                        if (place := self.places.get(id(section))) and place.range.object_path == path]
-            if part is self.plan["objects"][0]:
-                sections += [section for section in self.compiled.sections
-                             if section.name in self.plan["startup_sections"] and section not in sections]
-            self.write_one(folder / path, sections)
+            sections = [section for section, place in self.places.items() if place.range.object_path == part["object"]]
+            sections.sort(key=self.compiled.sections.index)
+            self.write_part(folder / part["object"], sections + startup)
+            startup = []                                # they go in the first object
 
-    def write_one(self, path: Path, sections: list[Section]) -> None:
+    def write_part(self, path: Path, sections: list[Section]) -> None:
         """Write some sections as an object. A reference to anything outside them becomes one by name."""
-        definitions: dict[int, Symbol] = {}
-        labels = []
-        new_sections = []
+        new_sections = {section: self.new_section(section) for section in sections}
+        used_by_others = {relocation.symbol for section in self.places if section not in new_sections
+                          for relocation in section.relocations}
+        definitions = {}
         for section in sections:
-            new_section = self.new_section(section)
-            new_sections.append(new_section)
-            for symbol in self.symbols_of[id(section)]:
-                definitions[id(symbol)] = self.new_definition(symbol, new_section)
-            labels += self.labels_in(section, new_section)
+            for symbol in self.symbols_in[section]:
+                name, binding = self.final_name(symbol)
+                if binding == Binding.LOCAL and symbol in used_by_others and not self.is_kept_elsewhere(symbol):
+                    name, binding = self.name_from_outside(symbol), Binding.GLOBAL
+                definitions[symbol] = Symbol(name, new_sections[section], symbol.offset, symbol.size, symbol.kind,
+                                             binding)
+        symbols = [*definitions.values(), *self.labels(new_sections)]
+        symbols += [mark for section in new_sections.values() for mark in switch_table_marks(section)]
 
-        by_name = {symbol.name: symbol for symbol in (*labels, *definitions.values()) if symbol.binding != Binding.LOCAL}
-        outside: dict[str, Symbol] = {}
-
-        def target_of(symbol: Symbol) -> Symbol:
-            if id(symbol) in definitions and not self.is_kept_elsewhere(symbol):
-                return definitions[id(symbol)]
-            name = self.name_from_outside(symbol)
-            return by_name.get(name) or outside.setdefault(name, Symbol(name))
-
-        for section, new_section in zip(sections, new_sections, strict=True):
-            new_section.relocations = [Relocation(old.offset, old.type, target_of(old.symbol), old.addend)
-                                       for old in section.relocations]
-        write_object(path, new_sections, [*definitions.values(), *labels, *outside.values()], self.compiled.machine_flags)
+        by_name = {symbol.name: symbol for symbol in symbols if symbol.binding != Binding.LOCAL}
+        for section, new_section in new_sections.items():
+            for relocation in section.relocations:
+                target = definitions.get(relocation.symbol)
+                if target is None or self.is_kept_elsewhere(relocation.symbol):
+                    name = self.name_from_outside(relocation.symbol)
+                    if name not in by_name:
+                        by_name[name] = Symbol(name)
+                        symbols.append(by_name[name])
+                    target = by_name[name]
+                new_section.relocations.append(Relocation(relocation.offset, relocation.type, target,
+                                                          relocation.addend))
+        write_object(path, list(new_sections.values()), symbols, self.compiled.machine_flags)
 
     def new_section(self, section: Section) -> Section:
-        place = self.places.get(id(section))
-        name = place.range.linked if place else section.name
-        flags = section.flags
-        if section_kind(section) != CODE and section.name.startswith(".dtcm"):
-            flags &= ~SHF_EXECUTE               # the compiler marks DTCM data as code
-        return Section(name, section.type, flags, section.size, section.alignment, section.data)
+        place = self.places.get(section)
+        # The compiler marks data for the DTCM as code, and objdiff would show it as instructions.
+        flags = section.flags & ~SHF_EXECUTE if section.name.startswith(".dtcm") else section.flags
+        return Section(place.range.linked if place else section.name, section.type, flags, section.size,
+                       section.alignment, section.data)
 
-    def labels_in(self, section: Section, new_section: Section) -> list[Symbol]:
-        place = self.places.get(id(section))
-        if place is None or place.address is None:
-            return []
-        return [Symbol(name, new_section, address - place.address) for name, address in place.range.labels.items()
+    def labels(self, new_sections: dict[Section, Section]) -> list[Symbol]:
+        """The config's names for places inside these sections."""
+        return [Symbol(name, new_section, address - place.address)
+                for section, new_section in new_sections.items()
+                if (place := self.places.get(section)) and place.address is not None
+                for name, address in place.range.labels.items()
                 if place.address <= address < place.address + section.size]
 
-    def new_definition(self, symbol: Symbol, new_section: Section) -> Symbol:
-        place = self.places.get(id(symbol.section))
-        name, binding = self.final_name(symbol, place) if place else (symbol.name, symbol.binding)
-        if binding == Binding.LOCAL and self.is_used_by_another_object(symbol):
-            name, binding = self.name_from_outside(symbol), Binding.GLOBAL
-        return Symbol(name, new_section, symbol.offset, symbol.size, symbol.kind, binding)
 
-    def is_used_by_another_object(self, symbol: Symbol) -> bool:
-        if len(self.plan["objects"]) == 1 or self.is_kept_elsewhere(symbol):
-            return False
-        home = self.places[id(symbol.section)].range.object_path
-        return any(relocation.symbol is symbol for section in self.compiled.sections
-                   if (place := self.places.get(id(section))) and place.range.object_path != home
-                   for relocation in section.relocations)
-
-    def name_from_outside(self, symbol: Symbol) -> str:
-        """The name another object reaches a symbol by. One that is private to this file needs a name that is not
-        used in any other."""
-        place = self.places.get(id(symbol.section)) if symbol.section else None
-        if place is None or self.is_kept_elsewhere(symbol):
-            return symbol.name
-        name, binding = self.final_name(symbol, place)
-        if binding != Binding.LOCAL:
-            return name
-        if symbol.kind == SymbolKind.SECTION:
-            return f"{self.file_name}$section{self.compiled.sections.index(symbol.section)}"
-        return f"{self.file_name}${symbol.name}"
+def plan_range(part: dict, area: dict) -> Range:
+    here = [row for row in part["symbols"] if area["start"] <= row[0] < area["end"]]
+    return Range(part["object"], part["module"], area["compiled"], area["linked"], area["start"], area["end"],
+                 {name: (address, scope) for address, name, scope in here if scope != "label"},
+                 {name: address for address, name, scope in here if scope == "label"})
 
 
-def section_kind(section: Section) -> str:
+def thumb_switch(register: int) -> bytes:
+    """A pattern for how a `switch` in Thumb code starts: compare the register with the last case, branch to the
+    default if it is higher, then use it to look up how far to jump. The table comes right after."""
+    twice = register << 3 | register
+    look_up = struct.pack("<6H", 0x1800 | register << 6 | twice,    # add  r0, r0, r0
+                          0x4478 | register,                        # add  r0, pc
+                          0x88C0 | twice,                           # ldrh r0, [r0, #6]
+                          0x0400 | twice,                           # lsl  r0, r0, #16
+                          0x1400 | twice,                           # asr  r0, r0, #16
+                          0x4487 | register << 3)                   # add  pc, r0
+    compare = re.escape(bytes([0x28 | register]))
+    return rb"(.)" + compare + rb"(?:.\xd8|.\xd9.[\xe0-\xe7])" + re.escape(look_up)
+
+
+THUMB_SWITCH = re.compile(b"|".join(thumb_switch(register) for register in range(8)), re.S)
+
+
+def switch_table_marks(section: Section) -> list[Symbol]:
+    """The marks that say where data starts and code goes on, around each table of a `switch` in Thumb code. The
+    compiler leaves them out, and objdiff would show the tables as instructions."""
+    marks = []
+    for switch in THUMB_SWITCH.finditer(section.data if section.flags & SHF_EXECUTE else b""):
+        last_case = switch[switch.lastindex][0]
+        end = switch.end() + 2 * (last_case + 1)
+        marks += [Symbol("$d", section, switch.end(), binding=Binding.LOCAL),
+                  Symbol("$t", section, end, binding=Binding.LOCAL)]
+    return marks
+
+
+def kind_of(section: Section) -> str:
     """`.text` for any code that is called, else the section's own name."""
     is_code = section.flags & SHF_EXECUTE and section.name not in RUN_AT_START
     return CODE if is_code and not section.name.startswith(".dtcm") else section.name
@@ -298,4 +313,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    run(main)

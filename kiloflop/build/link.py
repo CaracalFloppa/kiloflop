@@ -7,14 +7,13 @@ from __future__ import annotations
 
 import argparse
 import re
-import subprocess
-import sys
 from pathlib import Path, PurePosixPath
 
-from kiloflop.build.compile import run_tool
 from kiloflop.build.place import linked_files
+from kiloflop.errors import UserError, run
 from kiloflop.formats.dsd import read_delinks, read_symbols
 from kiloflop.game import Game
+from kiloflop.tools import dsd_path, run_dsd, run_metrowerks
 
 # What NitroSDK's own linker script defines and its code reads. ARM9 is the main program, ITCM and DTCM are the CPU's
 # fast memories, which the start-up code fills, and an arena is the free memory after a module.
@@ -108,11 +107,7 @@ def main() -> None:
     argparse.ArgumentParser(description="Link the game.").parse_args()
     game = Game.load(Path.cwd())
     folder = game.build / "link"
-    dsd = subprocess.run([game.toolchain / "dsd", "lcf", "--config-path", folder / "config" / "config.yaml"],
-                         capture_output=True, text=True)
-    if dsd.returncode:
-        sys.exit(dsd.stdout + dsd.stderr)
-
+    run_dsd(dsd_path(game.toolchain), "lcf", "--config-path", folder / "config" / "config.yaml")
     script = folder / "arm9.lcf"
     script.write_text(complete_script(script.read_text(encoding="utf-8"), game), encoding="utf-8", newline="\n")
 
@@ -124,11 +119,11 @@ def main() -> None:
     (folder / "objects.txt").write_text("\n".join(objects) + "\n", encoding="utf-8", newline="\n")
 
     try:
-        run_tool(game.toolchain / "mwccarm" / game.linker / "mwldarm.exe",
-                 [*game.link_flags, "@objects.txt", "arm9.lcf", "-o", "game.elf"], folder)
-    except SystemExit as failure:
-        sys.exit(explain(str(failure)))
+        run_metrowerks(game.toolchain / "mwccarm" / game.linker / "mwldarm.exe",
+                       [*game.link_flags, "@objects.txt", "arm9.lcf", "-o", "game.elf"], folder)
+    except UserError as failure:
+        raise UserError(explain(str(failure))) from None
 
 
 if __name__ == "__main__":
-    main()
+    run(main)

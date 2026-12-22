@@ -1,5 +1,8 @@
-"""How a command stops when something the user can fix is wrong."""
+"""How Kiloflop stops when something the user can fix is wrong."""
 from __future__ import annotations
+
+import sys
+from collections.abc import Callable
 
 
 class UserError(Exception):
@@ -7,3 +10,11 @@ class UserError(Exception):
 
     def __init__(self, problem: str, fix: str = ""):
         super().__init__(f"{problem}\n{fix}".rstrip())
+
+
+def run(step: Callable[[], None]) -> None:
+    """Run a step of the build, or a command. A UserError ends the program with its message alone."""
+    try:
+        step()
+    except UserError as error:
+        sys.exit(str(error))

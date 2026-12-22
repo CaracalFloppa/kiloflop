@@ -16,6 +16,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from kiloflop.errors import run
 from kiloflop.files import write_if_changed
 from kiloflop.formats.dsd import DelinkedFile, Module, Range, read_delinks, read_symbols
 from kiloflop.game import Game
@@ -138,4 +139,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    run(main)

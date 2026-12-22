@@ -5,6 +5,7 @@ one game to the next is in those two files or in dsd's own config, never in Kilo
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import tomllib
@@ -144,6 +145,18 @@ class Game:
     @property
     def modules(self) -> list[Module]:
         return read_modules(self.dsd_config)
+
+    def read_rom(self) -> bytes:
+        """The original ROM, if it is the right one."""
+        name = self.rom.relative_to(self.root)
+        if not self.rom.is_file():
+            raise UserError(f"{name} does not exist.", f"Put your own dump of {self.title} there.")
+        contents = self.rom.read_bytes()
+        if (sha1 := hashlib.sha1(contents).hexdigest()) != self.rom_sha1:
+            raise UserError(f"{name} is not the ROM this project was made from.\n"
+                            f"  SHA-1 wanted: {self.rom_sha1}\n  SHA-1 found:  {sha1}",
+                            "It may be another region or release, or a changed or trimmed copy.")
+        return contents
 
     @property
     def extracted_rom(self) -> Path:

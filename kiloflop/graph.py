@@ -29,6 +29,7 @@ from kiloflop.build.place import linked_files
 from kiloflop.errors import UserError
 from kiloflop.files import write_if_changed
 from kiloflop.game import GAME_FILE, LIBRARIES_FILE, CompileSettings, Game
+from kiloflop.tools import dsd_path, installed
 
 HEADER = "# Written by `kiloflop graph` from kiloflop.toml and libraries.toml. Do not edit.\n"
 
@@ -104,14 +105,15 @@ def write_graph(game: Game) -> None:
         compile_edge(ninja, game, source, f"build/obj/{source}", game.compile_settings(source))
 
     # fit
-    ninja.rule("fit", [*step("fit"), "$source $in build/plan/names_elsewhere.json build/link"], "Fit $source", restat="1")
+    ninja.rule("fit", [*step("fit"), "$source $in build/plan/names_elsewhere.json build/link"], "Fit $source",
+               restat="1")
     for source, objects in parts.items():
         ninja.edge(objects, "fit", [f"build/obj/{source}.o", plans[source]],
                    ["build/plan/names_elsewhere.json", *step_files("build/fit", "formats/elf")], source=source)
 
     # split
-    dsd = tool(game, "dsd")
-    ninja.rule("split", [*step("split"), dsd, "$in $out"], "Split the ROM")
+    dsd = installed(dsd_path(game.toolchain)).relative_to(game.root)
+    ninja.rule("split", [*step("split"), quote(dsd.as_posix()), "$in $out"], "Split the ROM")
     ninja.edge(["build/link/delinks.stamp"], "split", link_config[:1],
                [*link_config[1:], *config, *relocations, f"{extracted}/config.yaml"])
 
@@ -163,15 +165,6 @@ def compile_edge(ninja: NinjaFile, game: Game, source: str, stem: str, settings:
                         f"Check the version in {GAME_FILE}, or put the compiler there.")
     ninja.edge([f"{stem}.o"], "compile", [source], step_files("build/compile"),
                compiler=compiler, flags=" ".join(quote(flag) for flag in settings.flags), object=stem)
-
-
-def tool(game: Game, name: str) -> str:
-    """The command for a program in `toolchain/`."""
-    suffix = ".exe" if sys.platform == "win32" else ""
-    path = game.toolchain / f"{name}{suffix}"
-    if not path.is_file():
-        raise UserError(f"{path.relative_to(game.root)} does not exist.", "Put the program there.")
-    return quote(str(path))
 
 
 def quote(argument: str) -> str:

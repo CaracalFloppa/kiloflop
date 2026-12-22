@@ -8,29 +8,18 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
-
-def run_tool(program: Path, arguments: list[str], folder: Path | None = None) -> str:
-    """Run one of the Metrowerks programs and return what it printed. Exit with its message when it fails."""
-    command = [str(program), *arguments]
-    if os.name != "nt":
-        command.insert(0, str(program.parents[3] / "wibo"))         # toolchain/mwccarm/2.0/sp1p5/mwccarm.exe
-    environment = {**os.environ, "MWCIncludes": ".", "MWLibraries": "."}     # the programs warn when these are not set
-    result = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True, errors="replace")
-    output = (result.stdout + result.stderr).strip()
-    if result.returncode:
-        sys.exit(output or f"{program.name} failed without a message (exit code {result.returncode}).")
-    return output
+from kiloflop.errors import run
+from kiloflop.tools import run_metrowerks
 
 
 def compile_c(compiler: Path, source: Path, target: Path, flags: list[str]) -> None:
-    output = run_tool(compiler / "mwccarm.exe", [*flags, "-MD", "-gccdep", "-c", source.as_posix(), "-o",
-                                                 target.as_posix()])
-    if output:
-        print(output)                                               # warnings
+    warnings = run_metrowerks(compiler / "mwccarm.exe", [*flags, "-MD", "-gccdep", "-c", source.as_posix(),
+                                                         "-o", target.as_posix()])
+    if warnings:
+        print(warnings)
     headers_file = target.with_suffix(".d")
     headers = re.findall(r"^\t(.*?) \\?$", headers_file.read_text(encoding="latin-1"), re.M)
     write_header_list(headers_file, target, [local_path(header) for header in headers])
@@ -52,7 +41,7 @@ def assemble(compiler: Path, source: Path, target: Path, flags: list[str], data_
                   flags=re.M)
     copy = target.with_suffix(".s")
     copy.write_text(text, encoding="utf-8", newline="\n")
-    run_tool(compiler / "mwasmarm.exe", [*flags, copy.as_posix(), "-o", target.as_posix()])
+    run_metrowerks(compiler / "mwasmarm.exe", [*flags, copy.as_posix(), "-o", target.as_posix()])
     write_header_list(target.with_suffix(".d"), target, included)
 
 
@@ -86,4 +75,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    run(main)
