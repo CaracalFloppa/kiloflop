@@ -8,8 +8,7 @@ repository, and the `data` check (checks/data.py) runs them all.
     lz.py        LZ77 compression, as the BIOS / NitroSDK decompress it
     huffman.py   Huffman compression in the DS BIOS's form
     g3d.py       the 3D NITRO files' name dictionaries and textures
-    sound.py     the sound archive (SDAT) and its wave archives, streams, instrument banks, sequences and sequence
-                 archives
+    sound/       the sound archive (SDAT) and its wave archives, streams, instrument banks and sequences
     wav.py       WAV sound files (the standard library only)
     png.py       indexed and RGBA PNG pictures (the standard library only)
 """

@@ -167,7 +167,7 @@ class TextureBlock(Codec):
             if flag or end < off:
                 raise DataError(f"{self.name}: palette {name!r} is not one that Kiloflop lays out")
             doc["palettes"].append({"name": name, "colors": colors(block[pltt_at + off * 8:pltt_at + end * 8])})
-        return doc, files  # romdata.tree builds it again and compares
+        return doc, files
 
     def encode(self, doc, files):
         params, names, texels = [], [], bytearray()
