@@ -163,6 +163,7 @@ def record_library_file(game: Game, file: Path, original: Path | None = None) ->
     others = [other for other in read_recipes(library.sources) if other.path != path]
     texts = [other.text() for other in sorted([*others, recipe], key=lambda other: other.path)]
     write_if_changed(library.sources, "\n".join(texts).encode(ENCODING))
+    hide_from_git(game)
     print(f"{library.sources.relative_to(game.root).as_posix()} has the recipe for {path}")
 
 

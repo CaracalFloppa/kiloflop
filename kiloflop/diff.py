@@ -86,7 +86,8 @@ def chosen(pairs: list, wanted: str, name: str) -> list:
 
 
 def function_listing(original: dict | None, yours: dict | None) -> str:
-    """Both versions side by side, with the places that differ and a few instructions around each."""
+    """Both versions side by side, with the places that differ and a few instructions around each. Between the two
+    columns, `|` marks another instruction, `<` one that only the ROM has, and `>` one that only yours has."""
     title = readable(original or yours)
     if original is None or yours is None:
         return f"{title} is only in {'the ROM' if yours is None else 'yours'}."

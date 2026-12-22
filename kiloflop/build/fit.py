@@ -43,7 +43,7 @@ RUN_AT_START = (".init", ".ctor")       # static constructors and the table that
 
 
 @dataclass(eq=False)
-class Range:
+class PlannedRange:
     """Addresses the config gives this source in one of its objects."""
     object_path: str
     module: str
@@ -59,7 +59,7 @@ class Range:
 @dataclass(eq=False)
 class Place:
     """Where a section goes."""
-    range: Range
+    range: PlannedRange
     address: int | None                 # of the section's start, or None for a function the config doesn't know
 
 
@@ -72,7 +72,7 @@ class Fitter:
         self.compiled = compiled
         self.plan = plan
         self.names_elsewhere = names_elsewhere
-        self.ranges = [plan_range(part, area) for part in plan["objects"] for area in part["ranges"]]
+        self.ranges = [read_range(part, area) for part in plan["objects"] for area in part["ranges"]]
         self.symbols_in: dict[Section, list[Symbol]] = {section: [] for section in compiled.sections}
         for symbol in compiled.symbols:
             if symbol.section:
@@ -154,13 +154,13 @@ class Fitter:
             address = start + section.size
         return places
 
-    def room_for_new(self, kind: str) -> Range:
+    def room_for_new(self, kind: str) -> PlannedRange:
         """Where data goes when the file had none of its kind. script.py gives every module such sections."""
         home = self.ranges[0]
         module, linked = home.module, kind
         if kind.startswith(".dtcm"):
             module, linked = "dtcm", kind.removeprefix(".dtcm") or ".data"
-        return Range(home.object_path, module, kind, f"{linked}.new.{module}")
+        return PlannedRange(home.object_path, module, kind, f"{linked}.new.{module}")
 
     # --------------------------------------------------------------------------------------- what things are called
 
@@ -256,9 +256,9 @@ class Fitter:
                 if place.address <= address < place.address + section.size]
 
 
-def plan_range(part: dict, area: dict) -> Range:
+def read_range(part: dict, area: dict) -> PlannedRange:
     here = [row for row in part["symbols"] if area["start"] <= row[0] < area["end"]]
-    return Range(part["object"], part["module"], area["compiled"], area["linked"], area["start"], area["end"],
+    return PlannedRange(part["object"], part["module"], area["compiled"], area["linked"], area["start"], area["end"],
                  {name: (address, scope) for address, name, scope in here if scope != "label"},
                  {name: address for address, name, scope in here if scope == "label"})
 

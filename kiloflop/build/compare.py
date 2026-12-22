@@ -129,7 +129,7 @@ def load(game: Game) -> list[ModuleComparison]:
         comparisons.append(ModuleComparison(
             module, (game.build / "link" / "build" / module.binary.name).read_bytes(),
             original_binary(game, module).read_bytes(),
-            built_symbols["ARM9" if module.name == "main" else module.name.upper()],
+            built_symbols.get("ARM9" if module.name == "main" else module.name.upper(), {}),
             sorted(read_symbols(module.symbols), key=lambda symbol: symbol.address), files,
             min(area.start for area in sections)))
     return comparisons

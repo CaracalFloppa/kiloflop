@@ -65,8 +65,8 @@ def main() -> None:
     elif has_checksums:
         print(f"{rom} differs from the original game.")
     else:
-        print(f"{rom} differs from the original game. Its first 16 KB do too, so the header has no checksum for them. "
-              "Emulators and flash cards don't need it.")
+        print(f"{rom} differs from the original game. The first 16 KB of its program do too, and only the console's "
+              "keys could make the header's checksum of those: it is 0.")
 
 
 if __name__ == "__main__":

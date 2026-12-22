@@ -86,7 +86,7 @@ def write_plans(game: Game, files: list[LinkedFile]) -> None:
             objects[file.entry.source].append({
                 "object": file.object_path,
                 "module": file.module.name,
-                "ranges": [plan_range(file.module, area) for area in file.entry.ranges],
+                "ranges": [range_entry(file.module, area) for area in file.entry.ranges],
                 "symbols": [[symbol.address, symbol.name, "label" if symbol.is_label else symbol.scope]
                             for symbol in contents],
             })
@@ -106,7 +106,7 @@ def write_plans(game: Game, files: list[LinkedFile]) -> None:
     write_if_changed(game.build / "plan" / "names_elsewhere.json", json.dumps(sorted(elsewhere), indent=0))
 
 
-def plan_range(module: Module, area: Range) -> dict:
+def range_entry(module: Module, area: Range) -> dict:
     """A range, with the name the compiler gives such a section and the name the linker script knows it by."""
     compiled = "." + area.section.split(".")[1]         # a module may split .rodata into .rodata.first, .rodata.second
     if module.name == "dtcm":

@@ -19,7 +19,8 @@ at each address of the game. `kiloflop setup` puts the rest in place:
 | `build.ninja` | The list of all steps. From then on, `ninja` writes it again itself when the config changes |
 
 Every download is pinned. `setup/downloads.toml` has the SHA-256 of each program, and `libraries.toml` the commit of
-each library. Setup never changes a folder it didn't make itself.
+each library. A program in `toolchain/` that is not the pinned one is replaced. A folder that setup didn't make is left
+alone, with a message.
 
 All output goes to `build/`.
 
@@ -81,7 +82,7 @@ dump of the game for that.
 | Nothing | Nothing |
 | A source | Compile and fit for that source, link, compare |
 | A header | Compile for every source that reads it, fit where the object changed, link, compare |
-| A line of `symbols.txt` | Place, fit for the source that has the address, split, script, link, compare |
+| A line of `symbols.txt` | Place, fit for the source that has the address, split, script, link, compare. When it changes which names several sources define, fit looks at every source again |
 | An address range in `delinks.txt` | The same, and `build.ninja` is written again first |
 | A flag in `kiloflop.toml` | `build.ninja` is written again, then compile for the sources whose flags changed |
 
