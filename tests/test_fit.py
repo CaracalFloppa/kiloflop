@@ -91,6 +91,22 @@ class FitTest(unittest.TestCase):
                             one_object([[0x100, "_ZN3HenC1Ev", "global"]], (".text", 0x100, 0x108)))
         self.assertEqual(self.names(fitted), ["_ZN3HenC1Ev", "_ZN5ChickC1Ev"])
 
+    def test_function_the_config_has_elsewhere_stays_the_one_from_the_rom(self):
+        named, by_address = function("_ZN3HenD0Ev"), function("func_02000200")
+        [fitted] = self.fit([named, by_address, function("caller", named, by_address)],
+                            one_object([[0x100, "caller", "global"]], (".text", 0x100, 0x108)),
+                            elsewhere=("_ZN3HenD0Ev",))
+        self.assertEqual(self.names(fitted), ["caller"])
+        self.assertTrue(all(use.symbol.section is None for use in fitted.sections[0].relocations))
+
+    def test_text_that_the_config_has_among_the_code_goes_there(self):
+        version = Symbol("version", section(".version", 8), size=8, binding=Binding.LOCAL)
+        first, second = self.fit([version, function("user", version)],
+                                 one_object([[0x100, "version", "local"]], (".text", 0x100, 0x108), path="1.o"),
+                                 one_object([[0x900, "user", "global"]], (".text", 0x900, 0x908), path="2.o"))
+        self.assertEqual([part.name for part in first.sections], [".text"])
+        self.assertEqual(self.names(first), ["file$version"])
+
     def test_first_data_of_a_file_goes_where_the_module_has_room(self):
         table = data("table", 4)
         [fitted] = self.fit([function("user", table), table],

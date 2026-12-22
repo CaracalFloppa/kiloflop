@@ -47,6 +47,7 @@ from pathlib import Path, PurePosixPath
 
 from kiloflop.build.switch_tables import switch_table_marks
 from kiloflop.errors import run
+from kiloflop.formats.dsd import AUTOMATIC_NAME
 from kiloflop.formats.elf import (
     SHF_EXECUTE,
     Binding,
@@ -124,7 +125,9 @@ class Fitter:
         named = {section: place for section in self.compiled.sections if (place := self.named_place(section))}
         kept = self.with_everything_used([section for section in self.compiled.sections
                                           if section in named or (self.plan["keep_new"] and self.is_new(section))])
-        places = {}
+        # Something that isn't code can be among the code, by name: the SDK puts the version text of a library there.
+        places = {section: named[section] for section in kept
+                  if section in named and named[section].range.kind == CODE != kind_of(section)}
         # A new function goes in the range of the function before it. The first one starts in the source's first range.
         code_range = next((area for area in self.ranges if area.kind == CODE), None) or self.room_for_new(CODE)
         for section in kept:
@@ -133,15 +136,19 @@ class Fitter:
                 code_range = places[section].range
         for kind in dict.fromkeys(kind_of(section) for section in kept):
             if kind != CODE:
-                places.update(self.place_data([section for section in kept if kind_of(section) == kind], kind))
+                places.update(self.place_data([section for section in kept
+                                               if kind_of(section) == kind and section not in places], kind))
         return places
 
     def named_place(self, section: Section) -> Place | None:
         """The place of a section that holds something the config names."""
+        # The compiler's kind of section comes first: a function and a variable can have the same name.
+        areas = sorted((area for area in self.ranges if area.kind in (kind_of(section), CODE)),
+                       key=lambda area: area.kind != kind_of(section))
         for symbol in self.symbols_in[section]:
             if symbol.is_named and not is_numbered(symbol.name):
-                for area in self.ranges:
-                    for name in area.names if area.kind == kind_of(section) else ():
+                for area in areas:
+                    for name in area.names:
                         if name.source_name == symbol.name:
                             return Place(area, name.address - symbol.offset)
         return None
@@ -151,7 +158,7 @@ class Fitter:
         writes each constructor and destructor twice, for a whole object (C1, D1) and for the base part of a larger one
         (C2, D2). The game mostly uses one of them, so neither is new if the config has the other."""
         usable = [symbol.name for symbol in self.symbols_in[section]
-                  if symbol.is_named and symbol.binding == Binding.GLOBAL]
+                  if symbol.is_named and symbol.binding == Binding.GLOBAL and not self.is_kept_elsewhere(symbol)]
         return section.is_loaded and any(other_constructor(name) not in self.known_names for name in usable)
 
     def with_everything_used(self, sections: list[Section]) -> list[Section]:
@@ -195,8 +202,12 @@ class Fitter:
 
     def is_kept_elsewhere(self, symbol: Symbol) -> bool:
         """Whether the game uses another copy of this function or variable: another file's, or the one in the part
-        cut from the ROM."""
-        return symbol.binding != Binding.LOCAL and symbol.name in self.names_elsewhere
+        cut from the ROM. Something called by its address, `func_02001234`, is there too as long as the config doesn't
+        give this source that address: place.py leaves such names out of names_elsewhere."""
+        if symbol.binding == Binding.LOCAL:
+            return False
+        return symbol.name in self.names_elsewhere or (
+            symbol.name not in self.known_names and AUTOMATIC_NAME.fullmatch(symbol.name) is not None)
 
     def final_name(self, symbol: Symbol) -> tuple[str, Binding]:
         """What a symbol of this file is called in the linked game. This file's docstring has a table of the cases."""

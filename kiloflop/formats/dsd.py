@@ -44,6 +44,9 @@ class DelinkedFile:
         return re.sub(r"@[0-9a-f]{8}(\.\w+)$", r"\1", self.path)
 
 
+AUTOMATIC_NAME = re.compile(r"(func|data)_(ov\d+_)?[0-9a-f]{8}")     # what dsd calls a thing without a name
+
+
 @dataclass(frozen=True)
 class DsdSymbol:
     name: str

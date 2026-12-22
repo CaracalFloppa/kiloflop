@@ -67,7 +67,8 @@ def unit(game: Game, file: LinkedFile, objects: str, symbols: list[DsdSymbol]) -
         "metadata": {"source_path": source, "complete": file.entry.complete,
                      "progress_categories": ["game" if game.is_own_code(source) else "library"]},
     }
-    if not file.entry.complete:                             # such a source is not compiled
+    # ninja builds only what is complete, for the game. one_source.py also builds a source that somebody has begun.
+    if not file.entry.complete and (objects != OBJECTS or not (game.root / source).is_file()):
         return result
     result["base_path"] = f"{objects}/{file.object_path}"
     if not source.endswith(".s"):

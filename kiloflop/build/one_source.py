@@ -28,9 +28,9 @@ OBJECTS, CONTEXTS = "build/objdiff", "build/context"
 
 
 def build_source(game: Game, source: str, folder: Path) -> None:
-    """Make the objects of a source in `folder`, each at the path that it has in build/link. The current folder must
-    be the game's, as for every step."""
-    plans, names_elsewhere = make_plans(game, linked_files(game.modules))
+    """Make the objects of a source in `folder`, each at the path that it has in build/link. Those of its entries that
+    aren't `complete` are among them. The current folder must be the game's, as for every step."""
+    plans, names_elsewhere = make_plans(game, linked_files(game.modules), unfinished=source)
     settings = game.compile_settings(source)
     compiled = folder / f"{Path(source).name}.compiled.o"
     compile_source(game.toolchain / "mwccarm" / settings.compiler, Path(source), compiled, settings.flags,

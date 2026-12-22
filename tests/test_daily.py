@@ -9,6 +9,7 @@ import unittest
 from collections import deque
 from pathlib import Path
 
+from kiloflop.build.place import linked_files, make_plans
 from kiloflop.editor.context import headers_entered, with_headers
 from kiloflop.errors import UserError
 from kiloflop.game import Game
@@ -52,7 +53,7 @@ names = "names.yaml"
 }
 
 
-class RenameTest(unittest.TestCase):
+class SmallGameTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -115,6 +116,17 @@ class RenameTest(unittest.TestCase):
                 ("_ZTV3Hen", "Hen", "_ZTV3new"), ("count$12", "count", "new$12"), ("hen$eggs", "hen", "hen$eggs"),
                 ("feed@hen", "feed", "new@hen")):
             self.assertEqual(renamed(symbol, Name("", old), "new"), expected)
+
+    def test_a_function_that_does_not_match_yet_is_only_compared(self):
+        (self.folder / "config/delinks.txt").write_text(FILES["config/delinks.txt"].replace(
+            "src/farm/hen.cpp:\n    complete\n    .text start:0x02000000 end:0x02000030",
+            "src/farm/hen.cpp:\n    complete\n    .text start:0x02000000 end:0x02000020\n\n"
+            "src/farm/hen@02000020.cpp:\n    .text start:0x02000020 end:0x02000030"))
+        game = Game.load(self.folder)
+        in_the_game, _ = make_plans(game, linked_files(game.modules))
+        compared, _ = make_plans(game, linked_files(game.modules), unfinished="src/farm/hen.cpp")
+        self.assertEqual([len(plans["src/farm/hen.cpp"]["objects"]) for plans in (in_the_game, compared)], [1, 2])
+        self.assertFalse(in_the_game["src/farm/hen.cpp"]["keep_new"])
 
 
 class ContextTest(unittest.TestCase):

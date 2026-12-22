@@ -28,8 +28,6 @@ def show_diff(game: Game, source: Path, function: str | None) -> None:
     parts = [file for file in files if file.entry.source == name]
     if not parts:
         raise UserError(f"{name} is not a source of the game: no delinks.txt lists it.")
-    if not all(file.entry.complete for file in parts):
-        raise UserError(f"{name} is not marked `complete` in delinks.txt, so it is not compiled.")
     if not game.has_rom:
         raise UserError("There is no unpacked ROM to compare with.",
                         f"Run `kiloflop setup PATH` with the path of your own dump of {game.title}.")

@@ -33,12 +33,11 @@ from pathlib import Path, PurePosixPath
 
 from kiloflop.errors import run
 from kiloflop.files import write_if_changed
-from kiloflop.formats.dsd import DelinkedFile, Module, Range, read_delinks, read_symbols
+from kiloflop.formats.dsd import AUTOMATIC_NAME, DelinkedFile, Module, Range, read_delinks, read_symbols
 from kiloflop.game import Game
 
 # The compiler puts data meant for the DTCM (the CPU's fast data memory) in sections of its own.
 DTCM_SECTIONS = {".data": ".dtcm", ".bss": ".dtcm.bss"}
-AUTOMATIC_NAME = re.compile(r"(func|data)_(ov\d+_)?[0-9a-f]{8}")
 
 
 @dataclass(frozen=True)
@@ -78,9 +77,9 @@ def own_sources(game: Game, files: list[LinkedFile]) -> list[str]:
     return sorted({file.entry.source for file in files if file.entry.complete and game.is_own_code(file.entry.source)})
 
 
-def make_plans(game: Game, files: list[LinkedFile]) -> tuple[dict[str, dict], list[str]]:
+def make_plans(game: Game, files: list[LinkedFile], unfinished: str = "") -> tuple[dict[str, dict], list[str]]:
     """The plan of every source that is built, and the names that a source may define although the game's copy is
-    another."""
+    another. The plan of the source `unfinished` also has its entries that aren't `complete`, to compare them."""
     address_of = attrgetter("address")
     symbols = {module.name: sorted(read_symbols(module.symbols), key=address_of) for module in game.modules}
     startup = defaultdict(list)
@@ -89,7 +88,7 @@ def make_plans(game: Game, files: list[LinkedFile]) -> tuple[dict[str, dict], li
 
     objects, placed = defaultdict(list), set()
     for file in files:
-        if file.entry.complete:
+        if file.entry.complete or file.entry.source == unfinished:
             rows = symbols[file.module.name]
             contents = [symbol for area in file.entry.ranges
                         for symbol in rows[bisect_left(rows, area.start, key=address_of):
@@ -102,7 +101,10 @@ def make_plans(game: Game, files: list[LinkedFile]) -> tuple[dict[str, dict], li
                 "symbols": [[symbol.address, symbol.name, "label" if symbol.is_label else symbol.scope]
                             for symbol in contents],
             })
-    plans = {source: {"keep_new": not game.compile_settings(source).drop_unused,
+    # What a source adds to the game is kept, but not while it has a function that doesn't match yet. The game has the
+    # ROM's copy of that one, and so nothing uses what was added for it.
+    begun = {file.entry.source for file in files if not file.entry.complete}
+    plans = {source: {"keep_new": source not in begun and not game.compile_settings(source).drop_unused,
                       "startup_sections": startup[source],
                       "objects": parts} for source, parts in objects.items()}
 
