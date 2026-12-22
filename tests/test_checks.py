@@ -210,6 +210,7 @@ class ChecksTest(unittest.TestCase):
 
     def test_an_exception_from_lint_has_a_reason(self):
         self.write(".clang-tidy", "")
+        self.write("build/lint/src/farm/hen.cpp.txt", "")
         self.write("src/farm/hen.cpp", "int a; // NOLINT(some-rule): the formula's letter\n"
                    "int b; // NOLINT(some-rule)\nint c; // NOLINT\n// NOLINTBEGIN(some-rule): a\n// NOLINTEND\n")
         self.assertEqual([problem.split(": ")[0] for problem in self.problems(lint)],

@@ -16,11 +16,14 @@ at each address of the game. `kiloflop setup` puts the rest in place:
 | `toolchain/mwccarm/VERSION/` | One folder for each version of the compiler, such as `2.0/sp1p5` |
 | `vendor/LIBRARY/` | The public source of each library in `libraries.toml` |
 | Some files in `src/` and elsewhere | Library files that the repository has only a recipe for: [config.md](config.md#library-files-that-are-not-in-the-repository) |
-| `build.ninja` | The list of all steps. From then on, `ninja` writes it again itself when the config changes |
+| `build.ninja` | The list of all steps |
 
 Every download is pinned. `setup/downloads.toml` has the SHA-256 of each program, and `libraries.toml` the commit of
 each library. A program in `toolchain/` that is not the pinned one is replaced. A folder that setup didn't make is left
 alone, with a message.
+
+You run setup once. After that, `ninja` runs it by itself before anything else when something it reads has changed: the
+config, a recipe, the version of a library or of Kiloflop.
 
 All output goes to `build/`, but for two files at the top of the game's folder: `objdiff.json` for objdiff, and
 `compile_commands.json` for code editors. Those programs look for them there. `kiloflop/editor/` writes them, with the
@@ -94,12 +97,20 @@ for the ROM's header and to say whether the result is the original game.
 | A name in `symbols.txt` and in the source | Place, compile, fit for the sources with the name, split, script, link, compare. In `symbols.txt` alone, the name of a function no longer fits its source, and the comparison says "is in symbols.txt, but the build has nothing of that name": `kiloflop rename` changes both |
 | Another line of `symbols.txt` | Place, fit for the source that has the address, split, script, link, compare. When it changes which names several sources define, fit looks at every source again |
 | A line of `relocs.txt` | Split, link, compare. dsd takes from it what the parts cut from the ROM refer to. A source says that itself |
-| An address range in `delinks.txt` | The same, and `build.ninja` is written again first |
-| A flag in `kiloflop.toml` | `build.ninja` is written again, then compile for the sources whose flags changed |
+| An address range in `delinks.txt` | Setup, which writes `build.ninja` again, then the same |
+| A flag in `kiloflop.toml` | Setup, then compile for the sources whose flags changed |
+| A recipe in `config/libraries/`, or a library's version | Setup, which writes the library's files again, then the steps for those that changed |
+| Kiloflop itself | Every step whose code changed: after an update, all of them |
 
 A step that writes the same output as before stops the chain. A changed comment, for example, compiles one file and
 goes no further. Changed flags count as a change because ninja keeps the command of every step it ran, with
 the flags.
+
+ninja goes by the times of files, and so it misses two things:
+
+- a file that you put back with its old time, as `mv` and `cp -p` do. Save it once more. (git gives files a new time.)
+- a new header that hides another one of the same name, because its folder is searched first. Run `ninja -t clean`, and
+  the next `ninja` builds everything again.
 
 ## Adding to the build
 
@@ -122,6 +133,7 @@ These outputs may be relied on:
 | `build/link/delinks/<source>.o` | The original of it, cut from the ROM, which objdiff calls "target" |
 | `build/link/config/config.yaml` | dsd's config for this link. Give this one to dsd, not the game's own |
 | `build/link/game.elf` | The linked game, with all symbols |
+| `build/link/game.elf.xMAP` | The linker's map: what each object gave to the game, and what was left out |
 | `build/link/build/*.bin` | Each module |
 | `build/progress/report.json` | objdiff's comparison of every function, after `ninja progress` |
 | `build/compare.stamp` | Is newer than `game.elf` when every module matches |

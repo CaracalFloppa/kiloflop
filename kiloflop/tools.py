@@ -27,14 +27,16 @@ def run_program(program: Path, *arguments: str | Path, folder: Path | None = Non
 
 
 def run_metrowerks(program: Path, arguments: list[str], folder: Path | None = None) -> str:
-    """Run the compiler, assembler or linker, and return all it printed. They are Windows programs. On other systems
-    wibo runs them: a small program that does the part of Windows they need."""
+    """Run the compiler, assembler or linker, and return all it printed."""
+    return "".join(run([installed(each) for each in metrowerks_command(program)], arguments, folder)).strip()
+
+
+def metrowerks_command(program: Path) -> list[Path]:
+    """These are Windows programs. On other systems wibo runs them: a small program that does the part of Windows they
+    need."""
     if os.name == "nt":
-        output = run([installed(program)], arguments, folder)
-    else:
-        wibo = program.parents[3] / "wibo"              # the program is toolchain/mwccarm/2.0/sp1p5/mwccarm.exe
-        output = run([installed(wibo), installed(program)], arguments, folder)
-    return "".join(output).strip()
+        return [program]
+    return [program.parents[3] / "wibo", program]       # the program is toolchain/mwccarm/2.0/sp1p5/mwccarm.exe
 
 
 def installed(program: Path) -> Path:

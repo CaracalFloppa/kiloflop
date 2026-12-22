@@ -2,18 +2,15 @@
 from __future__ import annotations
 
 import argparse
-import re
 import sys
-from importlib.metadata import version
 from pathlib import Path
 
 from kiloflop.diff import show_diff
-from kiloflop.errors import UserError, run
+from kiloflop.errors import run
 from kiloflop.fix import fix
 from kiloflop.game import Game
-from kiloflop.graph import write_graph
 from kiloflop.rename import rename
-from kiloflop.setup.run import setup
+from kiloflop.setup.run import next_step, setup
 from kiloflop.setup.sources import record_library_file
 
 
@@ -25,10 +22,7 @@ def main() -> None:
     command.add_argument("rom", type=Path, nargs="?", help="your own dump of the game, which is copied to its place")
     command.add_argument("--without-rom", action="store_true", help="get everything else, to check the code but not "
                                                                     "build the game")
-    command.set_defaults(run=lambda game, options: setup(game, options.rom, options.without_rom))
-
-    command = commands.add_parser("graph", help="write build.ninja (ninja does this itself when the config changes)")
-    command.set_defaults(run=lambda game, _options: write_graph(game))
+    command.set_defaults(run=run_setup)
 
     command = commands.add_parser("diff", help="compare a source, or one function of it, with the original")
     command.add_argument("source", type=Path)
@@ -52,16 +46,9 @@ def main() -> None:
 
     options = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)         # in a log too, messages and errors keep their order
-    run(lambda: options.run(checked_game(), options))
+    run(lambda: options.run(Game.find(), options))
 
 
-def checked_game() -> Game:
-    """The game around the current folder, if this is the version of Kiloflop it asks for."""
-    game = Game.find()
-    requirements = game.root / "requirements.txt"
-    wanted = re.search(r"^kiloflop\b.*?(?:==|kiloflop-)(\d[\w.]*?)(?:-py3|\s|$)",
-                       requirements.read_text(encoding="utf-8") if requirements.is_file() else "", re.M)
-    if wanted and wanted[1] != version("kiloflop"):
-        raise UserError(f"This checkout needs Kiloflop {wanted[1]}, but this is {version('kiloflop')}.",
-                        "Run: pip install -r requirements.txt")
-    return game
+def run_setup(game: Game, options: argparse.Namespace) -> None:
+    setup(game, options.rom, options.without_rom)
+    print(next_step(game))

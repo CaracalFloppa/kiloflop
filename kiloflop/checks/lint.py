@@ -14,10 +14,11 @@ from pathlib import Path
 
 import clang_tidy
 
-from kiloflop.build.compile import write_header_list
+from kiloflop.build.compile import local_path, write_header_list
+from kiloflop.build.place import linked_files, own_sources
 from kiloflop.checks import Report, Skipped
 from kiloflop.checks.tree import Tree
-from kiloflop.errors import run
+from kiloflop.errors import UserError, run
 from kiloflop.files import write_if_changed
 from kiloflop.gcc.compile import language_flags
 
@@ -34,7 +35,10 @@ def clang_flags(source: str, flags: list[str]) -> list[str]:
 def check(tree: Tree) -> Report:
     if not tree.files(".clang-tidy"):
         raise Skipped("the game has no .clang-tidy")
-    results = [path for source in tree.own_code() if (path := tree.game.build / "lint" / f"{source}.txt").is_file()]
+    results = [tree.game.build / "lint" / f"{source}.txt"
+               for source in own_sources(tree.game, linked_files(tree.game.modules))]
+    if not all(path.is_file() for path in results):
+        raise UserError("clang-tidy has not run on every source.", "If .clang-tidy is new, run `kiloflop setup`.")
     findings = {f"{path}:{number}: give the reason after this NOLINT, as in `// NOLINT(rule): the reason`"
                 for path in tree.own_code() for number, line in enumerate(tree.read(path).split("\n"), 1)
                 if UNEXPLAINED.search(line)}
@@ -61,16 +65,12 @@ def main() -> None:
     found = re.findall(r"^(\S.*?):(\d+):\d+: (?:warning|error): (.*)$", result.stdout, re.M)
     if result.returncode and not found:
         found = [(options.source.as_posix(), 1, " ".join((result.stderr or result.stdout).split()))]
-    lines = {f"{from_here(path)}:{line}: {message}" for path, line, message in found}
+    lines = {f"{local_path(os.path.normpath(path))}:{line}: {message}" for path, line, message in found}
     write_if_changed(options.findings, "".join(f"{line}\n" for line in sorted(lines)))
 
-    headers = {from_here(path) for path in re.findall(r"^\.+ (.+)$", result.stderr, re.M)}
+    headers = {local_path(path) for path in re.findall(r"^\.+ (.+)$", result.stderr, re.M)}
     missing = re.findall(r"'(.+?)' file not found", result.stdout)      # ninja runs this again until they are there
     write_header_list(options.findings.with_suffix(".d"), options.findings, sorted(headers) + missing)
-
-
-def from_here(path: str) -> str:
-    return Path(os.path.relpath(path)).as_posix()
 
 
 if __name__ == "__main__":

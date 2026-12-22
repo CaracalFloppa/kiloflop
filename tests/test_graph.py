@@ -11,7 +11,7 @@ from pathlib import Path
 from kiloflop.build.compile import write_header_list
 from kiloflop.errors import UserError
 from kiloflop.game import CompileRule, Game, settings_for
-from kiloflop.graph import NinjaFile
+from kiloflop.graph import NinjaFile, step_code
 
 GAME = """
 [game]
@@ -56,6 +56,13 @@ class HeaderTest(unittest.TestCase):
                 subprocess.run([sys.executable, "-m", "ninja"], cwd=folder, check=True, capture_output=True)
                 runs.append((folder / "log").read_text().count("run"))
             self.assertEqual(runs, [1, 1, 2])
+
+
+class StepCodeTest(unittest.TestCase):
+    def test_a_step_depends_on_all_the_code_it_imports(self):
+        code = {path.rpartition("/kiloflop/")[2] for path in step_code("build/script.py")}
+        self.assertLessEqual({"build/script.py", "tools.py", "formats/dsd.py", "files.py", "errors.py"}, code)
+        self.assertNotIn("build/fit.py", code)
 
 
 class ConfigTest(unittest.TestCase):

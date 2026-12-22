@@ -24,11 +24,11 @@ def check(tree: Tree) -> Report:
     package = tree.game.checks.data_formats
     if not package:
         raise Skipped("the game has no formats for its data")
-    files = tree.game.extracted_rom / "files"
+    files = tree.game.unpacked_rom / "files"
     paths = sorted(path.relative_to(files).as_posix() for path in files.rglob("*") if path.is_file())
     formats = load(package)
     tree.files(f"{path_in(tree.game, package)}/*.py", *formats.READS)
-    tree.seen.add(path_in(tree.game, tree.game.extracted_rom / "config.yaml"))
+    tree.seen.add(path_in(tree.game, tree.game.unpacked_rom / "config.yaml"))
     problems = formats.layout_problems()
     # The largest files first: then no process is left with one of them at the end.
     paths.sort(key=lambda path: -(files / path).stat().st_size)

@@ -1,6 +1,7 @@
 """What Kiloflop knows about a game: `kiloflop.toml` and `libraries.toml` in the game's repository.
 
-`Game.find()` reads them from the folder a command runs in, or the nearest one above it. Everything that differs from
+`Game.find()` reads them from the folder a command runs in, or the nearest one above it. The steps of the build run at
+the top of the repository, and use `Game.load()`. Everything that differs from
 one game to the next is in those two files or in dsd's own config, never in Kiloflop's code.
 """
 from __future__ import annotations
@@ -11,6 +12,7 @@ import re
 import tomllib
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
+from importlib.metadata import version
 from pathlib import Path, PurePosixPath
 
 from kiloflop.errors import UserError
@@ -130,10 +132,12 @@ class Game:
     checks: CheckSettings
 
     @classmethod
-    def find(cls, start: Path | None = None) -> Game:
-        folder = (start or Path.cwd()).resolve()
+    def find(cls) -> Game:
+        """The game around the current folder, if this is the version of Kiloflop it asks for."""
+        folder = Path.cwd()
         for root in (folder, *folder.parents):
             if (root / GAME_FILE).is_file():
+                check_version(root / "requirements.txt")
                 return cls.load(root)
         raise UserError(f"No {GAME_FILE} in {folder} or any folder above it.", "Run this in a game's repository.")
 
@@ -209,7 +213,7 @@ class Game:
         return contents
 
     @property
-    def extracted_rom(self) -> Path:
+    def unpacked_rom(self) -> Path:
         """The folder dsd unpacked the ROM into."""
         location = re.search(r"^rom_config: (\S+)$", self.dsd_config.read_text(encoding="utf-8"), re.M)
         return Path(os.path.normpath(self.dsd_config.parent / location[1])).parent
@@ -217,7 +221,7 @@ class Game:
     @property
     def has_rom(self) -> bool:
         """Whether setup has unpacked the ROM. Without one, the game can't be linked, but much can still be checked."""
-        return (self.extracted_rom / "config.yaml").is_file()
+        return (self.unpacked_rom / "config.yaml").is_file()
 
     @property
     def build(self) -> Path:
@@ -233,6 +237,14 @@ class Game:
     def is_own_code(self, path: str) -> bool:
         """Whether a source or header is the game's own, and not a library's."""
         return any(fnmatchcase(path, pattern) for pattern in self.checks.own_code)
+
+
+def check_version(requirements: Path) -> None:
+    line = re.search(r"^kiloflop\b.*?(?:==|kiloflop-)(\d[\w.]*?)(?:-py3|\s|$)",
+                     requirements.read_text(encoding="utf-8") if requirements.is_file() else "", re.M)
+    if line and line[1] != version("kiloflop"):
+        raise UserError(f"This checkout needs Kiloflop {line[1]}, but this is {version('kiloflop')}.",
+                        "Run: pip install -r requirements.txt")
 
 
 def read_toml(path: Path) -> dict:

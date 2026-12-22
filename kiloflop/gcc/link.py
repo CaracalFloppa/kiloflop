@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from kiloflop.build.place import linked_files
+from kiloflop.build.place import linked_files, own_sources
 from kiloflop.errors import UserError, run
 from kiloflop.formats.dsd import Module, read_symbols
 from kiloflop.formats.elf import ObjectFile
@@ -30,8 +30,7 @@ FLAGS = ["-nostdlib", "--gc-sections", "--use-blx", "--no-demangle",
 
 
 def link(folder: Path, game: Game) -> None:
-    sources = sorted({file.entry.source for file in linked_files(game.modules)
-                      if file.entry.complete and game.is_own_code(file.entry.source)})
+    sources = own_sources(game, linked_files(game.modules))
     stop_on_errors(folder, sources)
     if not game.has_rom:
         return                          # a part of what is linked comes out of the ROM

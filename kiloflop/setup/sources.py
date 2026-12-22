@@ -34,7 +34,7 @@ from kiloflop.game import LIBRARIES_FILE, Game, Library
 ENCODING = "latin-1"                    # gives every byte back as it was, whatever encoding a library uses
 NO_LINE_END = "\\"
 WORTH_COPYING = 12                      # a line shorter than this is not looked for elsewhere in the library's file
-EXCLUDED = "# Made by `kiloflop setup` from the libraries' own sources."
+EXCLUDED = ("# Made by `kiloflop setup` from the libraries' own sources:", "# (the end of what `kiloflop setup` made)")
 
 
 @dataclass
@@ -131,9 +131,11 @@ def hide_from_git(game: Game) -> None:
     if result.returncode:
         return                                          # not a git repository: a downloaded copy
     path = Path(result.stdout.strip())
-    before = path.read_text(encoding="utf-8").partition(EXCLUDED)[0] if path.is_file() else ""
-    lines = [EXCLUDED, *(f"/{recipe.path}" for _, recipe in all_recipes(game))]
-    write_if_changed(path, before + "\n".join(lines) + "\n")
+    first, last = EXCLUDED
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    others = re.sub(rf"^{re.escape(first)}\n.*?^{re.escape(last)}\n", "", text, flags=re.M | re.S)
+    lines = [first, *(f"/{recipe.path}" for _, recipe in all_recipes(game)), last]
+    write_if_changed(path, "\n".join([others.rstrip(), *lines]) + "\n")
 
 
 def sha256(contents: bytes) -> str:

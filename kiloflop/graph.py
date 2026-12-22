@@ -1,6 +1,6 @@
 """Every step of the build, in the order it happens.
 
-`kiloflop graph` turns the game's config into `build.ninja`, and `ninja` then runs the steps whose inputs changed:
+`kiloflop setup` turns the game's config into `build.ninja`, and `ninja` then runs the steps whose inputs changed:
 
     place    say where each source's code and data go             build/plan/<source>.json
     compile  run the original compiler on each source             build/obj/<source>.o
@@ -28,22 +28,25 @@ In ninja's terms, a step is a *rule*, which is its command, and one or more *edg
 command reads and writes. Before you change a step, know this about ninja:
 
 - It runs an edge when an input is newer than an output, when an output is missing, or when the command changed.
-- So an edge must name every file its command reads. A forgotten one means that a change goes unnoticed.
+- So an edge must name every file its command reads, Kiloflop's own code included (`step_code`). A forgotten one means
+  that a change goes unnoticed.
 - With `restat`, a command may leave an output as it was, and then nothing after it runs.
 """
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import subprocess
 import sys
 from collections import defaultdict
+from functools import cache
 from pathlib import Path
 
 import clang_tidy
 
 from kiloflop.build import arm7
-from kiloflop.build.place import LinkedFile, linked_files
+from kiloflop.build.place import LinkedFile, linked_files, own_sources
 from kiloflop.checks import CHECKS
 from kiloflop.checks.lint import clang_flags
 from kiloflop.errors import UserError
@@ -51,9 +54,9 @@ from kiloflop.files import write_if_changed
 from kiloflop.game import GAME_FILE, LIBRARIES_FILE, CompileSettings, Game
 from kiloflop.gcc.compile import gcc_flags
 from kiloflop.gcc.headers import headers_to_copy
-from kiloflop.tools import dsd_path, installed, program_path
+from kiloflop.tools import dsd_path, installed, metrowerks_command, program_path
 
-HEADER = "# Written by `kiloflop graph` from kiloflop.toml and libraries.toml. Do not edit.\n"
+HEADER = "# Written by `kiloflop setup` from kiloflop.toml and libraries.toml. Do not edit.\n"
 
 
 class NinjaFile:
@@ -87,10 +90,20 @@ def step(name: str) -> list[str]:
     return [quote(sys.executable), "-m", f"kiloflop.{name.replace('/', '.')}"]
 
 
+@cache
 def step_code(*names: str) -> list[str]:
-    """The files of a step's own code: a new version of Kiloflop runs the step again."""
+    """A step's own code, `build/fit.py`, and everything of Kiloflop that it imports: a change there runs it again."""
     package = Path(__file__).parent
-    return [(package / f"{name}.py").as_posix() for name in names]
+    waiting, found = [package / name for name in names], set()
+    while waiting:
+        file = waiting.pop()
+        if file not in found and file.is_file():
+            found.add(file)
+            for module, members in re.findall(r"^from (kiloflop[.\w]*) import (.*)", file.read_text("utf-8"), re.M):
+                source = package.parent.joinpath(*module.split("."))
+                waiting += [source.with_suffix(".py"), source / "__init__.py",
+                            *(source / f"{member}.py" for member in members.split(", "))]
+    return sorted(file.as_posix() for file in found)
 
 
 def write_graph(game: Game) -> None:
@@ -104,17 +117,21 @@ def write_graph(game: Game) -> None:
     symbols = [path_of(game, module.symbols) for module in game.modules]
     relocations = [path_of(game, module.relocations) for module in game.modules]
     arm7_layout = [path_of(game, game.arm7.layout)] if game.arm7 else []
-    unpacked_rom = path_of(game, game.extracted_rom)
+    unpacked_rom = path_of(game, game.unpacked_rom)
     dsd = path_of(game, installed(dsd_path(game.toolchain)))
 
-    # This file itself. ninja runs this step first and starts over with the new graph. `generator` tells it that a
-    # changed command, such as another path to Python, is no reason to do so.
-    ninja.rule("graph", [quote(sys.executable), "-m", "kiloflop", "graph"], "Write build.ninja", generator="1",
-               restat="1")
-    ninja.edge(["build.ninja"], "graph", [*settings, *layout],
-               [*arm7_layout, *step_code("graph", "game", "build/place", "build/arm7", "formats/dsd")])
+    # setup, which writes this very file. When something changed that setup reads, ninja runs it before all else, and
+    # starts over with the new graph. `generator` tells ninja that a changed command, such as another path to Python, is
+    # no reason to. The `phony` edge makes a file that is gone count as a change: without it, ninja stops there.
+    read_by_setup = [*settings, *layout, *arm7_layout,
+                     *(path_of(game, library.sources) for library in game.libraries if library.sources),
+                     *(name for name in ("requirements.txt", ".clang-tidy") if (game.root / name).is_file()),
+                     *step_code("setup/run.py", "setup/downloads.toml")]
+    ninja.rule("setup", step("setup/run"), "Set up", generator="1", restat="1")
+    ninja.edge(["build.ninja", *([unpacked_config(game)] if game.has_rom else [])], "setup", read_by_setup)
+    ninja.edge(read_by_setup, "phony", [])
 
-    if not game.has_rom:                # what asks for it gets setup's message about the missing ROM
+    if not game.has_rom:                # a step that needs the ROM stops here, with setup's message about it
         ninja.rule("unpack", [quote(sys.executable), "-m", "kiloflop", "setup"], "Unpack the ROM")
         ninja.edge([unpacked_config(game)], "unpack", [])
 
@@ -130,7 +147,7 @@ def write_graph(game: Game) -> None:
                    *(f"build/link/config/{module.name}.delinks.txt" for module in game.modules)]
     ninja.rule("place", step("build/place"), "Place every source's code and data", restat="1")
     ninja.edge([names_elsewhere, *link_config, *plans.values()], "place", [*settings, *layout, *symbols],
-               step_code("build/place", "game", "formats/dsd"))
+               step_code("build/place.py"))
 
     # compile. ninja writes the flags to a file and passes its name: a failed command is then short enough to read.
     # The step lists the headers it found in $stem.d, and ninja remembers them as inputs.
@@ -145,28 +162,27 @@ def write_graph(game: Game) -> None:
     ninja.rule("fit", [*step("build/fit"), f"$source $in {names_elsewhere} build/link"], "Fit $source", restat="1")
     for source, fitted in objects.items():
         ninja.edge(fitted, "fit", [f"build/obj/{source}.o", plans[source]],
-                   [names_elsewhere, *step_code("build/fit", "formats/elf")], source=quote(source))
+                   [names_elsewhere, *step_code("build/fit.py")], source=quote(source))
 
     # split
     ninja.rule("split", [*step("build/split"), quote(dsd), "$in $out"], "Split the ROM")
     ninja.edge(["build/link/delinks.stamp"], "split", link_config[:1],
                [dsd, *link_config[1:], *symbols, *relocations, unpacked_config(game),
-                *step_code("build/split")])
+                *step_code("build/split.py")])
 
     # script
     script = ["build/link/arm9.lcf", "build/link/objects.txt"]
     ninja.rule("script", step("build/script"), "Write the linker script")
     ninja.edge(script, "script", link_config,
-               [dsd, *settings, *layout, *symbols, *step_code("build/script", "build/place", "game")])
+               [dsd, *settings, *layout, *symbols, *step_code("build/script.py")])
 
     # link
-    program = "build/link/game.elf"
+    program, link_map = "build/link/game.elf", "build/link/game.elf.xMAP"
     binaries = [f"build/link/build/{module.binary.name}" for module in game.modules]
-    linker = path_of(game, game.toolchain / "mwccarm" / game.linker / "mwldarm.exe")
     ninja.rule("link", step("build/link"), "Link the game")
-    ninja.edge([program, *binaries], "link",
+    ninja.edge([program, link_map, *binaries], "link",
                ["build/link/delinks.stamp", *script, *fitted_objects],
-               [linker, *settings, *step_code("build/link", "game")])
+               [*metrowerks(game, game.linker, "mwldarm.exe"), *settings, *step_code("build/link.py")])
 
     # arm7
     arm7_program = []
@@ -179,25 +195,27 @@ def write_graph(game: Game) -> None:
         ninja.rule("arm7", step("build/arm7"), "Link the ARM7 program")
         ninja.edge(arm7_program, "arm7",
                    [f"build/arm7/{arm7.object_stem(source)}.o" for source in contents.sources],
-                   [*settings, *arm7_layout, *contents.libraries, *step_code("build/arm7")])
+                   [*metrowerks(game, game.arm7.linker, "mwldarm.exe"), *settings, *arm7_layout,
+                    *contents.libraries, *step_code("build/arm7.py")])
 
     # compare
     ninja.rule("compare", [*step("build/compare"), "$out"], "Compare with the ROM")
     ninja.edge(["build/compare.stamp"], "compare", [program, *arm7_program],
-               [unpacked_config(game), *layout, *symbols, *step_code("build/compare")])
+               [unpacked_config(game), *layout, *symbols, *step_code("build/compare.py")])
 
     # rom
     rom = f"build/{game.name}.nds"
     ninja.rule("rom", [*step("build/rom"), "$out"], "Pack $out")
-    ninja.edge([rom], "rom", [program, *arm7_program], [dsd, unpacked_config(game), *step_code("build/rom")])
+    ninja.edge([rom], "rom", [program, *arm7_program],
+               [dsd, *settings, unpacked_config(game), *step_code("build/rom.py")])
     ninja.edge(["rom"], "phony", [rom])                 # a short name for it: `ninja rom`
 
-    own_sources = [source for source in objects if game.is_own_code(source)]
+    sources = own_sources(game, files)
     original_link = ["build/link/delinks.stamp", *script, *fitted_objects]
-    gcc_errors = add_gcc(ninja, game, own_sources, original_link if game.has_rom else [])
-    findings = add_lint(ninja, game, own_sources)
-    add_checks(ninja, game, {"link": [program], "arm7": arm7_program, "rom": [rom], "gcc": [gcc_errors],
-                             "lint": findings})
+    gcc_errors = add_gcc(ninja, game, sources, original_link if game.has_rom else [])
+    findings = add_lint(ninja, game, sources)
+    add_checks(ninja, game, [*settings, path_of(game, game.dsd_config)],
+               {"link": [program], "arm7": arm7_program, "rom": [rom], "gcc": [gcc_errors], "lint": findings})
 
     project_files = add_editor(ninja, game, list(objects), [*settings, *layout, *symbols], link_config)
     add_progress(ninja, game, ["build/link/delinks.stamp", *fitted_objects])
@@ -212,13 +230,14 @@ def add_editor(ninja: NinjaFile, game: Game, sources: list[str], config: list[st
     ninja.rule("compile-commands", step("editor/compile_commands"), "Write $out", restat="1")
     ninja.edge(["compile_commands.json"], "compile-commands", [],
                [*config, "build/gcc/include.stamp",         # clangd reads the headers that were translated for GCC
-                *step_code("editor/compile_commands", "checks/lint", "gcc/compile", "game")])
+                *step_code("editor/compile_commands.py")])
     if not game.has_rom:
         return ["compile_commands.json"]
 
     ninja.rule("objdiff", step("editor/objdiff"), "Write $out", restat="1")
     ninja.edge(["objdiff.json"], "objdiff", [],
-               [*config, *link_config, *step_code("editor/objdiff", "build/place", "game")])
+               [*config, *link_config, path_of(game, dsd_path(game.toolchain)),
+                *step_code("editor/objdiff.py")])
     # Only objdiff asks for one of these, when you press its decomp.me button.
     ninja.rule("context", [*step("editor/context"), "$compiler $in $out --flags $out.flags"],
                "Collect what $in includes", rspfile="$out.flags", rspfile_content="$flags")
@@ -254,7 +273,7 @@ def add_gcc(ninja: NinjaFile, game: Game, sources: list[str], original_link: lis
     ninja.edge(["always"], "phony", [])
 
     ninja.rule("gcc-headers", [*step("gcc/headers"), "$out"], "Translate the library headers for GCC", restat="1")
-    ninja.edge([headers], "gcc-headers", [], [GAME_FILE, *step_code("gcc/headers", "game"),
+    ninja.edge([headers], "gcc-headers", [], [GAME_FILE, *step_code("gcc/headers.py"),
                                               *(path.relative_to(game.root).as_posix()
                                                 for _, path in headers_to_copy(game))])
 
@@ -263,18 +282,17 @@ def add_gcc(ninja: NinjaFile, game: Game, sources: list[str], original_link: lis
     for source in sources:
         stem = f"build/gcc/obj/{source}"
         flags = shlex.join(gcc_flags(source, game.compile_settings(source).flags)).replace("$", "$$")
-        ninja.edge([f"{stem}.o"], "gcc-compile", [source], [version, headers, *step_code("gcc/compile")], stem=stem,
+        ninja.edge([f"{stem}.o"], "gcc-compile", [source], [version, headers, *step_code("gcc/compile.py")], stem=stem,
                    flags=flags)
 
     ninja.rule("gcc-link", [*step("gcc/link"), "$out"], "Link the GCC build")
     ninja.edge([errors], "gcc-link", [f"build/gcc/obj/{source}.o" for source in sources],
-               [version, *original_link, *step_code("gcc/link", "gcc/script", "gcc/objects", "formats/elf"),
-                (Path(__file__).parent / "gcc" / "runtime.s").as_posix()])
+               [version, *original_link, *step_code("gcc/link.py", "gcc/runtime.s")])
 
     rom = f"build/{game.name}-gcc.nds"
     ninja.rule("gcc-rom", [*step("gcc/rom"), "$out"], "Pack $out")
     ninja.edge([rom], "gcc-rom", [errors],
-               [unpacked_config(game), *step_code("gcc/rom", "build/rom")])
+               [unpacked_config(game), *step_code("gcc/rom.py")])
     ninja.edge(["gcc"], "phony", [rom])
     return errors
 
@@ -291,14 +309,14 @@ def add_lint(ninja: NinjaFile, game: Game, sources: list[str]) -> list[str]:
     for source, path in findings.items():
         flags = shlex.join(clang_flags(source, game.compile_settings(source).flags)).replace("$", "$$")
         ninja.edge([path], "lint", [source],
-                   ["build/gcc/include.stamp", *settings, program, *step_code("checks/lint", "gcc/compile")],
+                   ["build/gcc/include.stamp", *settings, program, *step_code("checks/lint.py")],
                    stem=path.removesuffix(".txt"), flags=flags)
     return list(findings.values())
 
 
-def add_checks(ninja: NinjaFile, game: Game, made_by: dict[str, list[str]]) -> None:
-    """`ninja check`. Each check says which files it read, and runs again when one of them changes. `made_by` has the
-    results of the build's steps, some of which a check may need."""
+def add_checks(ninja: NinjaFile, game: Game, config: list[str], made_by: dict[str, list[str]]) -> None:
+    """`ninja check`. Each check says which files it read, and runs again when one of them changes. All read `config`.
+    `made_by` has the results of the build's steps, some of which a check may need."""
     ninja.rule("check", [*step("checks/run"), "$check $out"], "Check $check", depfile="build/check/$check.d",
                deps="gcc")
     for check in CHECKS:
@@ -306,8 +324,8 @@ def add_checks(ninja: NinjaFile, game: Game, made_by: dict[str, list[str]]) -> N
         rom = [unpacked_config(game)] if check.needs_rom else []
         if rom and not game.has_rom:
             inputs = rom = []                           # the check only says that it needs the ROM
-        code = step_code("game", "checks/run", "checks/tree", "checks/text", f"checks/{check.name}")
-        ninja.edge([f"build/check/{check.name}.json"], "check", inputs, [GAME_FILE, *rom, *code], check=check.name)
+        code = step_code("checks/run.py", f"checks/{check.name}.py")
+        ninja.edge([f"build/check/{check.name}.json"], "check", inputs, [*config, *rom, *code], check=check.name)
     # `check` is not the name of a file, so ninja prints the table every time.
     ninja.rule("report", step("checks/report"), "Report")
     ninja.edge(["check"], "report", [f"build/check/{check.name}.json" for check in CHECKS])
@@ -327,15 +345,19 @@ def compile_edge(ninja: NinjaFile, game: Game, source: str, stem: str, settings:
                         "out of delinks.txt.")
     if not settings.compiler:
         raise UserError(f"No rule in {GAME_FILE} says how to compile {source}.", "Add one: see docs/config.md.")
-    compiler = f"toolchain/mwccarm/{settings.compiler}"
-    program = f"{compiler}/{'mwasmarm' if source.endswith('.s') else 'mwccarm'}.exe"
+    *wibo, program = metrowerks(game, settings.compiler, "mwasmarm.exe" if source.endswith(".s") else "mwccarm.exe")
     if not (game.root / program).is_file():
         raise UserError(f"{source} needs the compiler {settings.compiler}, but {program} does not exist.",
                         "Run `kiloflop setup` to get the compilers. If you have them, check the version in "
                         f"{GAME_FILE}.")
     data = [unpacked_config(game)] if source.endswith(".s") else []         # it may take tables from the ROM
-    ninja.edge([f"{stem}.o"], "compile", [source], [program, *data, *step_code("build/compile")],
-               compiler=compiler, flags=shlex.join(settings.flags).replace("$", "$$"), stem=stem)
+    ninja.edge([f"{stem}.o"], "compile", [source], [*wibo, program, *data, *step_code("build/compile.py")],
+               compiler=program.rpartition("/")[0], flags=shlex.join(settings.flags).replace("$", "$$"), stem=stem)
+
+
+def metrowerks(game: Game, version: str, name: str) -> list[str]:
+    """One of the original compiler's programs, after wibo where that runs it."""
+    return [path_of(game, path) for path in metrowerks_command(game.toolchain / "mwccarm" / version / name)]
 
 
 def path_of(game: Game, file: Path) -> str:
@@ -345,7 +367,7 @@ def path_of(game: Game, file: Path) -> str:
 
 def unpacked_config(game: Game) -> str:
     """The file that says the ROM is unpacked. A step that reads something of the ROM names it as an input."""
-    return path_of(game, game.extracted_rom / "config.yaml")
+    return path_of(game, game.unpacked_rom / "config.yaml")
 
 
 def quote(argument: str) -> str:
