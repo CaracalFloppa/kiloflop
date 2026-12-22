@@ -133,7 +133,8 @@ def check_scope(old: Name, symbols: dict[Module, list[DsdSymbol]], symbols_only:
             f"{old.word} is also a name in {having}{' and others' if len(others) > SHOWN else ''}, and Kiloflop can't "
             "tell in the sources which one is meant.",
             f"To rename all of them, leave out the class: kiloflop rename {old.word} NEW\n"
-            f"To rename one, do it in a code editor with clangd, then add --symbols-only to this command.")
+            "To rename one, do it in a code editor with clangd. Then run this command again with --symbols-only, once for "
+            "each class whose function the editor renamed: those that override it need the new name, too.")
 
 
 def check_changes(game: Game, changes: list[Change], symbols: dict[Module, list[DsdSymbol]]) -> None:
