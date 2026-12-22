@@ -1,7 +1,8 @@
 """Do symbols.txt and the file of names agree, and is no replaced word back?
 
 The project's file of names holds what is known about each function and variable: `names` in the game's config. A name
-in symbols.txt has to be the one there, unless it is still one that dsd made up from the address.
+in symbols.txt has to be the one there, unless it is still one that dsd made up from the address. And a function of the
+game's own code that has a name has to be there, with what the name is based on: otherwise somebody made it up.
 
 The other half is `words` in the config, a file with three tables of words, and one that says
 where to look. A line of the first three has what was replaced, and what to write:
@@ -31,13 +32,14 @@ from fnmatch import fnmatchcase
 
 import yaml
 
-from kiloflop.build.place import AUTOMATIC_NAME
 from kiloflop.checks import Report, Skipped
 from kiloflop.checks.text import is_excepted
 from kiloflop.checks.tree import Tree, path_in
 from kiloflop.errors import UserError
-from kiloflop.formats.dsd import read_symbols
+from kiloflop.formats.dsd import AUTOMATIC_NAME, read_delinks, read_symbols
 from kiloflop.game import read_toml
+
+MADE_BY_THE_COMPILER = re.compile(r"^_Z.*[CD]\dE|^_ZT|^__sinit_")     # constructors, thunks, what runs at the start
 
 
 def check(tree: Tree) -> Report:
@@ -46,8 +48,9 @@ def check(tree: Tree) -> Report:
         raise Skipped("the game has no list of names or of words")
     problems, summary, looked_at = [], [], []
     if settings.names:
-        count, found = disagreements(tree)
-        problems += found
+        entries = read_entries(tree)
+        count, found = disagreements(tree, entries)
+        problems += found + names_without_an_entry(tree, entries)
         looked_at.append(count)
         summary.append(f"{count} names are the same in {settings.names.name}")
     if settings.words:
@@ -58,7 +61,15 @@ def check(tree: Tree) -> Report:
     return Report(min(looked_at), ", ".join(summary) if not problems else "", problems)
 
 
-def disagreements(tree: Tree) -> tuple[int, list[str]]:
+def read_entries(tree: Tree) -> dict[tuple[str, int], str]:
+    """The file of names: the name of what is at an address of a module."""
+    entries = yaml.load(tree.read(path_in(tree.game, tree.game.checks.names)),
+                        Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    return {(entry.get("program", "arm9").replace("arm9", "main"), entry["addr"]): entry["name"]
+            for entry in [*(entries.get("functions") or ()), *(entries.get("data") or ())]}
+
+
+def disagreements(tree: Tree, entries: dict[tuple[str, int], str]) -> tuple[int, list[str]]:
     """How many addresses have a name in symbols.txt and in the file of names, and those where the two differ."""
     path = tree.game.checks.names
     if not path.is_file():
@@ -68,16 +79,31 @@ def disagreements(tree: Tree) -> tuple[int, list[str]]:
         tree.seen.add(path_in(tree.game, module.symbols))
         for symbol in read_symbols(module.symbols):
             in_symbols.setdefault((module.name, symbol.address), []).append(symbol.name)
-    entries = yaml.load(tree.read(path_in(tree.game, path)), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     count, problems = 0, []
-    for entry in [*(entries.get("functions") or ()), *(entries.get("data") or ())]:
-        module = entry.get("program", "arm9").replace("arm9", "main")
-        names = in_symbols.get((module, entry["addr"]), [])
+    for (module, address), name in entries.items():
+        names = in_symbols.get((module, address), [])
         count += bool(names)
-        if names and entry["name"] not in names and not all(map(AUTOMATIC_NAME.fullmatch, names)):
-            problems.append(f"{module} 0x{entry['addr']:08x}: symbols.txt has {names[0]}, and {path.name} has "
-                            f"{entry['name']}. Correct the wrong one")
+        if names and name not in names and not all(map(AUTOMATIC_NAME.fullmatch, names)):
+            problems.append(f"{module} 0x{address:08x}: symbols.txt has {names[0]}, and {path.name} has {name}. "
+                            "Correct the wrong one")
     return count, problems
+
+
+def names_without_an_entry(tree: Tree, entries: dict[tuple[str, int], str]) -> list[str]:
+    """The functions of the game's own sources that have a name in symbols.txt, but no entry in the file of names. What
+    the compiler makes by itself, such as a constructor, has the name of its class."""
+    problems = []
+    for module in tree.game.modules:
+        tree.seen.add(path_in(tree.game, module.delinks))
+        ranges = [area for file in read_delinks(module.delinks)[1] if tree.game.is_own_code(file.source)
+                  for area in file.ranges]
+        for symbol in read_symbols(module.symbols):
+            if (symbol.is_function and not symbol.is_label and (module.name, symbol.address) not in entries
+                    and not AUTOMATIC_NAME.search(symbol.name) and not MADE_BY_THE_COMPILER.search(symbol.name)
+                    and any(area.start <= symbol.address < area.end for area in ranges)):
+                problems.append(f"{module.name} 0x{symbol.address:08x}: {tree.game.checks.names.name} has no entry for "
+                                f"{symbol.name}. Add one that says how you know the name, or take the name out")
+    return problems
 
 
 def replaced_words(tree: Tree) -> tuple[int, list[str]]:

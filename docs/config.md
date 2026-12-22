@@ -107,6 +107,7 @@ own_code = ["src/farm/*", "include/farm/*"]     # what the project wrote itself,
 names = "symbols/farm.yaml"                     # what is known about each function and variable
 words = "config/words.toml"                     # words that must not come back
 data_formats = "tools/farm_data"                # the Python package that reads the game's data files
+count_only = ["gcc", "lint"]                    # checks that say how many problems there are, and never fail
 ```
 
 | Setting | What it does |
@@ -115,6 +116,7 @@ data_formats = "tools/farm_data"                # the Python package that reads 
 | `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. Anything else in it, such as a comment with the evidence, is for people. `kiloflop rename` keeps the old name as `aka` |
 | `words` | A TOML file: words, names and parts of names with their replacements, and where to look for them. `checks/names.py` describes its tables |
 | `data_formats` | A package with the functions that `checks/data.py` describes |
+| `count_only` | Checks to work towards, while there is much left to do. Leave out `modules`, `symbols`, `source` and `names`, which say whether the code is the game's |
 
 A check with nothing to go by is skipped: `format` without a `.clang-format`, `lint` without a `.clang-tidy`, `data`
 without `data_formats`, `names` without `names` and `words`.
@@ -189,7 +191,9 @@ file, if there is one, comes last.
 
 [dsd's documentation](https://github.com/AetiasHax/ds-decomp/tree/main/docs) describes them. Kiloflop relies on this:
 
-- `delinks.txt`: a source marked `complete` is compiled. Without that mark, its addresses are taken from the ROM.
+- `delinks.txt`: an entry marked `complete` is built from its source. Without that mark, its addresses are taken from
+  the ROM, and the source is only compared: `kiloflop diff` and objdiff show how far it is. So give a function that
+  doesn't match yet an entry of its own.
 - A source whose code is not in one piece has several entries, `chicken.cpp` with an address in each name:
   `src/farm/chicken@02081234.cpp`. The number is the entry's first address.
 - `symbols.txt`: `local` marks a name that is private to its file, and `weak` one that several files define.

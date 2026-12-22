@@ -21,7 +21,7 @@ def main() -> None:
         table.append(f"{check.name:<11}{result['outcome']:<9}{', '.join(filter(None, [result['summary'], *count]))}")
         if result["outcome"] == "skipped":
             skipped.append(f"{check.name} ({result['summary']})")
-        if problems:
+        if result["outcome"] in ("failed", "broken"):
             details += ["", f"{check.name} {result['outcome']}. When it passes: {check.sentence}", *problems[:SHOWN]]
             if len(problems) > SHOWN:
                 details.append(f"... and {len(problems) - SHOWN} more: see {path.as_posix()}")

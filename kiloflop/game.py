@@ -95,6 +95,7 @@ class CheckSettings:
     names: Path | None                  # the file with what is known about each name in symbols.txt
     words: Path | None                  # words that must not come back
     data_formats: Path | None           # the Python package that reads and writes the game's data files
+    count_only: tuple[str, ...]         # the checks that never fail
 
 
 @dataclass(frozen=True)
@@ -182,7 +183,8 @@ class Game:
                                 for row in libraries.get("library", ()) if "repository" in row),
                 checks=CheckSettings(tuple(checks.get("own_code", ("src/*",))),
                                      *(root / checks[key] if key in checks else None
-                                       for key in ("names", "words", "data_formats"))))
+                                       for key in ("names", "words", "data_formats")),
+                                     count_only=tuple(checks.get("count_only", ()))))
         except KeyError as missing:
             raise UserError(f"{GAME_FILE} or {LIBRARIES_FILE} lacks the setting {missing}.",
                             "Kiloflop's docs/config.md describes every setting.") from None

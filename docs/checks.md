@@ -29,6 +29,7 @@ for daily use. With nothing changed, ninja only prints the table again. Each che
 | --- | --- |
 | passed | It looked and found nothing |
 | failed | It found the problems below the table. The first 20 are shown, and `build/check/<name>.json` has all |
+| counted | It found problems, but the game's config has it under `count_only`, so it doesn't fail. `build/check/<name>.json` has them |
 | skipped | It can't be answered here, or it found nothing to look at. The last line of the output repeats what was skipped and why. The other checks still count |
 | broken | The check itself stopped with an error, which is a fault in Kiloflop. It counts as failed, and runs again every time |
 
@@ -44,7 +45,7 @@ A source that doesn't compile stops ninja before the table, with the compiler's 
 | `format` | clang-format would change nothing. `.clang-format` in the game's repository has the style | `kiloflop fix FILE`, or `kiloflop fix` for all of them |
 | `lint` | clang-tidy finds nothing. `.clang-tidy` lists what it looks for, such as names that are too short | Correct the code |
 | `source` | No assembly, no field read by its offset, no call through a cast, no statement that does nothing, no address that the linker chose, no comment with `FAKEMATCH`, by which people mark code that only matches by a trick, and no source that isn't in the game | Write what the developers would have written |
-| `names` | `symbols.txt` and the project's file of names (the path in `[checks]`, with the evidence for each name) agree, and no replaced word is back | Correct the one that is wrong, or write the word it asks for |
+| `names` | `symbols.txt` and the project's file of names (the path in `[checks]`, with the evidence for each name) agree, every name of a function in the project's own code is there, and no replaced word is back | Correct the one that is wrong, or write the word it asks for |
 | `libraries` | `vendor/` holds the versions that `libraries.toml` asks for, and each library file is what its recipe makes | `kiloflop library FILE` records a change, and `kiloflop setup` undoes one |
 | `data` | Every data file of the game that is decoded builds back to the same bytes | Correct the format, in the game's own tools |
 | `docs` | Links between documents work, and no file has the marks of an unfinished merge | Correct the link, or finish the merge |

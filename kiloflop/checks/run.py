@@ -23,13 +23,13 @@ def result_of(check: Check, tree: Tree) -> tuple[str, Report]:
     except Skipped as reason:
         return "skipped", Report(0, str(reason))
     except UserError as error:
-        return "failed", Report(0, "", [str(error)])
+        report = Report(0, "", [str(error)])
     except Exception:
         tree.seen.add(RUN_AGAIN)
         return "broken", Report(0, "this is a fault in Kiloflop. Please report it, with the lines below",
                                 [traceback.format_exc()])
     if report.problems:
-        return "failed", report
+        return "counted" if check.name in tree.game.checks.count_only else "failed", report
     if not report.looked_at:
         return "skipped", Report(0, f"needs {check.subject}, and found none")
     return "passed", report

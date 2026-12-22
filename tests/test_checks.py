@@ -157,6 +157,32 @@ class ChecksTest(unittest.TestCase):
         self.write("names.yaml", "functions:\n  - {addr: 0x02000000, name: hen_eat}\n")
         self.assertRegex("".join(self.problems(names)), "main 0x02000000: symbols.txt has hen_feed.*hen_eat")
 
+    def test_a_name_that_somebody_made_up(self):
+        self.write("names.yaml", "functions:\n")
+        for name, count in (("hen_feed", 1), ("_ZN3Hen4feedEv", 1), ("func_02000000", 0),
+                            ("_ZN3Hen13func_02000000Ev", 0), ("_ZN3HenC1Ev", 0), ("_ZThn8_N3Hen4feedEv", 0)):
+            self.write("config/symbols.txt", f"{name} kind:function(arm,size=0x10) addr:0x02000000\n")
+            self.assertEqual(len(self.problems(names)), count, name)
+        self.write("config/symbols.txt", FILES["config/symbols.txt"])
+        self.write("config/delinks.txt", FILES["config/delinks.txt"].replace("src/farm", "src/lib"))
+        self.assertEqual(self.problems(names), [])          # a library has its own names
+
+    def test_a_check_that_only_counts(self):
+        self.write("config/symbols.txt", FILES["config/symbols.txt"].replace("hen_feed", "hen_eat"))
+        for setting, outcome, code in (("", "failed", 1), ('count_only = ["names"]\n', "counted", 0)):
+            self.write("kiloflop.toml", FILES["kiloflop.toml"] + setting)
+            by_name = {check.name: check for check in CHECKS}
+            result, report = result_of(by_name["names"], Tree(Game.load(self.folder)))
+            self.assertEqual(result, outcome)
+            for check in CHECKS:
+                self.write(f"build/check/{check.name}.json", json.dumps(
+                    {"outcome": result, "summary": "", "problems": report.problems} if check.name == "names" else
+                    {"outcome": "passed", "summary": "", "problems": []}))
+            printed = subprocess.run([sys.executable, "-m", "kiloflop.checks.report"], cwd=self.folder, text=True,
+                                     capture_output=True)
+            self.assertEqual(printed.returncode, code)
+            self.assertRegex(printed.stdout, f"names +{outcome} +1 problem")
+
     def test_a_changed_library_file(self):
         self.write("src/lib/tick.c", "one();\n")
         self.assertRegex("".join(self.problems(libraries)), "^src/lib/tick.c is not what its recipe makes")

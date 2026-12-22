@@ -58,7 +58,7 @@ CHECKS = (
     Check("format", "clang-format would change nothing.", OWN_SOURCES),
     Check("lint", "clang-tidy has nothing to say about the game's own code.", OWN_SOURCES, after=("lint",)),
     Check("source", "The game's own code is C++ as its developers could have written it.", OWN_SOURCES),
-    Check("names", "symbols.txt and the file of names agree, and no replaced word is back.",
+    Check("names", "symbols.txt and the file of names agree, no name is made up, and no replaced word is back.",
           "names and files to compare"),
     Check("libraries", "Every file made from a library's source is what its recipe makes.",
           "library files with a recipe"),
