@@ -42,13 +42,9 @@ def crc16(contents: bytes) -> int:
     return checksum
 
 
-def main() -> None:
-    arguments = argparse.ArgumentParser(description=__doc__)
-    arguments.add_argument("rom", type=Path)
-    rom = arguments.parse_args().rom
-    game = Game.load(Path.cwd())
+def pack(game: Game, link: Path, rom: Path) -> bool:
+    """Pack what was linked in the folder `link`. Returns False when the header's checksums can't be made."""
     dsd = dsd_path(game.toolchain)
-    link = game.build / "link"
     run_program(dsd, "rom", "config", "--elf", link / "game.elf", "--config", link / "config" / "config.yaml")
     config = link / "build" / "rom_config.yaml"
     if game.arm7:
@@ -57,10 +53,19 @@ def main() -> None:
         config.write_text(text, encoding="utf-8", newline="\n")
     run_program(dsd, "rom", "build", "--config", config, "--rom", rom)
 
-    contents, original = bytearray(rom.read_bytes()), game.read_rom()
-    has_checksums = fill_in_checksums(contents, original)
+    contents = bytearray(rom.read_bytes())
+    has_checksums = fill_in_checksums(contents, game.read_rom())
     rom.write_bytes(contents)
-    if contents == original:
+    return has_checksums
+
+
+def main() -> None:
+    arguments = argparse.ArgumentParser(description=__doc__)
+    arguments.add_argument("rom", type=Path)
+    rom = arguments.parse_args().rom
+    game = Game.load(Path.cwd())
+    has_checksums = pack(game, game.build / "link", rom)
+    if rom.read_bytes() == game.read_rom():
         print(f"{rom} is the original game, byte for byte.")
     elif has_checksums:
         print(f"{rom} differs from the original game.")

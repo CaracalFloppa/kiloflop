@@ -1,7 +1,7 @@
 """The program of the DS's second CPU, the ARM7: sound, touch screen, wireless. Every game carries Nintendo's own.
 
-dsd copies this program from the ROM as it is. Here it is rebuilt from NitroSDK's source, and must come out the same.
-The linker writes it to `build/arm7/arm7.bin`, as the linker script says.
+dsd copies this program from the ROM as it is. Here it is rebuilt from NitroSDK's source, and compare.py compares it
+with the ROM's. The linker writes it to `build/arm7/arm7.bin`, as the linker script says.
 
 The layout file says what goes where, one line each:
 
@@ -137,7 +137,7 @@ def linker_script(layout: Layout, irq_stack: int, system_stack: int) -> str:
 
 
 def main() -> None:
-    argparse.ArgumentParser(description="Link the ARM7 program and compare it with the ROM's.").parse_args()
+    argparse.ArgumentParser(description="Link the ARM7 program.").parse_args()
     game = Game.load(Path.cwd())
     assert game.arm7, "the graph has this step only when the config has an [arm7] table"
     folder = game.build / "arm7"
@@ -149,15 +149,6 @@ def main() -> None:
     (folder / "objects.txt").write_text("\n".join(objects) + "\n", encoding="utf-8", newline="\n")
     run_metrowerks(game.toolchain / "mwccarm" / game.arm7.linker / "mwldarm.exe",
                    [*game.arm7.link_flags, "@objects.txt", "arm7.lcf", "-o", "arm7.elf"], folder)
-
-    built, original = ((path / "arm7.bin").read_bytes() for path in (folder, game.extracted_rom / "arm7"))
-    if built != original:
-        first = next((index for index, pair in enumerate(zip(built, original, strict=False)) if pair[0] != pair[1]),
-                     min(len(built), len(original)))
-        raise UserError(f"The ARM7 program differs from the ROM's: {len(built)} bytes, not {len(original)}, and the "
-                        f"first difference is at offset 0x{first:x}.",
-                        "Its source is Nintendo's, so check the [arm7] flags in kiloflop.toml and "
-                        f"{game.arm7.layout.relative_to(game.root)}.")
 
 
 if __name__ == "__main__":

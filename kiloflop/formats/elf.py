@@ -20,8 +20,9 @@ FILE_HEADER = struct.Struct("<16sHHIIIIIHHHHHH")
 SECTION_HEADER = struct.Struct("<10I")
 SYMBOL = struct.Struct("<IIIBBH")
 RELOCATION = struct.Struct("<IIi")
+SHORT_RELOCATION = struct.Struct("<II")         # without the addend, which is in the place it is for
 
-SHT_PROGBITS, SHT_SYMTAB, SHT_STRTAB, SHT_RELA, SHT_NOBITS = 1, 2, 3, 4, 8
+SHT_PROGBITS, SHT_SYMTAB, SHT_STRTAB, SHT_RELA, SHT_NOBITS, SHT_REL = 1, 2, 3, 4, 8, 9
 SHF_WRITE, SHF_ALLOC, SHF_EXECUTE = 1, 2, 4
 SHN_UNDEFINED, SHN_FIRST_RESERVED = 0, 0xFF00
 
@@ -139,8 +140,10 @@ def is_numbered(name: str) -> bool:
     return re.search(r"[@$]\d+$", name) is not None
 
 
-def write_object(path: Path, sections: list[Section], symbols: list[Symbol], machine_flags: int) -> None:
-    """Write a relocatable object. Every symbol a relocation uses must be in `symbols`."""
+def write_object(path: Path, sections: list[Section], symbols: list[Symbol], machine_flags: int,
+                 addends_in_place: bool = False) -> None:
+    """Write a relocatable object. Every symbol a relocation uses must be in `symbols`. With `addends_in_place`, the
+    sections' contents have the relocations' addends already, and the relocations go without."""
     ordered = sorted(symbols, key=lambda symbol: symbol.binding != Binding.LOCAL)   # ELF wants the local ones first
     first_global = 1 + sum(symbol.binding == Binding.LOCAL for symbol in ordered)
     symbol_numbers = {symbol: number for number, symbol in enumerate(ordered, 1)}
@@ -169,10 +172,15 @@ def write_object(path: Path, sections: list[Section], symbols: list[Symbol], mac
     rows.append((".strtab", SHT_STRTAB, 0, 0, 0, 0, 1, 0, b""))
     for section in sections:
         if section.relocations:
-            table = b"".join(RELOCATION.pack(r.offset, symbol_numbers[r.symbol] << 8 | r.type, r.addend)
-                             for r in section.relocations)
-            rows.append((f".rela{section.name}", SHT_RELA, 0, len(table), symbol_table_number,
-                         section_numbers[section], 4, RELOCATION.size, table))
+            entries = [(r.offset, symbol_numbers[r.symbol] << 8 | r.type, r.addend) for r in section.relocations]
+            if addends_in_place:
+                prefix, kind, size = ".rel", SHT_REL, SHORT_RELOCATION.size
+                table = b"".join(SHORT_RELOCATION.pack(*entry[:2]) for entry in entries)
+            else:
+                prefix, kind, size = ".rela", SHT_RELA, RELOCATION.size
+                table = b"".join(RELOCATION.pack(*entry) for entry in entries)
+            rows.append((prefix + section.name, kind, 0, len(table), symbol_table_number, section_numbers[section], 4,
+                         size, table))
     for row in rows:
         name_offset(row[0])
     rows[string_table_position] = (".strtab", SHT_STRTAB, 0, len(names), 0, 0, 1, 0, bytes(names))

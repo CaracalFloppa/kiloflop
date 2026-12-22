@@ -11,7 +11,7 @@ from kiloflop.diff import show_diff
 from kiloflop.errors import UserError, run
 from kiloflop.game import Game
 from kiloflop.graph import write_graph
-from kiloflop.setup import setup
+from kiloflop.setup.run import setup
 from kiloflop.setup.sources import record_library_file
 
 
@@ -21,7 +21,9 @@ def main() -> None:
 
     command = commands.add_parser("setup", help="get everything ready to build; safe to run again")
     command.add_argument("rom", type=Path, nargs="?", help="your own dump of the game, which is copied to its place")
-    command.set_defaults(run=lambda game, options: setup(game, options.rom))
+    command.add_argument("--without-rom", action="store_true", help="get everything else, to check the code but not "
+                                                                    "build the game")
+    command.set_defaults(run=lambda game, options: setup(game, options.rom, options.without_rom))
 
     command = commands.add_parser("graph", help="write build.ninja (ninja does this itself when the config changes)")
     command.set_defaults(run=lambda game, _options: write_graph(game))

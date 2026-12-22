@@ -1,4 +1,5 @@
-"""Step 7 of the build: compare every module with the ROM's, byte for byte, and say which functions differ."""
+"""Step 7 of the build: compare every module and the ARM7 program with the ROM's, byte for byte, and say which functions
+differ."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +11,7 @@ from pathlib import Path
 from kiloflop.errors import UserError, run
 from kiloflop.formats.dsd import DelinkedFile, DsdSymbol, Module, read_delinks, read_symbols
 from kiloflop.formats.elf import ObjectFile, is_numbered
-from kiloflop.game import Game
+from kiloflop.game import GAME_FILE, Game
 
 SHOWN = 10                              # how many differences to list for a module
 
@@ -154,12 +155,34 @@ def report(comparisons: list[ModuleComparison]) -> str:
     return "\n\n".join([*messages, *advice, *commands[:1]])
 
 
+def arm7_difference(game: Game) -> str:
+    if not game.arm7:
+        return ""
+    built, original = (path.read_bytes() for path in (game.build / "arm7" / "arm7.bin",
+                                                      game.extracted_rom / "arm7" / "arm7.bin"))
+    if built == original:
+        return ""
+    return (f"The ARM7 program differs from the ROM's: {len(built)} bytes, not {len(original)}, and the first "
+            f"difference is at offset 0x{first_difference(built, original):x}.\nIts source is Nintendo's, so check the "
+            f"[arm7] flags in {GAME_FILE} and {game.arm7.layout.relative_to(game.root).as_posix()}.")
+
+
+def first_difference(built: bytes, original: bytes) -> int:
+    pairs = enumerate(zip(built, original, strict=False))
+    return next((index for index, (ours, theirs) in pairs if ours != theirs), min(len(built), len(original)))
+
+
+def differences(game: Game) -> str:
+    """Everything that is not as in the ROM, as text for the user, or "" when the game matches."""
+    return "\n\n".join(filter(None, [report(load(game)), arm7_difference(game)]))
+
+
 def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("stamp", type=Path, help="a file to touch when everything matches")
     options = arguments.parse_args()
-    if differences := report(load(Game.load(Path.cwd()))):
-        raise UserError(differences)
+    if found := differences(Game.load(Path.cwd())):
+        raise UserError(found)
     options.stamp.touch()
 
 

@@ -1,0 +1,48 @@
+"""Run one check, and write its result for report.py. This step never fails: a failed check is a result too."""
+from __future__ import annotations
+
+import argparse
+import json
+import traceback
+from pathlib import Path
+
+from kiloflop.build.compile import write_header_list
+from kiloflop.checks import CHECKS, Check, Report, Skipped
+from kiloflop.checks.tree import Tree
+from kiloflop.errors import UserError, run
+from kiloflop.game import Game
+
+NEVER_THERE = "build/check/again"       # ninja runs a step again until the files it read exist
+
+
+def result_of(check: Check, tree: Tree) -> tuple[str, Report]:
+    if check.needs_rom and not tree.game.has_rom:
+        return "skipped", Report("needs your ROM")
+    try:
+        report = check.function()(tree)
+    except Skipped as reason:
+        return "skipped", Report(str(reason))
+    except UserError as error:
+        return "failed", Report("", [str(error)])
+    except Exception:
+        tree.seen.add(NEVER_THERE)
+        return "broken", Report("this is a fault in Kiloflop. Please report it, with the lines below",
+                                [traceback.format_exc()])
+    return "failed" if report.problems else "passed", report
+
+
+def main() -> None:
+    arguments = argparse.ArgumentParser(description=__doc__)
+    arguments.add_argument("name", choices=[check.name for check in CHECKS])
+    arguments.add_argument("result", type=Path)
+    options = arguments.parse_args()
+    check = next(check for check in CHECKS if check.name == options.name)
+    tree = Tree(Game.load(Path.cwd()))
+    outcome, report = result_of(check, tree)
+    write_header_list(options.result.with_suffix(".d"), options.result, sorted(tree.seen))
+    result = {"outcome": outcome, "summary": report.summary, "problems": report.problems}
+    options.result.write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    run(main)

@@ -87,6 +87,15 @@ class StartupSection:
 
 
 @dataclass(frozen=True)
+class CheckSettings:
+    """What `ninja check` needs to know about the game: see checks/."""
+    own_code: tuple[str, ...]           # patterns for the sources and headers the project wrote itself
+    names: Path | None                  # the file with what is known about each name in symbols.txt
+    words: Path | None                  # words that must not come back
+    data_formats: Path | None           # the Python package that reads and writes the game's data files
+
+
+@dataclass(frozen=True)
 class Arm7:
     """How to rebuild the program of the DS's second CPU, which is all Nintendo's code."""
     layout: Path                        # what goes where: see build/arm7.py
@@ -117,6 +126,7 @@ class Game:
     compile_rules: tuple[CompileRule, ...]
     exceptions: tuple[CompileRule, ...]     # those of compile_rules that are for certain files of this game
     libraries: tuple[Library, ...]          # those with a public source
+    checks: CheckSettings
 
     @classmethod
     def find(cls, start: Path | None = None) -> Game:
@@ -149,6 +159,7 @@ class Game:
                       for table in library.get("build", ())]
             exceptions = [rule(table) for table in settings.get("exception", ())]
             arm7 = settings.get("arm7")
+            checks = settings.get("checks", {})
             return cls(
                 root=root, name=game["name"], title=game["title"], rom=root / game["rom"], rom_sha1=game["rom_sha1"],
                 dsd_config=root / game["dsd_config"], linker=link["linker"], link_flags=tuple(link["flags"]),
@@ -162,7 +173,10 @@ class Game:
                 libraries=tuple(Library(row["name"], row["repository"], row["commit"], row.get("folder", ""),
                                         tuple(row.get("sparse", ())), tuple(row.get("generate", ())),
                                         root / row["sources"] if "sources" in row else None)
-                                for row in libraries.get("library", ()) if "repository" in row))
+                                for row in libraries.get("library", ()) if "repository" in row),
+                checks=CheckSettings(tuple(checks.get("own_code", ("src/*",))),
+                                     *(root / checks[key] if key in checks else None
+                                       for key in ("names", "words", "data_formats"))))
         except KeyError as missing:
             raise UserError(f"{GAME_FILE} or {LIBRARIES_FILE} lacks the setting {missing}.",
                             "Kiloflop's docs/config.md describes every setting.") from None
@@ -199,6 +213,11 @@ class Game:
         return Path(os.path.normpath(self.dsd_config.parent / location[1])).parent
 
     @property
+    def has_rom(self) -> bool:
+        """Whether setup has unpacked the ROM. Without one, the game can't be linked, but much can still be checked."""
+        return (self.extracted_rom / "config.yaml").is_file()
+
+    @property
     def build(self) -> Path:
         return self.root / "build"
 
@@ -208,6 +227,10 @@ class Game:
 
     def compile_settings(self, source: str) -> CompileSettings:
         return settings_for(source, self.compile_rules)
+
+    def is_own_code(self, path: str) -> bool:
+        """Whether a source or header is the game's own, and not a library's."""
+        return any(fnmatchcase(path, pattern) for pattern in self.checks.own_code)
 
 
 def read_toml(path: Path) -> dict:
