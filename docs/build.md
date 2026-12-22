@@ -112,6 +112,9 @@ ninja goes by the times of files, and so it misses two things:
 - a new header that hides another one of the same name, because its folder is searched first. Run `ninja -t clean`, and
   the next `ninja` builds everything again.
 
+Run one `ninja` at a time. When two build the same game, as when objdiff builds while you do, one of them can stop with an
+error about a file. Nothing is broken: run `ninja` again.
+
 ## Adding to the build
 
 A new part of Kiloflop needs to know three things:
