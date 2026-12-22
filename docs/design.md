@@ -31,7 +31,8 @@ code.
 **A check has four results, and none of them is silence.** It passed, failed, was skipped for a reason, or is itself
 broken. If it found nothing to look at, it was skipped. A check that quietly looks at nothing is worse than none.
 
-**An exception stands in the code it is about, with its reason.** A list of exceptions in another file outlives them.
+**An exception to a check stands in the code it is about, with its reason.** A list of exceptions in another file
+outlives them.
 
 **Nothing generated is committed.** What a program can write again is written to `build/`, and published from there if
 people should see it. A generated file in git conflicts in every merge, and tells nobody anything new.

@@ -112,7 +112,7 @@ data_formats = "tools/farm_data"                # the Python package that reads 
 | Setting | What it does |
 | --- | --- |
 | `own_code` | The code that `gcc`, `format`, `lint` and `source` look at. Without it, all of `src/` |
-| `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. `kiloflop rename` keeps the old name as `aka` |
+| `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. Anything else in it, such as a comment with the evidence, is for people. `kiloflop rename` keeps the old name as `aka` |
 | `words` | A TOML file: words, names and parts of names with their replacements, and where to look for them. `checks/names.py` describes its tables |
 | `data_formats` | A package with the functions that `checks/data.py` describes |
 

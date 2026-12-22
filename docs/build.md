@@ -33,7 +33,8 @@ Two more parts are copied into the CPU's small fast memories, the ITCM (code) an
 *module*.
 
 The build has to put every function back at its original address, or nothing matches: a call holds the address of the
-function it calls. This is what happens to a source we call `src/farm/chicken.cpp`.
+function it calls. As an example we follow an imaginary
+source, `src/farm/chicken.cpp`.
 
 **1. Place.** dsd's `delinks.txt` says which addresses the file has, and `symbols.txt` says what is at each address.
 `place.py` collects what these say about `chicken.cpp` in `build/plan/src/farm/chicken.cpp.json`. Every source has a
@@ -70,7 +71,8 @@ that the game does not use.
 that Nintendo's own script defined, and lets modules move when one grows.
 
 **6. Link.** The original linker writes each module to `build/link/build/` and the whole program, with its symbols, to
-`build/link/game.elf`. Most of the time you wait after a small change is this step.
+`build/link/game.elf`. After a small change, most of the few
+seconds you wait are this step.
 
 **7. Compare.** `compare.py` compares each module with the ROM's. When they differ, it uses the symbols to name the
 functions. It reports sizes and addresses first: one function that is 4 bytes longer changes thousands of addresses.
@@ -79,8 +81,8 @@ functions. It reports sizes and addresses first: one function that is 4 bytes lo
 `arm7.py` links it, and `compare.py` compares it too.
 
 **ROM.** `ninja rom` packs the modules with the original's pictures, sounds and text. It does not need the comparison
-to succeed, so it also packs a game you have changed. It says whether the result is the original game, and needs your
-dump of the game for that.
+to succeed, so it also packs a game you have changed. It always needs your dump of the game,
+for the ROM's header and to say whether the result is the original game.
 
 ## What is built again
 
@@ -89,8 +91,9 @@ dump of the game for that.
 | Nothing | Nothing |
 | A source | Compile and fit for that source, link, compare |
 | A header | Compile for every source that reads it, fit where the object changed, link, compare |
-| A name in `symbols.txt` and in the source | Place, compile, fit for the sources with the name, split, script, link, compare. In `symbols.txt` alone, the name of a function no longer fits its source, and the build says so: `kiloflop rename` changes both |
+| A name in `symbols.txt` and in the source | Place, compile, fit for the sources with the name, split, script, link, compare. In `symbols.txt` alone, the name of a function no longer fits its source, and the comparison says "is in symbols.txt, but the build has nothing of that name": `kiloflop rename` changes both |
 | Another line of `symbols.txt` | Place, fit for the source that has the address, split, script, link, compare. When it changes which names several sources define, fit looks at every source again |
+| A line of `relocs.txt` | Split, link, compare. dsd takes from it what the parts cut from the ROM refer to. A source says that itself |
 | An address range in `delinks.txt` | The same, and `build.ninja` is written again first |
 | A flag in `kiloflop.toml` | `build.ninja` is written again, then compile for the sources whose flags changed |
 

@@ -105,6 +105,7 @@ def read_symbols(path: Path) -> list[DsdSymbol]:
             continue
         size = re.search(r"size=0x([0-9a-fA-F]+)", details)
         scope = "local" if " local" in flags else "weak" if " weak" in flags else "global"
+        # A label among data has `kind:data(byte[0])`: data of no size.
         symbols.append(DsdSymbol(name, int(address, 16), int(size[1], 16) if size else None, kind == "function",
                                  kind == "label" or details == "byte[0]", scope))
     return symbols
