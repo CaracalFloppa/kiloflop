@@ -1,134 +1,112 @@
-"""LZ77 compression as the DS BIOS reads it (type 0x10, swi LZ77UnCompReadByCallback; the SDK's MI_UncompressLZ8,
-CX_UncompressLZ).
+"""LZ77 compression, as the DS's own code in its ROM undoes it (LZ77UnComp).
 
-    0x00  u8  type        0x10
-    0x01  u24 size        the uncompressed size
-    0x04  blocks: a flag byte, then 8 items, the flag's top bit first: 0 a literal byte, 1 a copy of 3..18 bytes
-          from 1..4096 bytes back (two bytes, big-endian: (length - 3) << 12 | (distance - 1))
+    0x00  u8 0x10, u24 size of the data
+    0x04  groups            a byte of flags, then 8 items, the first for the highest flag:
+                            0  a byte of the data
+                            1  two bytes, u4 length - 3 and u12 distance - 1: a copy of 3 to 18 bytes that came up to
+                               4096 bytes earlier
 
-Nintendo's compressors are greedy: at each position they take the longest earlier match (3..18 bytes, within 4096
-bytes), or else a literal, and no copy reaches just one byte back. Of equally long matches, some take the nearest and
-others the farthest. `compress` does either (`farthest`), so that an unedited file compresses back to the same bytes."""
-
+Nintendo's compressors take the longest copy they can at every place, and never one from just 1 byte back. When several
+are equally long, some take the nearest and others the farthest. `farthest` says which, and so a file compresses to the
+very same bytes again.
+"""
 from __future__ import annotations
 
-import bisect
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from collections.abc import Iterator
+from functools import lru_cache
 
 from .base import DataError
 
 TYPE = 0x10
-WINDOW = 4096
-MIN_MATCH, MAX_MATCH = 3, 18
-MIN_DISTANCE = 2
+SHORTEST, LONGEST = 3, 18
+NEAREST, FARTHEST = 2, 4096
 
 
 def decompress(data: bytes) -> tuple[bytes, int]:
-    """The uncompressed bytes and how many bytes of `data` the stream used."""
+    """The data, and how many bytes it took."""
     if len(data) < 4 or data[0] != TYPE:
-        raise DataError("not an LZ77 (0x10) stream")
-    size = data[1] | data[2] << 8 | data[3] << 16
-    out = bytearray()
-    i = 4
+        raise DataError("LZ77: this is not compressed with LZ77")
+    size = int.from_bytes(data[1:4], "little")
+    result, at = bytearray(), 4
     try:
-        while len(out) < size:
-            flags = data[i]
-            i += 1
-            for bit in range(8):
-                if len(out) >= size:
+        while len(result) < size:
+            flags = data[at]
+            at += 1
+            for bit in range(7, -1, -1):
+                if len(result) >= size:
                     break
-                if flags & (0x80 >> bit):
-                    x = data[i] << 8 | data[i + 1]
-                    i += 2
-                    length, distance = (x >> 12) + MIN_MATCH, (x & 0xFFF) + 1
-                    if distance > len(out):
-                        raise DataError(f"LZ77: a copy from {distance} bytes back at {len(out)}")
-                    for _ in range(length):
-                        out.append(out[-distance])
+                if flags >> bit & 1:
+                    copy = data[at] << 8 | data[at + 1]
+                    at += 2
+                    length, distance = (copy >> 12) + SHORTEST, (copy & 0xFFF) + 1
+                    if distance > len(result):
+                        raise DataError(f"LZ77: a copy from before the start of the data, at {len(result):#x}")
+                    for _ in range(length):             # one by one, because it may copy what it has just written
+                        result.append(result[-distance])
                 else:
-                    out.append(data[i])
-                    i += 1
+                    result.append(data[at])
+                    at += 1
     except IndexError:
-        raise DataError("LZ77: the stream ends early") from None
-    return bytes(out[:size]), i
+        raise DataError("LZ77: the data ends too early") from None
+    return bytes(result[:size]), at
 
 
-# The last streams made: decoding a file compresses it to prove it, and its build compresses it again.
-_made: dict[tuple[bytes, bool], bytes] = {}
-
-
-def remember(data: bytes, farthest: bool, stream: bytes) -> bytes:
-    if len(_made) >= 16:
-        _made.clear()
-    _made[data, farthest] = stream
-    return stream
-
-
+@lru_cache(16)                          # decoding a file compresses it once to prove it, and building it once more
 def compress(data: bytes, farthest: bool = False) -> bytes:
-    """`data` compressed the way Nintendo's compressors do it (see the module comment): of equally long matches the
-    nearest, or with `farthest` the farthest."""
-    made = _made.get((data, farthest))
-    return made if made is not None else remember(data, farthest, run(data, farthest, None))
+    return b"".join(groups(data, farthest))
 
 
-def compresses_to(data: bytes, stream: bytes, farthest: bool) -> bool:
-    """Whether compress(data, farthest) is `stream`, stopping at the first byte that differs."""
-    if run(data, farthest, stream) != stream:
-        return False
-    remember(data, farthest, stream)
-    return True
+def compresses_to(data: bytes, expected: bytes, farthest: bool) -> bool:
+    """Whether `compress` gives `expected`. This stops at the first group that is different."""
+    at = 0
+    for group in groups(data, farthest):
+        if not expected.startswith(group, at):
+            return False
+        at += len(group)
+    return at == len(expected)
 
 
-def run(data: bytes, farthest: bool, expect: bytes | None) -> bytes:
-    """The compressor; with `expect`, it stops early (returning what it has) once its output departs from it."""
+def groups(data: bytes, farthest: bool) -> Iterator[bytes]:
+    """The compressed data, piece by piece."""
     if len(data) >= 1 << 24:
-        raise DataError("LZ77: 16 MiB or more does not fit the header's size")
-    n = len(data)
-    out = bytearray([TYPE, n & 0xFF, n >> 8 & 0xFF, n >> 16 & 0xFF])
-    chains: dict[bytes, list[int]] = {}
-    p = 0
-    flag_at, bit = 0, 8
-    checked = 0
-    while p < n:
-        if bit == 8:
-            if expect is not None and out[checked:] != expect[checked:len(out)]:
-                return bytes(out)  # a finished group differs: not the stream expected
-            checked = len(out)
-            flag_at, bit = len(out), 0
-            out.append(0)
-        best_len = best_dist = 0
-        key = data[p:p + MIN_MATCH]
-        limit = min(MAX_MATCH, n - p)
-        if len(key) == MIN_MATCH:
-            chain = chains.get(key, [])
-            # The candidates in the window, MIN_DISTANCE..WINDOW back; the first of the longest found wins: search
-            # from the nearest, or from the farthest.
-            lo, hi = bisect.bisect_left(chain, p - WINDOW), bisect.bisect_right(chain, p - MIN_DISTANCE)
-            for k in (range(lo, hi) if farthest else range(hi - 1, lo - 1, -1)):
-                q = chain[k]
-                if best_len and data[q + best_len] != data[p + best_len]:
-                    continue  # cannot be longer than the best so far
-                dist = p - q
-                length = MIN_MATCH
-                while length < limit and data[q + length] == data[p + length]:
-                    length += 1
-                if length > best_len:
-                    best_len, best_dist = length, dist
-                    if length == limit:
-                        break
-        step = best_len if best_len >= MIN_MATCH else 1
-        if step > 1:
-            out[flag_at] |= 0x80 >> bit
-            x = (best_len - MIN_MATCH) << 12 | (best_dist - 1)
-            out += bytes([x >> 8, x & 0xFF])
-        else:
-            out.append(data[p])
-        bit += 1
-        for q in range(p, p + step):
-            k = data[q:q + MIN_MATCH]
-            if len(k) == MIN_MATCH:
-                chain = chains.setdefault(k, [])
-                chain.append(q)
-                if len(chain) > 2 * WINDOW:  # positions out of the window can go
-                    del chain[:len(chain) - WINDOW]
-        p += step
-    return bytes(out)
+        raise DataError("LZ77: the data can't be 16 MB or larger")
+    yield bytes([TYPE]) + len(data).to_bytes(3, "little")
+    places = defaultdict(list)                          # three bytes -> all places so far where the data has them
+    at = 0
+    while at < len(data):
+        flags, items = 0, bytearray()
+        for bit in range(7, -1, -1):
+            length, distance = longest_copy(data, at, places.get(data[at:at + SHORTEST], ()), farthest)
+            if length:
+                flags |= 1 << bit
+                items += ((length - SHORTEST) << 12 | distance - 1).to_bytes(2, "big")
+            else:
+                length = 1
+                items.append(data[at])
+            for place in range(at, at + length):
+                places[data[place:place + SHORTEST]].append(place)
+            at += length
+            if at >= len(data):
+                break
+        yield bytes([flags]) + items
+
+
+def longest_copy(data: bytes, at: int, places: list[int], farthest: bool) -> tuple[int, int]:
+    """The length and distance of the best copy for `at`, or zeros. `places` are those with the same first bytes."""
+    limit = min(LONGEST, len(data) - at)
+    best = best_place = 0
+    first, last = bisect_left(places, at - FARTHEST), bisect_right(places, at - NEAREST)
+    for index in range(first, last) if farthest else range(last - 1, first - 1, -1):
+        place = places[index]
+        if best and data[place + best] != data[at + best]:
+            continue                                    # it can't be longer than the best one so far
+        length = SHORTEST
+        while length < limit and data[place + length] == data[at + length]:
+            length += 1
+        if length > best:
+            best, best_place = length, place
+            if length == limit:
+                break
+    return (best, at - best_place) if best else (0, 0)

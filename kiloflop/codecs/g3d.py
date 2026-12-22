@@ -1,127 +1,124 @@
-"""The 3D NITRO files' blocks (NitroSystem nnsys/g3d/binres/res_struct.h):
-the name dictionaries they all use, and the texture block (TEX0) of the NSBTX and NSBMD files.
+"""The textures and the name dictionaries in the DS's 3D files (NSBMD, NSBTX).
 
-A dictionary (NNSG3dResDict) names a block's resources: u8 revision (0), u8 count, u16 the dictionary's size,
-u16 dummy_ (0, but 8 in a few older files: `reserved`), u16 where the entries start; count + 1 tree nodes {u8 bit, u8
-left, u8 right, u8 entry}; the entries' header {u16 an entry's size, u16 where the names start} and their data; a
-16-byte name each (zero-padded). The nodes are a PATRICIA tree over the names' bits (bit b: bit b % 8 of byte b // 8),
-which NNS_G3dGetResDictIdxByName walks: the converter inserts the names in entry order and numbers the nodes in
-preorder (a node, its left subtree, its right subtree). The build makes the tree again from the names, so only the
-names and the entries' data are decoded.
+A dictionary gives each entry of a block, such as a texture, its name:
 
-Texture block (NNSG3dResTex, offsets from the block's start, its 8-byte header included):
-    0x08  texInfo      u32 VRAM key (0), u16 the texels' size / 8, u16 the dictionary (0x3C), u16 flag, u16 0,
-                       u32 where the texels start
-    0x18  tex4x4Info   the same and u32 where the 4x4 blocks' palette indexes start
-    0x2C  plttInfo     u32 VRAM key (0), u16 the colors' size / 8, u16 flag, u16 the palette dictionary, u16 0,
-                       u32 where the colors start
-    0x3C  the texture dictionary (an entry: u32 TEXIMAGE_PARAM, u32 the size before the converter rounded it up),
-          the palette dictionary (an entry: u16 the palette's offset / 8, u16 flag), the texels, the colors
+    0x00  u8 0, u8 number of entries, u16 size of the dictionary, u16 0 (some older files have 8), u16 where the
+          entries' header is
+    0x08  a search tree         number of entries + 1 nodes of 4 bytes: see `tree_nodes`
+          entries' header       u16 size of an entry, u16 where the names are, counted from this header
+          the entries, then a name of 16 bytes for each
 
-Each texture decodes to a picture (`<name>.png`): an indexed PNG of its texels for the palette formats (palette4,
-palette16, palette256: the palette index; a3i5 / a5i3: the texel byte, the index in its low 5 / 3 bits, alpha in
-the rest), an RGBA PNG for direct color. Its TEXIMAGE_PARAM bits are YAML; the palettes are color lines. The
-model's materials pair textures with palettes (MDL0), so a picture's palette is greys."""
+The texture block, TEX0. All places count from its start, with the 8 bytes of the block's own header:
 
+    0x08  texels                u32 0, u16 size / 8, u16 0x3C: where the dictionary is, u32 0, u32 where they are
+    0x18  4x4 blocks            the same for textures in a compressed format, which Kiloflop doesn't read, and a second
+                                u32 where they are
+    0x2C  colors                u32 0, u16 size / 8, u16 0, u16 where the dictionary is, u16 0, u32 where they are
+    0x3C  dictionary of the textures: u32 what the graphics chip has to know (`TEXTURE_BITS`), u32 the size in pixels
+          dictionary of the palettes: u16 where its colors are / 8, u16 0
+          texels, colors
+
+Each texture becomes a PNG picture and each palette a list of colors. Which palette a texture is drawn with is up to the
+model, so the picture has greys in the place of its colors.
+"""
 from __future__ import annotations
 
 import struct
 
 from . import png
-from .base import SAFE_PATH, Codec, DataError, color_bytes, colors, items_of
+from .base import SAFE_PATH, Codec, DataError, channels, color_bytes, colors, file_of, from_channels, rows_of
+from .record import bytes_at
 
 NAME_SIZE = 16
+TREE_AT = 8                             # in a dictionary
+HEADER = struct.Struct("<4xHH4xI" "4xHH4xII" "4xHxxHxxI")
+FIRST_DICTIONARY = 0x3C
 
 
-def name_text(raw: bytes, where: str) -> str:
-    text = raw.split(b"\0", 1)[0]
-    if raw[len(text):].strip(b"\0"):
-        raise DataError(f"{where}: bytes after a name's end")
-    try:
-        return text.decode("ascii")
-    except UnicodeDecodeError as e:
-        raise DataError(f"{where}: a name that is not ASCII") from e
-
-
-def name_bytes(name, where: str) -> bytes:
-    raw = str(name).encode("ascii", "replace")
-    if len(raw) > NAME_SIZE or b"\0" in raw:
-        raise DataError(f"{where}: a name is at most {NAME_SIZE} ASCII characters")
-    return raw.ljust(NAME_SIZE, b"\0")
-
+# ------------------------------------------------------------------------------------------------------- dictionaries
 
 def read_dict(block: bytes, at: int, where: str) -> tuple[list[bytes], list[str], int, int]:
-    """(each entry's data, the names, its dummy_ field, where the dictionary ends) of the dictionary at `at`,
-    checked to be the one build_dict makes."""
-    if at + 8 > len(block):
-        raise DataError(f"{where}: no dictionary at {at:#x}")
-    count = block[at + 1]
-    size, reserved = struct.unpack_from("<HH", block, at + 2)
-    unit, ofs_name = struct.unpack_from("<HH", block, at + 8 + 4 * (count + 1))
-    start = at + 8 + 4 * (count + 1) + 4
-    data = [block[start + unit * i:start + unit * (i + 1)] for i in range(count)]
-    names_at = at + 8 + 4 * (count + 1) + ofs_name
-    names = [name_text(block[names_at + NAME_SIZE * i:names_at + NAME_SIZE * (i + 1)], where) for i in range(count)]
-    again = build_dict(names, data, unit, where, reserved)
-    if block[at:at + size] != again:
-        raise DataError(f"{where}: a dictionary Kiloflop does not lay out")
-    return data, names, reserved, at + size
+    """The dictionary at `at`: its entries, their names, its third number, and where it ends."""
+    _, count, size, reserved, header_at = struct.unpack("<BBHHH", bytes_at(block, at, TREE_AT))
+    entry_size, names_at = struct.unpack("<HH", bytes_at(block, at + header_at, 4))
+    start = at + header_at + 4
+    entries = [block[start + entry_size * index:][:entry_size] for index in range(count)]
+    names = [name_text(block[at + header_at + names_at + NAME_SIZE * index:][:NAME_SIZE], where)
+             for index in range(count)]
+    if build_dict(names, entries, entry_size, where, reserved) != block[at:at + size]:
+        raise DataError(f"{where}: this dictionary is not laid out like Nintendo's")
+    return entries, names, reserved, at + size
 
 
-def build_dict(names: list[str], data: list[bytes], unit: int, where: str, reserved: int = 0) -> bytes:
-    keys = [name_bytes(n, f"{where}: names[{i}]") for i, n in enumerate(names)]
+def build_dict(names: list[str], entries: list[bytes], entry_size: int, where: str, reserved: int = 0) -> bytes:
+    keys = [name_bytes(name, f"{where}: names[{index}]") for index, name in enumerate(names)]
     if len(set(keys)) != len(keys):
-        raise DataError(f"{where}: two resources share a name")
-    if len(keys) > 255 or any(len(d) != unit for d in data):
-        raise DataError(f"{where}: at most 255 entries, each {unit} bytes")
-    nodes = tree_nodes(keys)
-    head = 8 + 4 * len(nodes)
-    body = b"".join(struct.pack("<BBBB", *n) for n in nodes)
-    entries = struct.pack("<HH", unit, 4 + unit * len(data)) + b"".join(data) + b"".join(keys)
-    return struct.pack("<BBHHH", 0, len(keys), head + len(entries), reserved, head) + body + entries
-
-
-def bit(key: bytes, b: int) -> int:
-    return key[b >> 3] >> (b & 7) & 1
+        raise DataError(f"{where}: two of them have the same name")
+    if len(keys) > 255 or any(len(entry) != entry_size for entry in entries):
+        raise DataError(f"{where}: there can be 255 at most, each of {entry_size} bytes")
+    tree = b"".join(bytes(node) for node in tree_nodes(keys))
+    header_at = TREE_AT + len(tree)
+    contents = struct.pack("<HH", entry_size, 4 + entry_size * len(entries)) + b"".join(entries) + b"".join(keys)
+    return struct.pack("<BBHHH", 0, len(keys), header_at + len(contents), reserved, header_at) + tree + contents
 
 
 def tree_nodes(keys: list[bytes]) -> list[tuple[int, int, int, int]]:
-    """The dictionary's tree nodes (bit, left, right, entry) for `keys` (see the module's doc)."""
-    nodes = [[127, 0, 0, 0]]  # the head: its left child is the root
-    for i, k in enumerate(keys):
-        p, x = 0, nodes[0][1]
-        while nodes[p][0] > nodes[x][0]:
-            p, x = x, nodes[x][1 + bit(k, nodes[x][0])]
-        near = keys[nodes[x][3]] if x else bytes(NAME_SIZE)
-        b = next(b for b in range(127, -1, -1) if bit(k, b) != bit(near, b))
-        p, x = 0, nodes[0][1]
-        while nodes[p][0] > nodes[x][0] > b:
-            p, x = x, nodes[x][1 + bit(k, nodes[x][0])]
-        n = len(nodes)
-        node = [b, x, x, i]
-        node[1 + bit(k, b)] = n
-        nodes.append(node)
-        nodes[p][1 + bit(k, nodes[p][0])] = n
-    order = [0]
+    """The tree that the DS finds a name with. A node is (bit, left, right, entry).
 
-    def visit(i: int, above: int) -> None:
-        if nodes[i][0] < above and i not in order:
-            order.append(i)
-            visit(nodes[i][1], nodes[i][0])
-            visit(nodes[i][2], nodes[i][0])
+    A name is one long number here, its first byte the lowest. The search starts at the node to the left of node 0.
+    Each node tells it to look at one bit of the name, and to go left if that is 0 and right if it is 1. The bits get
+    lower on the way down. A step can also lead back up, to a node with a higher bit or to the same node. Then the
+    search is over: if the name is in the dictionary at all, it is the one of that node's entry.
 
-    visit(nodes[0][1], 128)
-    order += [i for i in range(len(nodes)) if i not in order]
-    number = {old: new for new, old in enumerate(order)}
-    return [(nodes[o][0], number[nodes[o][1]], number[nodes[o][2]], nodes[o][3]) for o in order]
+    So the names below a node agree in all bits above its own, and it is there because they differ in this one. Its
+    entry is the first in the dictionary that differs there from the earliest of them. Node 0 stands for a name of
+    zeros, which counts as earlier than all others."""
+    names = [0, *(int.from_bytes(key, "little") for key in keys)]       # entry 0 is names[1]
+    nodes, node_of = [()], {0: 0}                       # node_of: a name's place in `names` -> the node of its entry
+
+    def add(branch: list[int]) -> int:
+        """Make the nodes for the names in `branch`, the earliest first. Returns the node to start at."""
+        if len(branch) == 1:
+            return node_of[branch[0]]
+        earliest = names[branch[0]]
+        bit = max((names[place] ^ earliest).bit_length() for place in branch) - 1
+        sides = [[place for place in branch if names[place] >> bit & 1 == side] for side in (0, 1)]
+        first_to_differ = sides[1 - (earliest >> bit & 1)][0]
+        node = node_of[first_to_differ] = len(nodes)
+        nodes.append(())                                # it comes before the nodes below it
+        nodes[node] = (bit, add(sides[0]), add(sides[1]), first_to_differ - 1)
+        return node
+
+    nodes[0] = (127, add(list(range(len(names)))), 0, 0)
+    return nodes
 
 
-# GX_TEXFMT_*: the name a texture's format has here, and its bits a texel.
-TEX_FORMATS = {1: ("a3i5", 8), 2: ("palette4", 2), 3: ("palette16", 4), 4: ("palette256", 8), 6: ("a5i3", 8),
-               7: ("direct", 16)}
-TEX_FORMAT_IDS = {name: k for k, (name, _bits) in TEX_FORMATS.items()}
-# TEXIMAGE_PARAM's flag bits: the YAML keys.
-TEX_FLAGS = {"repeat_s": 16, "repeat_t": 17, "flip_s": 18, "flip_t": 19, "color0_transparent": 29}
+def name_text(raw: bytes, where: str) -> str:
+    text = raw.rstrip(b"\0")
+    if b"\0" in text or not text.isascii():
+        raise DataError(f"{where}: {raw!r} is not a name")
+    return text.decode("ascii")
+
+
+def name_bytes(name: object, where: str) -> bytes:
+    raw = str(name).encode("ascii", "replace")
+    if not 0 < len(raw) <= NAME_SIZE or b"\0" in raw:
+        raise DataError(f"{where}: a name has 1 to {NAME_SIZE} letters, all of them ASCII, not {name!r}")
+    return raw.ljust(NAME_SIZE, b"\0")
+
+
+# ----------------------------------------------------------------------------------------------------------- textures
+
+# What the graphics chip has to know of a texture (TEXIMAGE_PARAM): the lowest bit of each value, and how many bits.
+TEXTURE_BITS = {"place": (0, 16), "repeat_s": (16, 1), "repeat_t": (17, 1), "flip_s": (18, 1), "flip_t": (19, 1),
+                "width": (20, 3), "height": (23, 3), "format": (26, 3), "color0_transparent": (29, 1)}
+FLAGS = [name for name, (_, count) in TEXTURE_BITS.items() if count == 1]
+# The formats by their number: the name, and the bits of a texel. A texel of a3i5 and a5i3 has a color's index in its
+# low bits and how solid it is in the others. One of `direct` is a color itself, and solid if bit 15 is set.
+FORMATS = {1: ("a3i5", 8), 2: ("palette4", 2), 3: ("palette16", 4), 4: ("palette256", 8), 6: ("a5i3", 8),
+           7: ("direct", 16)}
+FORMAT_NUMBERS = {name: number for number, (name, _) in FORMATS.items()}
+SIDES = [8 << number for number in range(8)]
 
 
 class TextureBlock(Codec):
@@ -131,120 +128,110 @@ class TextureBlock(Codec):
     title = "Textures: each a picture, the palettes' colors"
 
     def decode(self, data):
-        block = b"TEX0" + struct.pack("<I", len(data) + 8) + data  # the offsets count from the block's start
-        if len(block) < 0x3C:
-            raise DataError(f"{self.name}: too short")
-        tex_at = struct.unpack_from("<I", block, 0x14)[0]
-        pltt_size, pltt_at = struct.unpack_from("<4xH6xI", block, 0x2C)
-        entries, names, reserved, at = read_dict(block, 0x3C, f"{self.name}: textures")
-        pal_entries, pal_names, pal_reserved, _end = read_dict(block, at, f"{self.name}: palettes")
-        doc = {"format": self.name}
-        if reserved or pal_reserved:
-            doc["reserved"] = [reserved, pal_reserved]
+        block = bytes(8) + data                         # places count from the block's header
+        _, _, texels_at, _, _, _, _, colors_size, _, colors_at = HEADER.unpack(bytes_at(data, 0, HEADER.size))
+        textures, names, reserved, end = read_dict(block, FIRST_DICTIONARY, "textures")
+        palettes, palette_names, palette_reserved, _ = read_dict(block, end, "palettes")
+        doc, files = {"format": self.name}, {}
+        if reserved or palette_reserved:
+            doc["reserved"] = [reserved, palette_reserved]
         doc |= {"textures": [], "palettes": []}
-        files = {}
-        offset = 0
-        for i, (entry, name) in enumerate(zip(entries, names, strict=True)):
-            param, extra = struct.unpack("<II", entry)
-            fmt = param >> 26 & 7
-            if fmt not in TEX_FORMATS or (param & 0xFFFF) * 8 != offset or param >> 30:
-                raise DataError(f"{self.name}: texture {name!r} is not one that Kiloflop lays out")
-            kind, bits = TEX_FORMATS[fmt]
-            w, h = 8 << (param >> 20 & 7), 8 << (param >> 23 & 7)
-            if extra != (w | h << 11 | 1 << 31):
-                raise DataError(f"{self.name}: texture {name!r} keeps another size than its own")
-            size = w * h * bits // 8
-            texels = block[tex_at + offset:tex_at + offset + size]
-            offset += size
-            file = f"{name}.png" if SAFE_PATH.fullmatch(name) and f"{name}.png" not in files else f"{i:03d}.png"
-            files[file] = picture(texels, w, h, kind, bits, bool(param >> 29 & 1))
-            row = {"name": name, "picture": file, "format": kind}
-            row.update({k: bool(param >> b & 1) for k, b in TEX_FLAGS.items() if param >> b & 1})
-            doc["textures"].append(row)
-        pal_offsets = [struct.unpack("<HH", e) for e in pal_entries]
-        ends = [o for o, _f in pal_offsets[1:]] + [pltt_size]
-        for (off, flag), end, name in zip(pal_offsets, ends, pal_names, strict=True):
-            if flag or end < off:
-                raise DataError(f"{self.name}: palette {name!r} is not one that Kiloflop lays out")
-            doc["palettes"].append({"name": name, "colors": colors(block[pltt_at + off * 8:pltt_at + end * 8])})
+
+        at = 0
+        for index, (entry, name) in enumerate(zip(textures, names, strict=True)):
+            bits, size = struct.unpack("<II", entry)
+            values = {key: bits >> low & (1 << count) - 1 for key, (low, count) in TEXTURE_BITS.items()}
+            width, height = SIDES[values["width"]], SIDES[values["height"]]
+            if values["format"] not in FORMATS or values["place"] * 8 != at or bits >> 30 or \
+                    size != size_in_pixels(width, height):
+                raise DataError(f"{self.name}: Kiloflop can't read the texture {name!r}")
+            kind, depth = FORMATS[values["format"]]
+            texels = block[texels_at + at:][:width * height * depth // 8]
+            at += len(texels)
+            file = f"{name}.png"
+            if not SAFE_PATH.fullmatch(name) or file in files:
+                file = f"{index:03d}.png"
+            files[file] = picture(texels, width, height, kind, depth, bool(values["color0_transparent"]))
+            doc["textures"].append({"name": name, "picture": file, "format": kind,
+                                    **{flag: True for flag in FLAGS if values[flag]}})
+
+        starts = [struct.unpack("<HH", entry)[0] for entry in palettes] + [colors_size]
+        if starts != sorted(starts):
+            raise DataError(f"{self.name}: the palettes are not in order")
+        for name, start, end in zip(palette_names, starts, starts[1:], strict=False):
+            doc["palettes"].append({"name": name, "colors": colors(block[colors_at + 8 * start:colors_at + 8 * end])})
         return doc, files
 
     def encode(self, doc, files):
-        params, names, texels = [], [], bytearray()
-        for i, row in enumerate(items_of(doc, "textures")):
-            where = f"textures[{i}]"
-            if not isinstance(row, dict) or row.get("format") not in TEX_FORMAT_IDS:
-                raise DataError(f"{where}.format: one of {', '.join(TEX_FORMAT_IDS)}")
-            kind = row["format"]
-            bits = TEX_FORMATS[TEX_FORMAT_IDS[kind]][1]
-            name = row.get("picture")
-            if name not in files:
-                raise DataError(f"{where}.picture: no file {name!r}")
-            w, h, raw = texel_bytes(files[name], kind, bits, name)
-            param = len(texels) // 8 | (w.bit_length() - 4) << 20 | (h.bit_length() - 4) << 23 | \
-                TEX_FORMAT_IDS[kind] << 26
-            for k, b in TEX_FLAGS.items():
-                param |= bool(row.get(k)) << b
-            if len(texels) // 8 > 0xFFFF:
-                raise DataError(f"{where}: the texels pass 512 KB")
-            params.append(struct.pack("<II", param, w | h << 11 | 1 << 31))
+        textures, names, texels = [], [], bytearray()
+        for where, row in rows_of(doc, "textures"):
+            kind = row.get("format")
+            if kind not in FORMAT_NUMBERS:
+                raise DataError(f"{where}.format: this has to be one of {', '.join(FORMAT_NUMBERS)}")
+            width, height, contents = texel_bytes(file_of(files, row.get("picture"), f"{where}.picture"), kind,
+                                                  FORMATS[FORMAT_NUMBERS[kind]][1], row["picture"])
+            values = {"place": in_eights(texels, where), "width": SIDES.index(width), "height": SIDES.index(height),
+                      "format": FORMAT_NUMBERS[kind], **{flag: bool(row.get(flag)) for flag in FLAGS}}
+            bits = sum(values[key] << low for key, (low, _) in TEXTURE_BITS.items())
+            textures.append(struct.pack("<II", bits, size_in_pixels(width, height)))
             names.append(row.get("name"))
-            texels += raw
-        pal_names, pal_entries, cols = [], [], bytearray()
-        for i, row in enumerate(items_of(doc, "palettes")):
-            where = f"palettes[{i}]"
-            if not isinstance(row, dict):
-                raise DataError(f"{where}: name and colors")
-            raw = color_bytes(row.get("colors"), f"{where}.colors")
-            if len(raw) % 8:
-                raise DataError(f"{where}.colors: a multiple of 4 colors")
-            pal_names.append(row.get("name"))
-            pal_entries.append(struct.pack("<HH", len(cols) // 8, 0))
-            cols += raw
+            texels += contents
+        palettes, palette_names, all_colors = [], [], bytearray()
+        for where, row in rows_of(doc, "palettes"):
+            contents = color_bytes(row.get("colors"), f"{where}.colors")
+            if len(contents) % 8:
+                raise DataError(f"{where}.colors: the number of colors has to be a multiple of 4")
+            palettes.append(struct.pack("<HH", in_eights(all_colors, where), 0))
+            palette_names.append(row.get("name"))
+            all_colors += contents
         reserved = doc.get("reserved", [0, 0])
-        if not (isinstance(reserved, list) and len(reserved) == 2 and all(isinstance(v, int) for v in reserved)):
-            raise DataError("reserved: [<the texture dictionary's>, <the palette dictionary's>]")
-        tex_dict = build_dict(names, params, 8, "textures", reserved[0] & 0xFFFF)
-        pltt_dict = build_dict(pal_names, pal_entries, 4, "palettes", reserved[1] & 0xFFFF)
-        pltt_dict_at = 0x3C + len(tex_dict)
-        tex_at = pltt_dict_at + len(pltt_dict)
-        pltt_at = tex_at + len(texels)
-        if len(texels) // 8 > 0xFFFF or len(cols) // 8 > 0xFFFF:
-            raise DataError("the texels or the colors pass 512 KB")
-        head = struct.pack("<IHHHHI", 0, len(texels) // 8, 0x3C, 0, 0, tex_at) + \
-            struct.pack("<IHHHHII", 0, 0, 0x3C, 0, 0, pltt_at, pltt_at) + \
-            struct.pack("<IHHHHI", 0, len(cols) // 8, 0, pltt_dict_at, 0, pltt_at)
-        return head + tex_dict + pltt_dict + bytes(texels) + bytes(cols)
+        if not (isinstance(reserved, list) and [type(number) for number in reserved] == [int, int]):
+            raise DataError("reserved: this has to be two numbers, the textures' and the palettes'")
+
+        texture_dictionary = build_dict(names, textures, 8, "textures", reserved[0] & 0xFFFF)
+        palette_dictionary = build_dict(palette_names, palettes, 4, "palettes", reserved[1] & 0xFFFF)
+        palettes_at = FIRST_DICTIONARY + len(texture_dictionary)
+        texels_at = palettes_at + len(palette_dictionary)
+        colors_at = texels_at + len(texels)
+        return HEADER.pack(in_eights(texels, "textures"), FIRST_DICTIONARY, texels_at,
+                           0, FIRST_DICTIONARY, colors_at, colors_at,
+                           in_eights(all_colors, "palettes"), palettes_at, colors_at) + \
+            texture_dictionary + palette_dictionary + texels + all_colors
 
 
-def picture(texels: bytes, w: int, h: int, kind: str, bits: int, transparent: bool) -> bytes:
+def size_in_pixels(width: int, height: int) -> int:
+    return width | height << 11 | 1 << 31
+
+
+def in_eights(contents: bytes | bytearray, where: str) -> int:
+    if len(contents) // 8 > 0xFFFF:
+        raise DataError(f"{where}: all together can't be larger than 512 KB")
+    return len(contents) // 8
+
+
+def picture(texels: bytes, width: int, height: int, kind: str, depth: int, transparent: bool) -> bytes:
     if kind == "direct":
-        rgba = bytearray()
-        for (v,) in struct.iter_unpack("<H", texels):
-            rgba += bytes(c << 3 | c >> 2 for c in (v & 31, v >> 5 & 31, v >> 10 & 31)) + bytes([255 * (v >> 15)])
-        return png.write_rgba(w, h, rgba)
-    if bits == 8:
-        pixels = texels
-    else:
-        per, mask = 8 // bits, (1 << bits) - 1
-        pixels = bytes(b >> (bits * k) & mask for b in texels for k in range(per))  # the first texel lowest
-    return png.write(w, h, pixels, bits, png.grey_ramp(1 << bits), transparent=0 if transparent else None)
+        return png.write_rgba(width, height, b"".join(bytes([*channels(color), 255 * (color >> 15)])
+                                                      for (color,) in struct.iter_unpack("<H", texels)))
+    # The first texel is in a byte's lowest bits.
+    pixels = bytes(byte >> low & (1 << depth) - 1 for byte in texels for low in range(0, 8, depth))
+    return png.write(width, height, pixels, depth, png.grey_ramp(1 << depth), transparent=0 if transparent else None)
 
 
-def texel_bytes(data: bytes, kind: str, bits: int, where: str) -> tuple[int, int, bytes]:
+def texel_bytes(data: bytes, kind: str, depth: int, where: str) -> tuple[int, int, bytes]:
+    """A picture's width, height and texels."""
     if kind == "direct":
-        w, h, rgba = png.read_rgba(data, where)
-        raw = b"".join(struct.pack("<H", rgba[i] >> 3 | rgba[i + 1] >> 3 << 5 | rgba[i + 2] >> 3 << 10 |
-                                   (rgba[i + 3] >= 128) << 15) for i in range(0, len(rgba), 4))
+        width, height, pixels = png.read_rgba(data, where)
+        texels = b"".join(struct.pack("<H", from_channels(red, green, blue) | (alpha >= 128) << 15)
+                          for red, green, blue, alpha in struct.iter_unpack("4B", pixels))
     else:
-        w, h, pixels, _palette = png.read(data, where)
-        if any(v >> bits for v in pixels):
-            raise DataError(f"{where}: a texel above {(1 << bits) - 1}")
-        if bits == 8:
-            raw = bytes(pixels)
-        else:
-            per = 8 // bits
-            raw = bytes(sum(pixels[i + k] << (bits * k) for k in range(per)) for i in range(0, len(pixels), per))
-    if w not in (8, 16, 32, 64, 128, 256, 512, 1024) or h not in (8, 16, 32, 64, 128, 256, 512, 1024):
-        raise DataError(f"{where}: {w}x{h}; a texture's sides are 8 to 1024, a power of two")
-    return w, h, raw
+        width, height, pixels, _ = png.read(data, where)
+        if any(pixel >> depth for pixel in pixels):
+            raise DataError(f"{where}: this format has only {1 << depth} colors")
+        in_a_byte = 8 // depth
+        texels = bytes(sum(pixel << depth * place for place, pixel in enumerate(pixels[at:at + in_a_byte]))
+                       for at in range(0, len(pixels), in_a_byte))
+    if width not in SIDES or height not in SIDES:
+        raise DataError(f"{where}: this is {width}x{height}. Each side of a texture has to be one of "
+                        f"{', '.join(map(str, SIDES))}")
+    return width, height, texels

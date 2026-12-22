@@ -1,21 +1,15 @@
-"""The NITRO file container of the SDK's resource formats (NitroSystem's binary file header): the 2D resources
-(NCLR palettes, NCBR characters, NCER cells, NANR cell animations) and the 3D ones (NSBMD models, NSBTX
-textures, NSBCA / NSBTA / NSBTP / NSBMA animations); and the same container of NITRO-CHARACTER's own character
-file, NCCG (`.ncg`).
+"""The frame around Nintendo's resource files: pictures (NCLR, NCBR, NCER, NANR), 3D models and their textures and
+animations (NSBMD, NSBTX, NSBCA, ...), and the sound files in sound/.
 
-    0x00  char signature[4]     RLCN, RGCN, RECN, RNAN (2D, stored reversed), BMD0, BTX0, BCA0, BTA0, BTP0, BMA0 (3D),
-                                NCCG (NITRO-CHARACTER)
-    0x04  u16 byte_order        0xFEFF
+    0x00  signature             four letters: "BMD0", or for a picture "RLCN", which is NCLR from back to front
+    0x04  u16 0xFEFF            says which byte of a number comes first
     0x06  u16 version
-    0x08  u32 file_size
-    0x0C  u16 header_size       0x10
-    0x0E  u16 block_count
-    0x10  3D files only: u32 block_offsets[block_count]
-          the blocks, each {char signature[4]; u32 size (with these 8 bytes); data}, back to back
-
-A file is rebuilt from its signature, version, whether it has the offset table, and its blocks (signature, data).
-Decode refuses a file that does not rebuild that way."""
-
+    0x08  u32 file size
+    0x0C  u16 0x10              the size of this header
+    0x0E  u16 number of blocks
+    0x10  u32 for each block    where it is. Only the 3D files have this
+          the blocks            each a signature, a u32 size that includes these 8 bytes, and its contents
+"""
 from __future__ import annotations
 
 import struct
@@ -23,59 +17,56 @@ from dataclasses import dataclass, field
 
 from .base import DataError
 
+HEADER = struct.Struct("<4sHHIHH")
+BLOCK_HEADER = struct.Struct("<4sI")
 BYTE_ORDER = 0xFEFF
-HEADER_SIZE = 0x10
-SIGNATURES_2D = {b"RLCN", b"RGCN", b"RECN", b"RNAN"}
+SIGNATURES_2D = {b"RLCN", b"RGCN", b"RECN", b"RNAN", b"NCCG"}       # NCCG is an editor's file
 SIGNATURES_3D = {b"BMD0", b"BTX0", b"BCA0", b"BTA0", b"BTP0", b"BMA0", b"BVA0", b"BPA0"}
-# NITRO-CHARACTER's own files (no offset table, as the 2D ones): its character file
-SIGNATURES_NC = {b"NCCG"}
 
 
 @dataclass
 class NitroFile:
     signature: str
     version: int
-    offset_table: bool
+    offset_table: bool                  # whether the header is followed by the place of each block
     blocks: list[tuple[str, bytes]] = field(default_factory=list)
 
 
 def is_nitro(data: bytes) -> bool:
-    return len(data) >= HEADER_SIZE and data[:4] in SIGNATURES_2D | SIGNATURES_3D | SIGNATURES_NC and \
-        struct.unpack_from("<H", data, 4)[0] == BYTE_ORDER
+    """Whether this is a picture or a 3D file. Sound files have formats of their own in sound/."""
+    return data[:4] in SIGNATURES_2D | SIGNATURES_3D and data[4:6] == BYTE_ORDER.to_bytes(2, "little")
 
 
-def encode(f: NitroFile) -> bytes:
-    n = len(f.blocks)
-    at = HEADER_SIZE + (4 * n if f.offset_table else 0)
-    offsets, body = [], bytearray()
-    for sig, data in f.blocks:
-        raw = sig.encode("latin-1")
-        if len(raw) != 4:
-            raise DataError(f"block signature {sig!r}: four characters")
-        offsets.append(at + len(body))
-        body += raw + struct.pack("<I", 8 + len(data)) + data
-    head = struct.pack("<4sHHIHH", f.signature.encode("latin-1"), BYTE_ORDER, f.version,
-                       at + len(body), HEADER_SIZE, n)
-    if f.offset_table:
-        head += struct.pack(f"<{n}I", *offsets)
-    return head + bytes(body)
+def encode(file: NitroFile) -> bytes:
+    start = HEADER.size + (4 * len(file.blocks) if file.offset_table else 0)
+    places, body = [], bytearray()
+    for signature, contents in file.blocks:
+        places.append(start + len(body))
+        body += BLOCK_HEADER.pack(signature_bytes(signature), BLOCK_HEADER.size + len(contents)) + contents
+    header = HEADER.pack(signature_bytes(file.signature), BYTE_ORDER, file.version, start + len(body), HEADER.size,
+                         len(file.blocks))
+    return header + (struct.pack(f"<{len(places)}I", *places) if file.offset_table else b"") + body
 
 
 def decode(data: bytes, where: str = "") -> NitroFile:
-    if not is_nitro(data):
-        raise DataError(f"{where}: not a NITRO resource file")
-    sig, _bom, version, _size, _hsize, n = struct.unpack_from("<4sHHIHH", data, 0)
-    table = sig in SIGNATURES_3D
-    at = HEADER_SIZE + (4 * n if table else 0)
-    out = NitroFile(sig.decode("latin-1"), version, table)
-    for i in range(n):
-        if at + 8 > len(data):
-            raise DataError(f"{where}: block {i} runs past the end")
-        bsig, size = struct.unpack_from("<4sI", data, at)
-        if size < 8 or at + size > len(data):
-            raise DataError(f"{where}: block {i} has a bad size")
-        out.blocks.append((bsig.decode("latin-1"), data[at + 8:at + size]))
-        at += size
-    if encode(out) != data:
-        raise DataError(f"{where}: the file is not its blocks back to back")
-    return out
+    if len(data) < HEADER.size:
+        raise DataError(f"{where}: this is too short for a NITRO file")
+    signature, _, version, _, _, block_count = HEADER.unpack_from(data)
+    file = NitroFile(signature.decode("latin-1"), version, signature in SIGNATURES_3D)
+    at = HEADER.size + (4 * block_count if file.offset_table else 0)
+    for _ in range(block_count):
+        if at + BLOCK_HEADER.size > len(data):
+            break
+        signature, size = BLOCK_HEADER.unpack_from(data, at)
+        file.blocks.append((signature.decode("latin-1"), data[at + BLOCK_HEADER.size:at + size]))
+        at += max(size, BLOCK_HEADER.size)
+    if encode(file) != data:
+        raise DataError(f"{where}: this is not a NITRO file, or its blocks do not follow each other")
+    return file
+
+
+def signature_bytes(signature: str) -> bytes:
+    raw = signature.encode("latin-1", "replace")
+    if len(raw) != 4:
+        raise DataError(f"a signature has four letters, not {signature!r}")
+    return raw

@@ -1,157 +1,116 @@
-"""Instrument banks (.sbnk): which wave an instrument plays for which key, and how it starts and fades."""
+"""Instrument banks (.sbnk): which wave an instrument plays for a key, and how the sound starts and fades.
+
+The file's table (see file.py) has u8 kind, u16 place and u8 0 for each instrument, or 0 for a number without one. What
+is there depends on the kind:
+
+    1 to 5   one sound      SOUND: the wave and its settings
+    16       drum set       u8 lowest key, u8 highest key, and an ENTRY for each key: a kind from 1 to 5, and its sound
+    17       key split      the highest keys of up to 8 regions, u8 each and 0 for none, and an ENTRY for each region
+
+In the YAML every instrument is a row. The file may have them in another order than the table. Then `data_order` lists
+their numbers in the order of the file, with any bytes between them that nothing uses. An instrument that is at the same
+place as an earlier one is `{same_as: <its number>}`.
+"""
 from __future__ import annotations
 
-import struct
-
-from ..base import Codec, DataError, items_of
+from ..base import Codec, DataError, items_of, rows_of
+from ..record import Choice, Number, Numbers, Reserved, hex_bytes, read_record, record_size, write_record
 from ..yamlout import Note
-from .header import file_header, read_header, u32
+from .file import TABLE_AT, read_table, write_table
 
-INST_TYPES = {0: None, 1: "pcm", 2: "psg", 3: "noise", 4: "direct_pcm", 5: "null", 16: "drum_set",
-              17: "key_split"}  # SND_INST_*
-INST_TYPE_IDS = {v: k for k, v in INST_TYPES.items() if v}
-PARAM_FIELDS = ("wave", "wave_archive", "key", "attack", "decay", "sustain", "release", "pan")  # SNDInstParam
+SINGLE = {1: "pcm", 2: "psg", 3: "noise", 4: "direct_pcm", 5: "null"}
+DRUM_SET, KEY_SPLIT = 16, 17
+KINDS = {**SINGLE, DRUM_SET: "drum_set", KEY_SPLIT: "key_split"}
 
-
-def param_decode(data: bytes, at: int) -> dict:
-    return dict(zip(PARAM_FIELDS, struct.unpack_from("<HHBBBBBB", data, at), strict=True))
-
-
-def param_encode(row: dict, where: str) -> bytes:
-    try:
-        return struct.pack("<HHBBBBBB", *(int(row[f]) for f in PARAM_FIELDS))
-    except (KeyError, TypeError, ValueError, struct.error) as e:
-        raise DataError(f"{where}: {', '.join(PARAM_FIELDS)} (numbers) expected ({e})") from e
+SOUND = (Number("wave", 2), Number("wave_archive", 2), Number("key"), Number("attack"), Number("decay"),
+         Number("sustain"), Number("release"), Number("pan"))
+ENTRY = (Choice("type", SINGLE), Reserved(1), *SOUND)
+DRUM_KEYS = (Number("min"), Number("max"))
+REGION_KEYS = (Numbers("keys", 8),)
 
 
 class InstrumentBank(Codec):
-    """An instrument bank (.sbnk, SNDBankData): the DATA block's 32 bytes the loader fills (zero in the file),
-    the instrument count, an SNDInstOffset each (type, u16 offset), then the instruments' data in instrument order:
-    an SNDInstParam (wave, wave archive, original key, attack, decay, sustain, release, pan) for a single one, for
-    a drum set its lowest and highest key and an {u8 type, pad, SNDInstParam} a key, for a key split its 8 upper
-    keys and one such entry a region. The instruments decode to YAML, each on its line; `data_order` keeps the
-    order the bank tool wrote their data in, where it is not the instruments' own (with any bytes between them no
-    instrument uses, `{unused: <hex>}`), and an instrument whose data are another's is `{same_as: <its number>}`."""
-
     name = "sbnk"
     page = "sound_files"
     title = "Instrument bank: the instruments"
 
     def decode(self, data):
-        version = read_header(data, b"SBNK", 1, self.name)
-        sig, size = struct.unpack_from("<4sI", data, 0x10)
-        if sig != b"DATA" or 0x10 + size != len(data) or data[0x18:0x38].strip(b"\0"):
-            raise DataError(f"{self.name}: a DATA block Kiloflop does not lay out")
-        count = u32(data, 0x38)
-        insts = []
-        words = struct.unpack_from(f"<{count}I", data, 0x3C)
-        # The order the instruments' data come in (the bank tool's, not the instruments'), for the build.
-        first: dict[int, int] = {}  # an instrument whose data another's are: {same_as: <that one>}
-        for i, w in enumerate(words):
-            if w & 0xFF:
-                first.setdefault(w, i)
-        order = sorted((w >> 8 & 0xFFFF, i) for w, i in first.items())
-        for i in range(count):
-            word = words[i]
-            if word & 0xFF and first[word] != i:
-                insts.append(Note({"same_as": first[word]}, str(i)))
-                continue
-            kind, at, top = word & 0xFF, word >> 8 & 0xFFFF, word >> 24
-            if kind not in INST_TYPES or top or (kind == 0) != (at == 0):
-                raise DataError(f"{self.name}: instrument {i} has the offset word {word:#x}")
-            name = INST_TYPES[kind]
-            if name is None:
-                insts.append(Note(None, str(i)))
-            elif kind < 16:
-                insts.append(Note({"type": name, **param_decode(data, at)}, str(i)))
-            elif name == "drum_set":
-                lo, hi = data[at], data[at + 1]
-                insts.append(Note({"type": name, "min": lo, "max": hi,
-                                   "keys": [self.entry(data, at + 2 + 12 * k) for k in range(hi - lo + 1)]},
-                                  str(i)))
+        version, table = read_table(data, "SBNK")
+        rows, first_with, ends = [], {}, {}             # the first instrument with each word of the table, and its end
+        for number, word in enumerate(table):
+            if word == 0:
+                row = None
+            elif word in first_with:
+                row = {"same_as": first_with[word]}
             else:
-                keys = list(data[at:at + 8])
-                regions = sum(1 for k in keys if k)
-                insts.append(Note({"type": name, "keys": keys,
-                                   "regions": [self.entry(data, at + 8 + 12 * k) for k in range(regions)]}, str(i)))
-        doc = {"format": self.name, "version": version, "instruments": insts}
-        # Bytes between two instruments' data that no instrument uses (two banks hold a key split's copy whose
-        # instrument points at an equal one) stay in their place, as {unused: <hex>}.
-        layout, at = [], 0x3C + 4 * count
-        for start, i in order:
+                first_with[word] = number
+                row, ends[number] = read_instrument(data, word & 0xFF, word >> 8)
+            rows.append(Note(row, str(number)))
+        doc = {"format": self.name, "version": version, "instruments": rows}
+
+        order, at = [], TABLE_AT + 4 * len(table)
+        for start, number in sorted((word >> 8, number) for word, number in first_with.items()):
             if start > at:
-                layout.append({"unused": data[at:start].hex()})
-            layout.append(i)
-            at = start + self.data_size(data, words[i])
-        if layout != sorted(i for _at, i in order):
-            doc["data_order"] = layout
+                order.append({"unused": data[at:start].hex()})
+            order.append(number)
+            at = ends[number]
+        if order != sorted(first_with.values()):
+            doc["data_order"] = order
         return doc, {}
 
-    @staticmethod
-    def data_size(data: bytes, word: int) -> int:
-        kind, at = word & 0xFF, word >> 8 & 0xFFFF
-        if kind < 16:
-            return 10
-        if kind == 16:
-            return 2 + 12 * (data[at + 1] - data[at] + 1)
-        return 8 + 12 * sum(1 for k in data[at:at + 8] if k)
-
-    def entry(self, data: bytes, at: int) -> dict:
-        kind, pad = data[at], data[at + 1]
-        if kind not in INST_TYPES or kind >= 16 or pad:
-            raise DataError(f"{self.name}: an entry of type {kind} (pad {pad})")
-        return {"type": INST_TYPES[kind], **param_decode(data, at + 2)}
-
     def encode(self, doc, files):
-        insts = items_of(doc, "instruments")
-        base = 0x3C + 4 * len(insts)
-        words, body = [0] * len(insts), bytearray()
-        order = doc.get("data_order") or []
-        if not isinstance(order, list) or not all(isinstance(i, int) and 0 <= i < len(insts) or
-                                                  isinstance(i, dict) and set(i) == {"unused"} for i in order):
-            raise DataError("data_order: instrument numbers and {unused: <hex>}")
-        order = order + [i for i in range(len(insts)) if i not in order]
-        for i in order:
-            if isinstance(i, dict):
-                body += bytes.fromhex(str(i["unused"]))
-                continue
-            inst = insts[i]
-            where = f"instruments[{i}]"
-            if inst is None or isinstance(inst, dict) and "same_as" in inst:
-                continue
-            kind = INST_TYPE_IDS.get(inst.get("type")) if isinstance(inst, dict) else None
-            if kind is None:
-                raise DataError(f"{where}.type: one of {', '.join(INST_TYPE_IDS)}")
-            words[i] = kind | (base + len(body)) << 8
-            if kind < 16:
-                body += param_encode(inst, where)
-            elif kind == 16:
-                keys = inst.get("keys") or []
-                lo, hi = int(inst.get("min", 0)), int(inst.get("max", 0))
-                if len(keys) != hi - lo + 1:
-                    raise DataError(f"{where}.keys: {hi - lo + 1} entries for keys {lo}..{hi}")
-                body += bytes([lo, hi]) + b"".join(self.pack_entry(k, f"{where}.keys[{j}]")
-                                                   for j, k in enumerate(keys))
-            else:
-                keys, regions = inst.get("keys") or [], inst.get("regions") or []
-                if len(keys) != 8 or len(regions) != sum(1 for k in keys if k):
-                    raise DataError(f"{where}: 8 keys, and a region for each that is not 0")
-                body += bytes(keys) + b"".join(self.pack_entry(r, f"{where}.regions[{j}]")
-                                               for j, r in enumerate(regions))
-        for i, inst in enumerate(insts):
-            if isinstance(inst, dict) and "same_as" in inst:
-                j = inst["same_as"]
-                if not isinstance(j, int) or not 0 <= j < len(insts) or not words[j]:
-                    raise DataError(f"instruments[{i}].same_as: the number of an instrument with data")
-                words[i] = words[j]
-        body += bytes(-len(body) % 4)
-        block = b"DATA" + struct.pack("<I", 0x2C + 4 * len(insts) + len(body)) + bytes(32) + \
-            struct.pack(f"<I{len(insts)}I", len(insts), *words) + bytes(body)
-        return file_header(b"SBNK", int(doc.get("version", 0x100)), 0x10 + len(block), 1) + block
+        rows = items_of(doc, "instruments")
+        if not all(row is None or isinstance(row, dict) for row in rows):
+            raise DataError("instruments: each has to be a row, {type: pcm, ...}, or null")
+        order = doc.get("data_order", [])
+        if not isinstance(order, list) or not all(isinstance(part, dict) and set(part) == {"unused"} or
+                                                  part in range(len(rows)) for part in order):
+            raise DataError("data_order: this has to be a list of instruments' numbers and {unused: <bytes>}")
+        table, parts = [0] * len(rows), bytearray()
+        for part in [*order, *(number for number in range(len(rows)) if number not in order)]:
+            if isinstance(part, dict):
+                parts += hex_bytes(part["unused"], "data_order.unused")
+            elif rows[part] is not None and "same_as" not in rows[part]:
+                kind, contents = write_instrument(rows[part], f"instruments[{part}]")
+                table[part] = kind | TABLE_AT + 4 * len(rows) + len(parts) << 8
+                parts += contents
+        for number, row in enumerate(rows):
+            if row and "same_as" in row:
+                if row["same_as"] not in range(len(rows)) or not table[row["same_as"]]:
+                    raise DataError(f"instruments[{number}].same_as: there is no instrument {row['same_as']!r}")
+                table[number] = table[row["same_as"]]
+        return write_table("SBNK", doc, table, parts + bytes(-len(parts) % 4))
 
-    @staticmethod
-    def pack_entry(row, where: str) -> bytes:
-        kind = INST_TYPE_IDS.get(row.get("type")) if isinstance(row, dict) else None
-        if kind is None or kind >= 16:
-            raise DataError(f"{where}.type: pcm, psg, noise, direct_pcm or null")
-        return bytes([kind, 0]) + param_encode(row, where)
+
+def read_instrument(data: bytes, kind: int, at: int) -> tuple[dict, int]:
+    """The row of the instrument at `at`, and where it ends."""
+    if kind in SINGLE:
+        return {"type": KINDS[kind], **read_record(SOUND, data, at)}, at + record_size(SOUND)
+    if kind not in KINDS:
+        raise DataError(f"SBNK: there is no kind of instrument {kind}")
+    keys = DRUM_KEYS if kind == DRUM_SET else REGION_KEYS
+    row = read_record(keys, data, at)
+    name, count = entries_of(kind, row)
+    at, size = at + record_size(keys), record_size(ENTRY)
+    entries = [read_record(ENTRY, data, at + size * index) for index in range(count)]
+    return {"type": KINDS[kind], **row, name: entries}, at + size * count
+
+
+def write_instrument(row: dict, where: str) -> tuple[int, bytes]:
+    """An instrument's kind and its bytes."""
+    kind = Choice("type", KINDS).write(row, where)[0]
+    if kind in SINGLE:
+        return kind, write_record(SOUND, row, where)
+    keys = write_record(DRUM_KEYS if kind == DRUM_SET else REGION_KEYS, row, where)
+    name, count = entries_of(kind, row)
+    entries = list(rows_of(row, name))
+    if len(entries) != count:
+        raise DataError(f"{where}.{name}: there are {len(entries)} of them for {count} keys")
+    return kind, keys + b"".join(write_record(ENTRY, entry, f"{where}.{place}") for place, entry in entries)
+
+
+def entries_of(kind: int, row: dict) -> tuple[str, int]:
+    """What the row calls the list of its sounds, and how many there are, by its keys."""
+    if kind == DRUM_SET:
+        return "keys", row["max"] - row["min"] + 1
+    return "regions", len(row["keys"]) - row["keys"].count(0)

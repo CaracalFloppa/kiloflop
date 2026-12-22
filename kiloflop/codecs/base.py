@@ -1,32 +1,31 @@
-"""What every codec shares: the error a file that does not fit its format raises, the codec interface, the
-document helpers, the payload names a container may write as files, and the DS's BGR555 colors as text."""
-
+"""What every codec shares: the interface, the error, and the DS's colors."""
 from __future__ import annotations
 
 import re
 import struct
+from collections.abc import Iterator, Mapping
 
 from .yamlout import Note
 
+SAFE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*")                 # a name that can be a file's on any system
+SAFE_PATH = re.compile(rf"(?:{SAFE_NAME.pattern}/)*{SAFE_NAME.pattern}")
+
 
 class DataError(ValueError):
-    """A value the binary form cannot hold, or a decoded file that does not fit its format."""
-
-
-SAFE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*")
-SAFE_PATH = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_.\-]*/)*[A-Za-z0-9_][A-Za-z0-9_.\-]*")
+    """A file that isn't laid out as its format says, or a document with a value that the file can't hold."""
 
 
 class Codec:
-    """One file format: `name` is the `format:` line of a decoded file, `page` its docs/formats page (the name,
-    unless formats share a page)."""
+    """One file format. `decode` turns a file into a document and the files that go beside it, such as pictures.
+    `encode` turns the two back into the same bytes. A document holds only what YAML can: lists, mappings, numbers and
+    text."""
 
-    name = ""
-    page = ""
-    title = ""
-    layouts: tuple = ()  # the record layouts it reads (a game's header check compares them with its structs)
-    container = False  # True: the payloads stay bytes (files of their own); False: decoded field by field
-    media = False  # True: the payloads are the editable form (pictures, sounds, text), not bytes left undecoded
+    name = ""                           # the `format:` line of the document
+    title = ""                          # what such a file is, in a line for people
+    page = ""                           # its page in the game's docs/formats, if that has another name
+    layouts: tuple = ()                 # the records a game describes by its structs, which the `data` check compares
+    container = False                   # the files beside the document are files of their own, in formats of their own
+    media = False                       # they are pictures, sounds or text to edit, and nothing is left undecoded
 
     def doc_page(self) -> str:
         return self.page or self.name
@@ -35,10 +34,10 @@ class Codec:
         raise NotImplementedError
 
     def decode_as(self, data: bytes, name: str) -> tuple[dict, dict[str, bytes]]:
-        """decode, for a payload called `name` in its container (a format may name its own payloads after it)."""
+        """`decode`, for a format that names the files beside the document after the file itself."""
         return self.decode(data)
 
-    def encode(self, doc: dict, files: dict[str, bytes]) -> bytes:
+    def encode(self, doc: dict, files: Mapping[str, bytes]) -> bytes:
         raise NotImplementedError
 
 
@@ -49,34 +48,52 @@ def items_of(doc: dict, key: str) -> list:
     return value
 
 
-def color_text(c: int) -> str | int:
-    """A BGR555 color as #rrggbb (each 5-bit channel scaled to 8 bits, which reads back exactly); a value with
-    bit 15 set stays a number."""
-    if c >> 15:
-        return c
-    r, g, b = c & 31, c >> 5 & 31, c >> 10 & 31
-    return "#" + "".join(f"{v << 3 | v >> 2:02x}" for v in (r, g, b))
+def rows_of(doc: dict, key: str) -> Iterator[tuple[str, dict]]:
+    """The rows of a list, each after its place for an error: `waves[3]`."""
+    for index, row in enumerate(items_of(doc, key)):
+        if not isinstance(row, dict):
+            raise DataError(f"{key}[{index}]: this has to be a row, {{key: value, ...}}, not {row!r}")
+        yield f"{key}[{index}]", row
 
 
-def color_value(v, where: str) -> int:
-    if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 0xFFFF:
-        return v
-    if isinstance(v, str) and len(v) == 7 and v[0] == "#":
-        try:
-            r, g, b = (int(v[i:i + 2], 16) >> 3 for i in (1, 3, 5))
-        except ValueError:
-            pass
-        else:
-            return r | g << 5 | b << 10
-    raise DataError(f"{where}: a color is #rrggbb (or a BGR555 number), not {v!r}")
+def file_of(files: Mapping[str, bytes], name: object, where: str) -> bytes:
+    contents = files.get(name) if isinstance(name, str) else None
+    if contents is None:
+        raise DataError(f"{where}: there is no file {name!r}")
+    return contents
 
 
-def colors(data: bytes) -> list:
-    """The colors of `data` (BGR555, two bytes each), each with its index as a comment."""
-    return [Note(color_text(c), str(i)) for i, c in enumerate(struct.unpack(f"<{len(data) // 2}H", data))]
+# A color of the DS has 5 bits each for red (the lowest), green and blue. Bit 15 is not part of it.
+
+def channels(color: int) -> tuple[int, int, int]:
+    """Red, green and blue from 0 to 255."""
+    return tuple(value << 3 | value >> 2 for value in (color & 31, color >> 5 & 31, color >> 10 & 31))
 
 
-def color_bytes(values, where: str) -> bytes:
+def from_channels(red: int, green: int, blue: int) -> int:
+    return red >> 3 | green >> 3 << 5 | blue >> 3 << 10
+
+
+def color_text(color: int) -> str | int:
+    """`#rrggbb`, or the number itself if bit 15 is set."""
+    return color if color >> 15 else "#" + bytes(channels(color)).hex()
+
+
+def color_value(value: object, where: str) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 0xFFFF:
+        return value
+    if isinstance(value, str) and re.fullmatch("#[0-9A-Fa-f]{6}", value):
+        return from_channels(*bytes.fromhex(value[1:]))
+    raise DataError(f"{where}: a color is #rrggbb, or the DS's number for it, not {value!r}")
+
+
+def colors(data: bytes) -> list[Note]:
+    """All colors in `data`, each with its index as a comment."""
+    return [Note(color_text(color), str(index)) for index, (color,) in enumerate(struct.iter_unpack("<H", data))]
+
+
+def color_bytes(values: object, where: str) -> bytes:
     if not isinstance(values, list):
-        raise DataError(f"{where}: a list of colors expected")
-    return b"".join(struct.pack("<H", color_value(v, f"{where}[{i}]")) for i, v in enumerate(values))
+        raise DataError(f"{where}: this has to be a list of colors")
+    return b"".join(color_value(value, f"{where}[{index}]").to_bytes(2, "little")
+                    for index, value in enumerate(values))

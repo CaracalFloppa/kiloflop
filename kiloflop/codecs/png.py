@@ -1,8 +1,10 @@
-"""Indexed PNG pictures, the editable form of a game's graphics: a pixel is its palette index, so a picture saved
-by an image editor in indexed mode builds back to the same bytes. Written and read with the standard library
-(zlib) only: palette pictures (color type 3) of 1, 2, 4 or 8 bits, not interlaced; any of the five row filters
-on reading. Pictures whose colors are their own (a direct-color texture) are 8-bit RGBA (color type 6)."""
+"""PNG pictures, for the graphics of a game. A pixel of the DS is mostly a number, its color's index in a palette, and a
+PNG can hold such numbers. So a picture that was edited and saved in this form ("indexed color") builds back as it is.
 
+Kiloflop reads and writes PNGs of 1, 2, 4 or 8 bits with a palette, and those with red, green, blue and alpha of 8 bits
+each (RGBA). The files are a signature and then chunks: u32 size, four letters, the contents, and a checksum, with the
+numbers' highest byte first.
+"""
 from __future__ import annotations
 
 import struct
@@ -11,127 +13,115 @@ import zlib
 from .base import DataError
 
 SIGNATURE = b"\x89PNG\r\n\x1a\n"
+INDEXED, RGBA = 3, 6                    # what PNG calls the color type
+Palette = list[tuple[int, int, int]]
 
 
-def chunk(kind: bytes, body: bytes) -> bytes:
-    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+def grey_ramp(count: int) -> Palette:
+    """Greys from black to white: the palette of a picture whose own is in another file."""
+    return [(index * 255 // max(count - 1, 1),) * 3 for index in range(count)]
 
 
-def grey_ramp(count: int) -> list[tuple[int, int, int]]:
-    """`count` greys from black to white: the palette of a picture whose own palette is in another file."""
-    return [(v, v, v) for v in (i * 255 // max(count - 1, 1) for i in range(count))]
-
-
-def write(width: int, height: int, pixels: bytes | bytearray, depth: int,
-          palette: list[tuple[int, int, int]], transparent: int | None = None) -> bytes:
-    """A PNG of `pixels` (one byte a pixel, row by row) at `depth` bits a pixel (1, 2, 4 or 8) with `palette`;
-    `transparent`, a palette index drawn see-through (index 0 of a sprite's palette)."""
+def write(width: int, height: int, pixels: bytes | bytearray, depth: int, palette: Palette,
+          transparent: int | None = None) -> bytes:
+    """A picture of `depth` bits a pixel. `pixels` has a byte for each. The color `transparent` can't be seen."""
     if len(pixels) != width * height:
-        raise DataError(f"png: {len(pixels)} pixels for {width}x{height}")
-    per = 8 // depth
-    raw = bytearray()
-    for y in range(height):
-        raw.append(0)  # filter: none
-        row = pixels[y * width:(y + 1) * width]
-        if depth == 8:
-            raw += row
-            continue
-        for x in range(0, width, per):
-            b = 0
-            for k, v in enumerate(row[x:x + per]):
-                b |= v << (8 - depth * (k + 1))
-            raw.append(b)
-    out = SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, 3, 0, 0, 0))
-    out += chunk(b"PLTE", b"".join(bytes(c) for c in palette))
+        raise DataError(f"png: {len(pixels)} pixels for a picture of {width}x{height}")
+    in_a_byte = 8 // depth
+    shifts = [8 - depth * (place + 1) for place in range(in_a_byte)]    # the first pixel is in the highest bits
+    rows = [pixels[at:at + width] for at in range(0, width * height, width)] if width else []
+    if depth < 8:
+        rows = [bytes(sum(pixel << shift for pixel, shift in zip(row[at:at + in_a_byte], shifts, strict=False))
+                      for at in range(0, width, in_a_byte)) for row in rows]
+    chunks = chunk(b"PLTE", b"".join(map(bytes, palette)))
     if transparent is not None:
-        out += chunk(b"tRNS", bytes([255] * transparent + [0]))
-    out += chunk(b"IDAT", zlib.compress(bytes(raw), 9))
-    return out + chunk(b"IEND", b"")
+        chunks += chunk(b"tRNS", b"\xff" * transparent + b"\0")
+    return with_frame(width, height, depth, INDEXED, chunks, rows)
 
 
-def write_rgba(width: int, height: int, rgba: bytes | bytearray) -> bytes:
-    """A PNG of `rgba` (four bytes a pixel: red, green, blue, alpha; row by row)."""
-    if len(rgba) != width * height * 4:
-        raise DataError(f"png: {len(rgba)} bytes for {width}x{height} RGBA pixels")
-    raw = b"".join(b"\0" + bytes(rgba[y * width * 4:(y + 1) * width * 4]) for y in range(height))
-    return SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) + \
-        chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+def write_rgba(width: int, height: int, pixels: bytes | bytearray) -> bytes:
+    if len(pixels) != 4 * width * height:
+        raise DataError(f"png: {len(pixels)} bytes for a picture of {width}x{height} in RGBA")
+    return with_frame(width, height, 8, RGBA, b"",
+                      [pixels[at:at + 4 * width] for at in range(0, len(pixels), 4 * width)])
+
+
+def with_frame(width: int, height: int, depth: int, color_type: int, chunks: bytes, rows: list) -> bytes:
+    contents = b"".join(b"\0" + bytes(row) for row in rows)             # 0: no filter
+    return SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, color_type, 0, 0, 0)) + chunks + \
+        chunk(b"IDAT", zlib.compress(contents, 9)) + chunk(b"IEND", b"")
+
+
+def chunk(kind: bytes, contents: bytes) -> bytes:
+    return struct.pack(">I", len(contents)) + kind + contents + struct.pack(">I", zlib.crc32(kind + contents))
+
+
+def read(data: bytes, where: str = "png") -> tuple[int, int, bytes, Palette]:
+    """Width, height, a byte with the color's index for each pixel, and the palette."""
+    width, height, depth, color_type, rows, palette = decode(data, where)
+    if color_type != INDEXED:
+        raise DataError(f"{where}: save this with a palette (indexed color). It has colors of its own (RGBA)")
+    shifts = range(8 - depth, -1, -depth)
+    pixels = b"".join(bytes(byte >> shift & (1 << depth) - 1 for byte in row for shift in shifts)[:width]
+                      for row in rows) if depth < 8 else b"".join(rows)
+    return width, height, pixels, palette
 
 
 def read_rgba(data: bytes, where: str = "png") -> tuple[int, int, bytes]:
-    """(width, height, the pixels as red, green, blue, alpha bytes) of an 8-bit RGBA PNG."""
-    width, height, depth, color, rows, _palette = decode(data, where)
-    if (depth, color) != (8, 6):
-        raise DataError(f"{where}: save it as 8-bit RGBA (color type {color}, {depth} bits)")
-    return width, height, rows
+    """Width, height, and four bytes for each pixel."""
+    width, height, _, color_type, rows, _ = decode(data, where)
+    if color_type != RGBA:
+        raise DataError(f"{where}: save this with red, green, blue and alpha of 8 bits each (RGBA), not with a palette")
+    return width, height, b"".join(rows)
 
 
-def read(data: bytes, where: str = "png") -> tuple[int, int, bytes, list[tuple[int, int, int]]]:
-    """(width, height, the pixels' palette indexes row by row, the palette) of an indexed PNG."""
-    width, height, depth, color, rows, palette = decode(data, where)
-    if color != 3:
-        raise DataError(f"{where}: save it as an indexed (palette) picture: the pixels are palette indexes "
-                        f"(color type {color})")
-    if depth == 8:
-        return width, height, rows, palette
-    stride = (width * depth + 7) // 8
-    per, mask = 8 // depth, (1 << depth) - 1
-    out = bytearray()
-    for y in range(height):
-        line = rows[y * stride:(y + 1) * stride]
-        for x in range(width):
-            out.append(line[x // per] >> (8 - depth * (x % per + 1)) & mask)
-    return width, height, bytes(out), palette
-
-
-def decode(data: bytes, where: str) -> tuple[int, int, int, int, bytes, list[tuple[int, int, int]]]:
-    """(width, height, bit depth, color type, the rows unfiltered back to back, the palette) of a PNG that is
-    not interlaced."""
+def decode(data: bytes, where: str) -> tuple[int, int, int, int, list[bytes], Palette]:
+    """Width, height, bits a pixel, color type, the bytes of each row, and the palette."""
     if not data.startswith(SIGNATURE):
-        raise DataError(f"{where}: not a PNG picture")
-    at, ihdr, idat, palette = 8, None, bytearray(), []
+        raise DataError(f"{where}: this is not a PNG picture")
+    chunks, at = {}, len(SIGNATURE)
     while at + 8 <= len(data):
-        n, kind = struct.unpack_from(">I4s", data, at)
-        body = data[at + 8:at + 8 + n]
-        at += 12 + n
-        if kind == b"IHDR":
-            ihdr = struct.unpack(">IIBBBBB", body)
-        elif kind == b"PLTE":
-            palette = [tuple(body[i:i + 3]) for i in range(0, len(body) - 2, 3)]
-        elif kind == b"IDAT":
-            idat += body
-        elif kind == b"IEND":
-            break
-    if ihdr is None:
-        raise DataError(f"{where}: no IHDR")
-    width, height, depth, color, _comp, _filt, interlace = ihdr
-    if interlace or (color, depth) not in {(3, 1), (3, 2), (3, 4), (3, 8), (6, 8)}:
-        raise DataError(f"{where}: save it not interlaced, as an indexed (palette) picture (color type {color}, "
-                        f"interlace {interlace})")
-    raw = zlib.decompress(bytes(idat))
-    bpp = 4 if color == 6 else 1
-    stride = (width * depth * bpp + 7) // 8
-    out = bytearray()
-    prev = bytearray(stride)
-    for y in range(height):
-        f = raw[y * (stride + 1)]
-        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
-        for i in range(stride):
-            a = line[i - bpp] if i >= bpp else 0
-            b = prev[i]
-            c = prev[i - bpp] if i >= bpp else 0
-            if f == 1:
-                line[i] = (line[i] + a) & 0xFF
-            elif f == 2:
-                line[i] = (line[i] + b) & 0xFF
-            elif f == 3:
-                line[i] = (line[i] + (a + b) // 2) & 0xFF
-            elif f == 4:
-                p = a + b - c
-                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 0xFF
-            elif f != 0:
-                raise DataError(f"{where}: row filter {f}")
-        prev = line
-        out += line
-    return width, height, depth, color, bytes(out), palette
+        size, kind = struct.unpack_from(">I4s", data, at)
+        chunks[kind] = chunks.get(kind, b"") + data[at + 8:at + 8 + size]
+        at += size + 12
+    if len(chunks.get(b"IHDR", b"")) != 13:
+        raise DataError(f"{where}: this PNG picture is damaged")
+    width, height, depth, color_type, _, _, interlaced = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
+    if interlaced or (color_type, depth) not in {(INDEXED, 1), (INDEXED, 2), (INDEXED, 4), (INDEXED, 8), (RGBA, 8)}:
+        raise DataError(f"{where}: save this with a palette (indexed color) or as RGBA with 8 bits, and not interlaced")
+    pixel_size = 4 if color_type == RGBA else 1
+    try:
+        rows = unfiltered(zlib.decompress(chunks.get(b"IDAT", b"")), (width * depth * pixel_size + 7) // 8, height,
+                          pixel_size)
+    except (zlib.error, IndexError):
+        raise DataError(f"{where}: this PNG picture is damaged") from None
+    colors = chunks.get(b"PLTE", b"")
+    return width, height, depth, color_type, rows, [tuple(colors[at:at + 3]) for at in range(0, len(colors) - 2, 3)]
+
+
+def unfiltered(contents: bytes, row_size: int, height: int, pixel_size: int) -> list[bytes]:
+    """The rows as they are. In a file, each starts with the number of a filter, and its bytes are the differences from
+    what the filter expects, by the bytes to the left, above, and above that one to the left."""
+    rows, above = [], bytes(row_size)
+    for start in range(0, height * (row_size + 1), row_size + 1):
+        kind, row = contents[start], bytearray(contents[start + 1:start + 1 + row_size])
+        if kind not in FILTERS or len(row) != row_size:
+            raise IndexError
+        if kind:
+            expected = FILTERS[kind]
+            for index in range(row_size):
+                left, corner = (row[index - pixel_size], above[index - pixel_size]) if index >= pixel_size else (0, 0)
+                row[index] = row[index] + expected(left, above[index], corner) & 0xFF
+        above = bytes(row)
+        rows.append(above)
+    return rows
+
+
+def paeth(left: int, above: int, corner: int) -> int:
+    """The one of the three that is nearest to left + above - corner."""
+    guess = left + above - corner
+    return min((left, above, corner), key=lambda value: abs(guess - value))
+
+
+FILTERS = {0: None, 1: lambda left, above, corner: left, 2: lambda left, above, corner: above,
+           3: lambda left, above, corner: (left + above) // 2, 4: paeth}
