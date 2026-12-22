@@ -1,0 +1,88 @@
+"""How the original compiler's objects and linker script are rewritten for GNU ld. No compiler is needed."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from kiloflop.formats.elf import SHF_ALLOC, SHF_EXECUTE, SHT_PROGBITS, Binding, ObjectFile, Relocation, Section, Symbol
+from kiloflop.gcc.objects import ADDRESS, ARM_BRANCH, ARM_CALL, ARM_JUMP, put_addends_in_place, write_for_gnu
+from kiloflop.gcc.script import OwnObject, translate
+
+CODE = SHF_ALLOC | SHF_EXECUTE
+
+SCRIPT = """
+MEMORY {
+    ARM9 : ORIGIN = 0x02000000 > build/arm9.bin
+    OV001 : ORIGIN = AFTER(ARM9) > build/ov001.bin
+    OV002 : ORIGIN = AFTER(ARM9, OV001) > build/ov002.bin
+    SPACE : ORIGIN = AFTER(ARM9, OV002)
+}
+
+SECTIONS {
+    __HEAP = ADDR(SPACE);
+
+    .ov001 : {
+        ALIGNALL(4);
+        OV001_TEXT_START = .;
+        library.o(.text)
+        farm.o(.text)
+        OV001_TEXT_END = .;
+        OV001_BSS_START = .;
+        library.o(.bss)
+        OV001_BSS_END = .;
+    } > OV001
+
+    .ov002 : {
+        OV002_TEXT_END = .;
+    } > OV002
+}
+"""
+
+
+class ScriptTest(unittest.TestCase):
+    def test_own_code_ends_its_module_and_libraries_keep_their_place(self):
+        lines = translate(SCRIPT, {"library.o": "others/library.o"}, [OwnObject("obj/farm.o", "OV001", {})],
+                          ["_Znwm"]).splitlines()
+        self.assertEqual(lines[2:14], [
+            "OV001 end_of_ARM9 : {",
+            "OV001_TEXT_START = .;",
+            '"others/library.o"(.text)',
+            '"obj/farm.o"(.text .text.* .rodata .rodata.* .data .data.*)',
+            ". = ALIGN(32);",
+            "OV001_TEXT_END = .;",
+            "}",
+            "OV001_BSS (NOLOAD) : {",
+            "OV001_BSS_START = .;",
+            '"others/library.o"(.bss)',
+            '"obj/farm.o"(.bss .bss.*)',
+            ". = ALIGN(32);"])
+        self.assertIn("OV002 MAX(end_of_ARM9, end_of_OV001) : {", lines)
+        self.assertIn("__HEAP = MAX(end_of_ARM9, end_of_OV002);", lines)
+        self.assertIn("PROVIDE(_Znwm = _Znwj);", lines)
+
+
+class ObjectTest(unittest.TestCase):
+    def test_a_relocation_has_its_addend_in_the_code(self):
+        words = (0xEB000000, 0xEA000000, 0)                                     # bl gate; b gate; a pointer to gate + 8
+        code = Section(".text", SHT_PROGBITS, CODE, 12, 4, b"".join(word.to_bytes(4, "little") for word in words))
+        gate = Symbol("gate")
+        code.relocations = [Relocation(0, ARM_BRANCH, gate, -8), Relocation(4, ARM_BRANCH, gate, -8),
+                            Relocation(8, ADDRESS, gate, 8)]
+        put_addends_in_place(code)
+        self.assertEqual(code.data.hex(" ", 4), "feffffeb feffffea 08000000")
+        self.assertEqual([relocation.type for relocation in code.relocations], [ARM_CALL, ARM_JUMP, ADDRESS])
+
+    def test_thumb_functions_and_repeated_labels(self):
+        code = Section(".text", SHT_PROGBITS, CODE, 8, 4, bytes(8))
+        symbols = [Symbol("$a", code, 0, binding=Binding.LOCAL), Symbol("arm", code, 0), Symbol("arm", code, 0),
+                   Symbol("$t", code, 4, binding=Binding.LOCAL), Symbol("thumb", code, 4)]
+        with tempfile.TemporaryDirectory() as folder:
+            write_for_gnu(ObjectFile(0, [code], symbols), Path(folder, "file.o"))
+            written = ObjectFile.read(Path(folder, "file.o"))
+        self.assertEqual([(symbol.name, symbol.offset) for symbol in written.symbols if symbol.is_named],
+                         [("arm", 0), ("thumb", 5)])
+
+
+if __name__ == "__main__":
+    unittest.main()

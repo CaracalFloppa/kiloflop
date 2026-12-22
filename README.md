@@ -55,8 +55,9 @@ Two more folders are laid out the same way, each with its parts listed in its `_
 each check of `ninja check`, and `gcc/`, the build with GCC.
 
 They use `game.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/` (dsd's text files and
-object files). `codecs/` reads and writes Nintendo's file formats, for a game's own data tools. `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order, the way `graph.py`
-does for the build, and `diff.py` is `kiloflop diff`.
+object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order, the way `graph.py`
+does for the build, and `diff.py` is `kiloflop diff`. `codecs/` reads and writes Nintendo's file formats, for a game's
+own data tools.
 
 - [docs/build.md](docs/build.md): what the build needs, and the way of one function from source to ROM
 - [docs/checks.md](docs/checks.md): what each check asks, and how to write an exception
