@@ -11,6 +11,9 @@ Three things make this step necessary:
 - Several files can hold a copy of the same inline function or vtable, and the linker kept one.
 - One source file can end up in several places, such as main memory and the fast ITCM. It then becomes several
   objects.
+
+The compiler puts each function and each variable in a section of its own, so a section is what gets placed, named or
+left out here. What the config says about a source comes as its plan: place.py shows one.
 """
 from __future__ import annotations
 
@@ -44,8 +47,8 @@ class Range:
     """Addresses the config gives this source in one of its objects."""
     object_path: str
     module: str
-    compiled: str                       # the section name the compiler uses
-    linked: str                         # the section name the linker script uses
+    compiled: str                       # the section name the compiler uses: .text, .rodata, .dtcm, ...
+    linked: str                         # the section name the linker script uses: .text, .rodata.first, ...
     start: int = 0
     end: int = 0
     # What symbols.txt calls the things here, name -> (address, scope), and its names for places inside them.
@@ -55,11 +58,15 @@ class Range:
 
 @dataclass(eq=False)
 class Place:
+    """Where a section goes."""
     range: Range
-    address: int | None                 # None when the config names nothing in the section
+    address: int | None                 # of the section's start, or None for a function the config doesn't know
 
 
 class Fitter:
+    """The work for one source. `names_elsewhere` has the names of which the game may use another copy than this
+    source's: place.py says which those are."""
+
     def __init__(self, source: str, compiled: ObjectFile, plan: dict, names_elsewhere: set[str]):
         self.file_name = PurePosixPath(source).stem
         self.compiled = compiled
@@ -80,11 +87,12 @@ class Fitter:
         kept = self.with_everything_used([section for section in self.compiled.sections
                                           if section in named or self.plan["keep_new"] and self.is_new(section)])
         places = {}
+        # A new function goes in the range of the function before it. The first one starts in the source's first range.
         code_range = next((area for area in self.ranges if area.compiled == CODE), None)
         for section in kept:
             if kind_of(section) == CODE:
                 places[section] = named.get(section) or Place(code_range, None)
-                code_range = places[section].range      # a new function goes after the one before it
+                code_range = places[section].range
         for kind in dict.fromkeys(kind_of(section) for section in kept):
             if kind != CODE:
                 places.update(self.place_data([section for section in kept if kind_of(section) == kind], kind))
@@ -119,7 +127,8 @@ class Fitter:
         return twin != name and (twin_is_used or re.search("[CD]2E", name) is not None)
 
     def with_everything_used(self, sections: list[Section]) -> list[Section]:
-        """These sections and all they refer to, directly or not, in the order the compiler wrote them."""
+        """These sections and all they refer to, directly or not, in the order the compiler wrote them. Start-up
+        sections are not among them: they have a place of their own, and `write` takes care of them."""
         kept, waiting = set(sections), list(sections)
         while waiting:
             for relocation in waiting.pop().relocations:
@@ -199,7 +208,7 @@ class Fitter:
             sections = [section for section, place in self.places.items() if place.range.object_path == part["object"]]
             sections.sort(key=self.compiled.sections.index)
             self.write_part(folder / part["object"], sections + startup)
-            startup = []                                # they go in the first object
+            startup = []                                # script.py looks for them in the first object
 
     def write_part(self, path: Path, sections: list[Section]) -> None:
         """Write some sections as an object. A reference to anything outside them becomes one by name."""

@@ -1,4 +1,5 @@
-"""How Kiloflop runs the programs in a game's `toolchain/` folder: dsd, and the original compiler and linker."""
+"""How Kiloflop runs the programs in a game's `toolchain/` folder: dsd, objdiff, and the original compiler and linker.
+"""
 from __future__ import annotations
 
 import os
@@ -11,33 +12,41 @@ from kiloflop.errors import UserError
 METROWERKS_VARIABLES = {"MWCIncludes": ".", "MWLibraries": "."}
 
 
-def run_metrowerks(program: Path, arguments: list[str], folder: Path | None = None) -> str:
-    """Run the compiler, assembler or linker, and return what it printed. They are Windows programs. On other systems
-    wibo runs them: a small program that does the part of Windows they need."""
-    if os.name == "nt":
-        return run([installed(program)], arguments, folder)
-    wibo = program.parents[3] / "wibo"                  # the program is toolchain/mwccarm/2.0/sp1p5/mwccarm.exe
-    return run([installed(wibo), installed(program)], arguments, folder)
-
-
-def run_dsd(dsd: Path, *arguments: str | Path) -> str:
-    return run([installed(dsd)], [str(argument) for argument in arguments])
+def program_path(toolchain: Path, name: str) -> Path:
+    return toolchain / (f"{name}.exe" if os.name == "nt" else name)
 
 
 def dsd_path(toolchain: Path) -> Path:
-    return toolchain / ("dsd.exe" if os.name == "nt" else "dsd")
+    return program_path(toolchain, "dsd")
+
+
+def run_program(program: Path, *arguments: str | Path, folder: Path | None = None) -> str:
+    """Run dsd or objdiff, and return what it printed as its result."""
+    return run([installed(program)], [str(argument) for argument in arguments], folder)[0]
+
+
+def run_metrowerks(program: Path, arguments: list[str], folder: Path | None = None) -> str:
+    """Run the compiler, assembler or linker, and return all it printed. They are Windows programs. On other systems
+    wibo runs them: a small program that does the part of Windows they need."""
+    if os.name == "nt":
+        output = run([installed(program)], arguments, folder)
+    else:
+        wibo = program.parents[3] / "wibo"              # the program is toolchain/mwccarm/2.0/sp1p5/mwccarm.exe
+        output = run([installed(wibo), installed(program)], arguments, folder)
+    return "".join(output).strip()
 
 
 def installed(program: Path) -> Path:
     if not program.is_file():
-        raise UserError(f"{program} does not exist.", "docs/build.md says what belongs in toolchain/.")
+        raise UserError(f"{program} does not exist.", "Run `kiloflop setup` to get it.")
     return program
 
 
-def run(programs: list[Path], arguments: list[str], folder: Path | None = None) -> str:
+def run(programs: list[Path], arguments: list[str], folder: Path | None) -> tuple[str, str]:
+    """Run a program with its arguments. Returns what it wrote to its standard output and to its standard error."""
     result = subprocess.run([*programs, *arguments], cwd=folder, env={**os.environ, **METROWERKS_VARIABLES},
-                            capture_output=True, text=True, errors="replace")
-    output = (result.stdout + result.stderr).strip()
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode:
+        output = (result.stdout + result.stderr).strip()
         raise UserError(output or f"{programs[-1].name} failed without a message (exit code {result.returncode}).")
-    return output
+    return result.stdout, result.stderr

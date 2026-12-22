@@ -9,8 +9,9 @@ description = "Builds and checks matching decompilations of Nintendo DS games"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE.md"]
-requires-python = ">=3.11"
-dependencies = ["ninja>=1.11"]
+# It needs 3.11. pip lets an older Python install it so that kiloflop/__init__.py can say what to do then.
+requires-python = ">=3.8"
+dependencies = ["ninja==1.13.0"]
 
 [project.scripts]
 kiloflop = "kiloflop.cli:main"
@@ -18,8 +19,12 @@ kiloflop = "kiloflop.cli:main"
 [tool.setuptools.packages.find]
 include = ["kiloflop*"]
 
+[tool.setuptools.package-data]
+"kiloflop.setup" = ["downloads.toml"]
+
 [tool.ruff]
 line-length = 120
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

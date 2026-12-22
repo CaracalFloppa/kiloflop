@@ -3,6 +3,7 @@
     config.yaml     the game's modules: the main program (`main`), `itcm`, `dtcm` and the overlays (`ov000`, ...)
     delinks.txt     one a module: which addresses belong to which source file
     symbols.txt     one a module: the name and address of each function and variable
+    relocs.txt      one a module: which places in it hold the address of something else
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ class Module:
     binary: Path                        # where the linker writes it
     delinks: Path
     symbols: Path
+    relocations: Path                   # relocs.txt: which address refers to which
 
 
 @dataclass(frozen=True)
@@ -54,11 +56,11 @@ def read_modules(config: Path) -> list[Module]:
     """The modules config.yaml lists, in the order the linker places them."""
     modules, fields = [], {}
     text = config.read_text(encoding="utf-8")
-    for key, value in re.findall(r"^[\s-]*(name|object|delinks|symbols): (\S+)$", text, re.M):
+    for key, value in re.findall(r"^[\s-]*(name|object|delinks|symbols|relocations): (\S+)$", text, re.M):
         fields[key] = value
-        if len(fields) == 4:
+        if len(fields) == 5:
             modules.append(Module(fields["name"], *(config.parent / fields[key]
-                                                    for key in ("object", "delinks", "symbols"))))
+                                                    for key in ("object", "delinks", "symbols", "relocations"))))
             fields = {}
     return modules
 

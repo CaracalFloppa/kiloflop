@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 
 from kiloflop.errors import run
-from kiloflop.tools import run_dsd
+from kiloflop.tools import run_program
 
 
 def main() -> None:
@@ -20,7 +20,7 @@ def main() -> None:
     arguments.add_argument("stamp", type=Path, help="a file to touch when this is done")
     options = arguments.parse_args()
     shutil.rmtree(options.stamp.with_suffix(""), ignore_errors=True)    # objects of sources that have a new name
-    run_dsd(options.dsd, "delink", "--all-mapping-symbols", "--config-path", options.config)
+    run_program(options.dsd, "delink", "--all-mapping-symbols", "--config-path", options.config)
     options.stamp.touch()
 
 

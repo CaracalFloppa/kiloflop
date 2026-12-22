@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -52,7 +53,7 @@ class HeaderTest(unittest.TestCase):
                 if change:
                     time.sleep(0.02)
                     change.write_text("int changed;")
-                subprocess.run(["ninja"], cwd=folder, check=True, capture_output=True)
+                subprocess.run([sys.executable, "-m", "ninja"], cwd=folder, check=True, capture_output=True)
                 runs.append((folder / "log").read_text().count("run"))
             self.assertEqual(runs, [1, 1, 2])
 
@@ -65,7 +66,7 @@ class ConfigTest(unittest.TestCase):
     def test_the_wrong_rom(self):
         with tempfile.TemporaryDirectory() as folder:
             game = self.load(folder)
-            with self.assertRaisesRegex(UserError, "farm.nds does not exist"):
+            with self.assertRaisesRegex(UserError, "There is no ROM at .*farm.nds"):
                 game.read_rom()
             game.rom.write_bytes(b"bar")
             with self.assertRaisesRegex(UserError, "not the ROM this project was made from"):

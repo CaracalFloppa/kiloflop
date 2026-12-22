@@ -1,8 +1,8 @@
 # A game's settings
 
 Two files at the top of the game's repository, both in [TOML](https://toml.io). `kiloflop.toml` is about the game.
-`libraries.toml` is about the libraries it was linked with, and is optional. Addresses are in dsd's own files, which
-Kiloflop reads but never writes.
+`libraries.toml` is about the libraries it was linked with, and is optional. `requirements.txt` beside them says which
+version of Kiloflop to use. Addresses are in dsd's own files, which Kiloflop reads but never writes.
 
 ## `kiloflop.toml`
 
@@ -96,6 +96,16 @@ compiler = "2.0/sp1p2"
 flags = ["-O4,s", "-proc", "arm7tdmi"]
 ```
 
+## `requirements.txt`
+
+One line names the version of Kiloflop the game uses, by the address and the SHA-256 of its package:
+
+```
+kiloflop @ https://github.com/CaracalFloppa/kiloflop/releases/download/v2.0.0/kiloflop-2.0.0-py3-none-any.whl#sha256=...
+```
+
+To take a new version, change that line. Every command stops with a message when another version is installed.
+
 ## `libraries.toml`
 
 One `[[library]]` for each library, with where its source can be had, and below it how its files are compiled:
@@ -121,9 +131,32 @@ gets `-i vendor/nitro-system/libraries/g2d`, and so finds the headers that are b
 | `name` | The folder of the library in `vendor/` |
 | `repository`, `commit` | The public source, and the exact version of it. A library without them has its source in the game's repository only |
 | `folder` | The part of that repository that is the library |
-| `sparse` | The folders to fetch from it, when the rest is not needed |
+| `sparse` | The files to fetch from it, when the rest is not needed, as [git's sparse patterns](https://git-scm.com/docs/git-sparse-checkout) |
+| `generate` | A Python script of the library, with its arguments, that writes a header the library's sources need |
+| `sources` | The recipes for the files that come from this library: see below |
 
-The build itself does not read these four.
+`kiloflop setup` uses these. The build itself does not read them.
+
+### Library files that are not in the repository
+
+A game's repository can't always share a library's source, even when others have published it. It then has a *recipe*
+for each such file, in the text file `sources` names, and `kiloflop setup` makes the file from the library in `vendor/`:
+
+```
+src/lib/nitro/os/os_irq.c
+  from libraries/os/src/os_irq.c
+  = 1-57
+  + static u32 our_own_line;
+  = 60-112
+  = 58 indent 2 tabs
+```
+
+`=` takes lines from the library's file, by number, and `+` is a line of our own. A recipe with only the `from` line is
+an exact copy. The start of `setup/sources.py` describes the rest.
+
+Edit such a file as you would any other: setup leaves a file alone once you have changed it. To keep the change, record
+it with `kiloflop library src/lib/nitro/os/os_irq.c`, which rewrites the recipe. For a new file, name the original
+too: `kiloflop library src/lib/nitro/os/os_tick.c vendor/nitro-sdk/libraries/os/src/os_tick.c`.
 
 ## dsd's files
 

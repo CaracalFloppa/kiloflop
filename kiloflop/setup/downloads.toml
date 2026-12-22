@@ -1,0 +1,37 @@
+# The programs `kiloflop setup` downloads into a game's toolchain/ folder. A download whose SHA-256 is not the one
+# here is thrown away. To take a new version, change its three values.
+
+[[program]]                 # splits the ROM, writes the linker script, packs the ROM
+name = "dsd"
+version = "0.12.1"
+[program.linux]
+url = "https://github.com/AetiasHax/ds-decomp/releases/download/v0.12.1/dsd-linux-x86_64"
+sha256 = "256edde804dd8e5d7bc4c0e4187f85244ee4cd1f42bb427502e01fda6af43ceb"
+[program.windows]
+url = "https://github.com/AetiasHax/ds-decomp/releases/download/v0.12.1/dsd-windows-x86_64.exe"
+sha256 = "5917df26bffc05d4752276a2e0b1edd21bd6e920aabe1992be8a50efc9d10932"
+
+[[program]]                 # runs the compilers, which are Windows programs
+name = "wibo"
+version = "1.3.0"
+[program.linux]
+url = "https://github.com/decompals/wibo/releases/download/1.3.0/wibo-x86_64"
+sha256 = "450e321223362a4c09ddc8606f9d6a5722965c290661be20012a4933740dd3c3"
+
+[[program]]                 # compares two objects, for `kiloflop diff`
+name = "objdiff-cli"
+version = "3.8.3"
+[program.linux]
+url = "https://github.com/encounter/objdiff/releases/download/v3.8.3/objdiff-cli-linux-x86_64"
+sha256 = "e823ae932a56c68dcd86b68d12f2268c953e0c027402162c8a6dfa6a00d65008"
+[program.windows]
+url = "https://github.com/encounter/objdiff/releases/download/v3.8.3/objdiff-cli-windows-x86_64.exe"
+sha256 = "dd12dfb5e9e94a7f6c949a37e1815963cf2cffe4c87b4999b7ebc8c15b398a1f"
+
+[[program]]                 # every version of Metrowerks' compiler, assembler and linker for the DS
+name = "mwccarm"
+version = "all versions"
+archive = true              # a zip file: its folder mwccarm/ becomes toolchain/mwccarm/
+[program.any]
+url = "https://decomp.aetias.com/files/mwccarm.zip"
+sha256 = "6f7b16098d2b1bc9b45b278f6e6e24327c4da9b3ebf7924be1afd4a721d83976"

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from kiloflop.build.compare import ModuleComparison, readable, report
-from kiloflop.build.rom import same_but_for_checksums
+from kiloflop.build.rom import crc16, fill_in_checksums
 from kiloflop.formats.dsd import DelinkedFile, DsdSymbol, Module, Range
 
 NOWHERE = Path("nowhere")
@@ -17,7 +17,7 @@ def compare(built: dict[str, tuple[int, int]], contents: bytes = bytes(24)) -> s
                DsdSymbol("second", 0x108, 16, True, False, "global")]
     files = [DelinkedFile("src/pair.cpp", True, (Range(".text", 0x100, 0x118),))]
     return report([ModuleComparison(
-        Module("main", NOWHERE, NOWHERE, NOWHERE), contents, bytes(24),
+        Module("main", NOWHERE, NOWHERE, NOWHERE, NOWHERE), contents, bytes(24),
         {name: {address: size} for name, (address, size) in built.items()}, symbols, files, 0x100)])
 
 
@@ -53,13 +53,20 @@ class CompareTest(unittest.TestCase):
 
 
 class RomTest(unittest.TestCase):
-    def test_only_the_checksums_may_differ(self):
-        original = bytes(0x200)
-        checksum, other = bytearray(original), bytearray(original)
-        checksum[0x6C] = other[0x70] = 1
-        self.assertTrue(same_but_for_checksums(checksum, original))
-        self.assertFalse(same_but_for_checksums(other, original))
-        self.assertFalse(same_but_for_checksums(original[:-1], original))
+    def test_checksums(self):
+        self.assertEqual(crc16(b"123456789"), 0x4B37)       # the published check value of this CRC
+        original = bytearray(0x9000)
+        original[0x6C:0x6E] = b"\x12\x34"
+        original[0x15E:0x160] = crc16(original[:0x15E]).to_bytes(2, "little")
+
+        rom = bytearray(0x9000)
+        self.assertTrue(fill_in_checksums(rom, original))
+        self.assertEqual(rom, original)
+
+        changed = bytearray(0x9000)
+        changed[0x4000] = 1
+        self.assertFalse(fill_in_checksums(changed, original))
+        self.assertEqual(changed[0x6C:0x6E], bytes(2))
 
 
 if __name__ == "__main__":

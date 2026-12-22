@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import sys
+import shlex
 from pathlib import Path
 
 from kiloflop.errors import run
@@ -65,9 +65,10 @@ def main() -> None:
     arguments.add_argument("compiler", type=Path, help="the folder of the compiler's version")
     arguments.add_argument("source", type=Path)
     arguments.add_argument("target", type=Path)
+    arguments.add_argument("--flags", type=Path, help="a file with the compiler's own flags")
     arguments.add_argument("--data", type=Path, help="the folder a .s file names binaries from")
-    separator = sys.argv.index("--")                                # the compiler's own flags come after it
-    options, flags = arguments.parse_args(sys.argv[1:separator]), sys.argv[separator + 1:]
+    options = arguments.parse_args()
+    flags = shlex.split(options.flags.read_text(encoding="utf-8"))
     if options.source.suffix == ".s":
         assemble(options.compiler, options.source, options.target, flags, options.data)
     else:

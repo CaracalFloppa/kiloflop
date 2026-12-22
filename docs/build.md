@@ -1,19 +1,25 @@
 # How the build works
 
-## What must be in place
+## What the build reads
 
-| Path in the game's repository | What it is |
+The game's repository holds its source and three kinds of settings: `kiloflop.toml`, `libraries.toml`
+([config.md](config.md)), and the files of [ds-decomp](https://github.com/AetiasHax/ds-decomp) (dsd), which say what is
+at each address of the game. `kiloflop setup` puts the rest in place:
+
+| Path | What it is |
 | --- | --- |
-| `kiloflop.toml`, `libraries.toml` | The game's settings: [config.md](config.md) |
-| dsd's config folder | What is at each address of the game, in the files of [ds-decomp](https://github.com/AetiasHax/ds-decomp) (dsd) |
 | The ROM | Your own dump of the game, at the path `kiloflop.toml` gives |
-| The unpacked ROM | What `dsd rom extract --rom ROM --output-path FOLDER` writes, at the path dsd's config gives |
+| The unpacked ROM | What `dsd rom extract` makes of it, at the path dsd's config gives |
 | `toolchain/dsd` | dsd |
-| `toolchain/wibo` | [wibo](https://github.com/decompals/wibo) 1.3 or later, which runs the compiler. Windows does not need it |
-| `toolchain/mwccarm/VERSION/` | One folder for each version of the compiler, such as `2.0/sp1p5`, with its `.exe` and `.dll` files |
+| `toolchain/wibo` | [wibo](https://github.com/decompals/wibo), which runs the compiler. Windows doesn't need it |
+| `toolchain/objdiff-cli` | The part of [objdiff](https://github.com/encounter/objdiff) that `kiloflop diff` uses |
+| `toolchain/mwccarm/VERSION/` | One folder for each version of the compiler, such as `2.0/sp1p5` |
+| `vendor/LIBRARY/` | The public source of each library in `libraries.toml` |
+| Some files in `src/` and elsewhere | Library files that the repository has only a recipe for: [config.md](config.md#library-files-that-are-not-in-the-repository) |
+| `build.ninja` | The list of all steps. From then on, `ninja` writes it again itself when the config changes |
 
-`kiloflop graph` then writes `build.ninja`. You need that command once: from then on, `ninja` runs it itself when the
-config changes.
+Every download is pinned. `setup/downloads.toml` has the SHA-256 of each program, and `libraries.toml` the commit of
+each library. Setup never changes a folder it didn't make itself.
 
 All output goes to `build/`.
 
@@ -89,8 +95,9 @@ A new part of Kiloflop needs to know three things:
 - `Game.find()` in `game.py` gives the game's settings. `Game.modules` lists the modules with their dsd files.
 - `linked_files(game.modules)` in `build/place.py` lists every part of every source: its module, its addresses and the
   object it becomes. `read_delinks` and `read_symbols` in `formats/dsd.py` read the files themselves.
-- `write_graph` in `graph.py`, here in Kiloflop, is where steps are added. A game can't add its own. A step is a Python module with a `main()`, an `argparse`
-  command line, and a `ninja.rule` and `ninja.edge` in the graph. The edge must name every file the step reads.
+- `write_graph` in `graph.py`, here in Kiloflop, is where steps are added. A game can't add its own. A step is a Python
+  module with a `main()`, an `argparse` command line, and a `ninja.rule` and `ninja.edge` in the graph. The edge must
+  name every file the step reads.
 
 These outputs may be relied on:
 

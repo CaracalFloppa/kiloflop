@@ -11,20 +11,35 @@ from pathlib import Path
 
 from kiloflop.errors import run
 from kiloflop.game import Game
-from kiloflop.tools import dsd_path, run_dsd
+from kiloflop.tools import dsd_path, run_program
 
-# Two checksums in the header. The first is of the start of the program as the cartridge sends it, encrypted, which
-# takes keys from the console to compute. dsd writes 0 there, and the second one is of the header with that in it.
-CHECKSUMS = ((0x6C, 0x6E), (0x15E, 0x160))
+# The start of the program, which a cartridge sends encrypted, and the two checksums in the ROM's header.
+SECURE_AREA = slice(0x4000, 0x8000)
+SECURE_AREA_CHECKSUM = slice(0x6C, 0x6E)
+HEADER_CHECKSUM = slice(0x15E, 0x160)
 
 
-def same_but_for_checksums(built: bytes, original: bytes) -> bool:
-    start = 0
-    for first, end in CHECKSUMS:
-        if built[start:first] != original[start:first]:
-            return False
-        start = end
-    return built[start:] == original[start:]
+def fill_in_checksums(rom: bytearray, original: bytes) -> bool:
+    """Write the header's checksums, or return False if that isn't possible.
+
+    The first one is of the secure area in its encrypted form, and encrypting takes keys from the console. dsd leaves
+    it 0. While the secure area is the original's, so is its checksum.
+    """
+    if rom[SECURE_AREA] != original[SECURE_AREA]:
+        return False
+    rom[SECURE_AREA_CHECKSUM] = original[SECURE_AREA_CHECKSUM]
+    rom[HEADER_CHECKSUM] = crc16(rom[:HEADER_CHECKSUM.start]).to_bytes(2, "little")
+    return True
+
+
+def crc16(contents: bytes) -> int:
+    """The CRC-16 the DS uses: polynomial 0x8005 with the bits in reverse order, starting from 0xFFFF."""
+    checksum = 0xFFFF
+    for byte in contents:
+        checksum ^= byte
+        for _ in range(8):
+            checksum = checksum >> 1 ^ (0xA001 if checksum & 1 else 0)
+    return checksum
 
 
 def main() -> None:
@@ -34,17 +49,24 @@ def main() -> None:
     game = Game.load(Path.cwd())
     dsd = dsd_path(game.toolchain)
     link = game.build / "link"
-    run_dsd(dsd, "rom", "config", "--elf", link / "game.elf", "--config", link / "config" / "config.yaml")
+    run_program(dsd, "rom", "config", "--elf", link / "game.elf", "--config", link / "config" / "config.yaml")
     config = link / "build" / "rom_config.yaml"
     if game.arm7:
         text = re.sub(r"^arm7_bin: .*$", "arm7_bin: ../../arm7/arm7.bin", config.read_text(encoding="utf-8"),
                       flags=re.M)
         config.write_text(text, encoding="utf-8", newline="\n")
-    run_dsd(dsd, "rom", "build", "--config", config, "--rom", rom)
-    if same_but_for_checksums(rom.read_bytes(), game.read_rom()):
-        print(f"{rom} is the original game, byte for byte (only the header's checksums are not filled in).")
-    else:
+    run_program(dsd, "rom", "build", "--config", config, "--rom", rom)
+
+    contents, original = bytearray(rom.read_bytes()), game.read_rom()
+    has_checksums = fill_in_checksums(contents, original)
+    rom.write_bytes(contents)
+    if contents == original:
+        print(f"{rom} is the original game, byte for byte.")
+    elif has_checksums:
         print(f"{rom} differs from the original game.")
+    else:
+        print(f"{rom} differs from the original game. Its first 16 KB do too, so the header has no checksum for them. "
+              "Emulators and flash cards don't need it.")
 
 
 if __name__ == "__main__":

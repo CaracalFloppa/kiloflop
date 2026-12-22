@@ -14,11 +14,18 @@
              second CPU
     rom      pack the modules into a ROM                          `ninja rom`
 
-A step is a rule (the command) and one or more edges (its files). Each command is a module of
-`kiloflop.build`. All output goes to `build/`.
+Each step is a module of `kiloflop.build`. All output goes to `build/`.
+
+In ninja's terms, a step is a *rule*, which is its command, and one or more *edges*, each of which says what files the
+command reads and writes. Before you change a step, know this about ninja:
+
+- It runs an edge when an input is newer than an output, when an output is missing, or when the command changed.
+- So an edge must name every file its command reads. A forgotten one means that a change goes unnoticed.
+- With `restat`, a command may leave an output as it was, and then nothing after it runs.
 """
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import sys
@@ -26,7 +33,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from kiloflop.build import arm7
-from kiloflop.build.place import linked_files
+from kiloflop.build.place import LinkedFile, linked_files
 from kiloflop.errors import UserError
 from kiloflop.files import write_if_changed
 from kiloflop.game import GAME_FILE, LIBRARIES_FILE, CompileSettings, Game
@@ -48,7 +55,8 @@ class NinjaFile:
 
     def edge(self, outputs: list[str], rule: str, inputs: list[str], also_reads: list[str] | None = None,
              **variables: str) -> None:
-        """Say that `rule` makes `outputs` from `inputs`. It runs again when a file in `also_reads` changes too."""
+        """Say that `rule` makes `outputs` from `inputs`. The command can name `inputs` as `$in`. It doesn't name the
+        files in `also_reads`, but runs again when one of them changes."""
         line = f"build {self.paths(outputs)}: {rule} {self.paths(inputs)}"
         if also_reads:
             line += f" | {self.paths(also_reads)}"
@@ -65,7 +73,7 @@ def step(name: str) -> list[str]:
     return [quote(sys.executable), "-m", f"kiloflop.build.{name}"]
 
 
-def step_files(*names: str) -> list[str]:
+def step_code(*names: str) -> list[str]:
     """The files of a step's own code: a new version of Kiloflop runs the step again."""
     package = Path(__file__).parent
     return [(package / f"{name}.py").as_posix() for name in names]
@@ -74,108 +82,127 @@ def step_files(*names: str) -> list[str]:
 def write_graph(game: Game) -> None:
     ninja = NinjaFile()
     files = linked_files(game.modules)
-    config = [path.relative_to(game.root).as_posix() for path in
-              [game.dsd_config, *(path for module in game.modules for path in (module.delinks, module.symbols))]]
-    relocations = [path.replace("symbols.txt", "relocs.txt") for path in config if path.endswith("symbols.txt")]
-    settings = [name for name in (GAME_FILE, LIBRARIES_FILE) if (game.root / name).is_file()]
+    check_exceptions(game, files)
 
-    # This file itself. ninja runs this step first and starts over with the new graph.
+    def path(file: Path) -> str:
+        return Path(os.path.relpath(file, game.root)).as_posix()
+
+    # What the user or dsd wrote, and the steps read.
+    settings = [name for name in (GAME_FILE, LIBRARIES_FILE) if (game.root / name).is_file()]
+    layout = [path(game.dsd_config), *(path(module.delinks) for module in game.modules)]
+    symbols = [path(module.symbols) for module in game.modules]
+    relocations = [path(module.relocations) for module in game.modules]
+    arm7_layout = [path(game.arm7.layout)] if game.arm7 else []
+    unpacked_rom = path(game.extracted_rom)
+    dsd = path(installed(dsd_path(game.toolchain)))
+
+    # This file itself. ninja runs this step first and starts over with the new graph. `generator` tells it that a
+    # changed command, such as another path to Python, is no reason to do so.
     ninja.rule("graph", [quote(sys.executable), "-m", "kiloflop", "graph"], "Write build.ninja", generator="1",
                restat="1")
-    arm7_layout = [game.arm7.layout.relative_to(game.root).as_posix()] if game.arm7 else []
-    ninja.edge(["build.ninja"], "graph", [*settings, *(path for path in config if not path.endswith("symbols.txt"))],
-               [*arm7_layout, *step_files("graph", "game", "build/place", "build/arm7", "formats/dsd")])
+    ninja.edge(["build.ninja"], "graph", [*settings, *layout],
+               [*arm7_layout, *step_code("graph", "game", "build/place", "build/arm7", "formats/dsd")])
 
-    # place
-    parts = defaultdict(list)
+    # place. delinks.txt marks a source `complete` when it has all of its code: only then is it built from source.
+    # A source gives several objects when it is in several places.
+    objects = defaultdict(list)
     for file in files:
         if file.entry.complete:
-            parts[file.entry.source].append(f"build/link/{file.object_path}")
-    for rule in game.exceptions:
-        if not any(rule.matching_pattern(file.entry.source) for file in files):
-            raise UserError(f"An [[exception]] in {GAME_FILE} is for {', '.join(rule.files)}, but the game has no such "
-                            "source.", "Correct the path, or take the exception out.")
-    plans = {source: f"build/plan/{source}.json" for source in parts}
+            objects[file.entry.source].append(f"build/link/{file.object_path}")
+    plans = {source: f"build/plan/{source}.json" for source in objects}
+    names_elsewhere = "build/plan/names_elsewhere.json"
     link_config = ["build/link/config/config.yaml",
                    *(f"build/link/config/{module.name}.delinks.txt" for module in game.modules)]
     ninja.rule("place", step("place"), "Place every source's code and data", restat="1")
-    ninja.edge(["build/plan/names_elsewhere.json", *link_config, *plans.values()], "place", [*settings, *config],
-               step_files("build/place", "game", "formats/dsd"))
+    ninja.edge([names_elsewhere, *link_config, *plans.values()], "place", [*settings, *layout, *symbols],
+               step_code("build/place", "game", "formats/dsd"))
 
-    # compile
-    extracted = game.extracted_rom.relative_to(game.root).as_posix()
-    ninja.rule("compile", [*step("compile"), "$compiler $in $out --data", quote(f"{extracted}/.."), "-- $flags"],
-               "Compile $in", depfile="$object.d", deps="gcc")
-    for source in parts:
+    # compile. ninja writes the flags to a file and passes its name: a failed command is then short enough to read.
+    # The step lists the headers it found in $stem.d, and ninja remembers them as inputs.
+    binaries_from = quote(f"{unpacked_rom}/..")
+    ninja.rule("compile", [*step("compile"), "$compiler $in $out --flags $stem.flags --data", binaries_from],
+               "Compile $in", rspfile="$stem.flags", rspfile_content="$flags", depfile="$stem.d", deps="gcc")
+    for source in objects:
         compile_edge(ninja, game, source, f"build/obj/{source}", game.compile_settings(source))
 
     # fit
-    ninja.rule("fit", [*step("fit"), "$source $in build/plan/names_elsewhere.json build/link"], "Fit $source",
-               restat="1")
-    for source, objects in parts.items():
-        ninja.edge(objects, "fit", [f"build/obj/{source}.o", plans[source]],
-                   ["build/plan/names_elsewhere.json", *step_files("build/fit", "formats/elf")], source=quote(source))
+    ninja.rule("fit", [*step("fit"), f"$source $in {names_elsewhere} build/link"], "Fit $source", restat="1")
+    for source, fitted in objects.items():
+        ninja.edge(fitted, "fit", [f"build/obj/{source}.o", plans[source]],
+                   [names_elsewhere, *step_code("build/fit", "formats/elf")], source=quote(source))
 
     # split
-    dsd = installed(dsd_path(game.toolchain)).relative_to(game.root)
-    ninja.rule("split", [*step("split"), quote(dsd.as_posix()), "$in $out"], "Split the ROM")
+    ninja.rule("split", [*step("split"), quote(dsd), "$in $out"], "Split the ROM")
     ninja.edge(["build/link/delinks.stamp"], "split", link_config[:1],
-               [*link_config[1:], *config, *relocations, f"{extracted}/config.yaml"])
+               [dsd, *link_config[1:], *symbols, *relocations, f"{unpacked_rom}/config.yaml",
+                *step_code("build/split")])
 
     # script
     script = ["build/link/arm9.lcf", "build/link/objects.txt"]
     ninja.rule("script", step("script"), "Write the linker script")
-    ninja.edge(script, "script", link_config, [*settings, *config, *step_files("build/script", "build/place", "game")])
+    ninja.edge(script, "script", link_config,
+               [dsd, *settings, *layout, *symbols, *step_code("build/script", "build/place", "game")])
 
     # link
-    ninja.rule("link", step("link"), "Link the game")
-    objects = [path for paths in parts.values() for path in paths]
     program = "build/link/game.elf"
     binaries = [f"build/link/build/{module.binary.name}" for module in game.modules]
-    ninja.edge([program, *binaries], "link", ["build/link/delinks.stamp", *script, *objects],
-               [*settings, *step_files("build/link", "game")])
+    linker = path(game.toolchain / "mwccarm" / game.linker / "mwldarm.exe")
+    ninja.rule("link", step("link"), "Link the game")
+    ninja.edge([program, *binaries], "link",
+               ["build/link/delinks.stamp", *script, *(each for fitted in objects.values() for each in fitted)],
+               [linker, *settings, *step_code("build/link", "game")])
 
     # compare
     ninja.rule("compare", [*step("compare"), "$out"], "Compare with the ROM")
-    ninja.edge(["build/compare.stamp"], "compare", [program], [*config, *step_files("build/compare")])
+    ninja.edge(["build/compare.stamp"], "compare", [program], [*layout, *symbols, *step_code("build/compare")])
     defaults = ["build/compare.stamp"]
 
     # arm7
     arm7_program = []
     if game.arm7:
         arm7_program = ["build/arm7/arm7.bin"]
-        layout = arm7.read_layout(game.arm7.layout)
-        for source in layout.sources:
+        contents = arm7.read_layout(game.arm7.layout)
+        for source in contents.sources:
             compile_edge(ninja, game, source, f"build/arm7/{arm7.object_stem(source)}",
                          game.arm7.compile_settings(source))
         ninja.rule("arm7", step("arm7"), "Link the ARM7 program and compare it with the ROM's")
         ninja.edge(arm7_program, "arm7",
-                   [f"build/arm7/{arm7.object_stem(source)}.o" for source in layout.sources],
-                   [*settings, *arm7_layout, *layout.libraries, *step_files("build/arm7")])
+                   [f"build/arm7/{arm7.object_stem(source)}.o" for source in contents.sources],
+                   [*settings, *arm7_layout, *contents.libraries, *step_code("build/arm7")])
         defaults += arm7_program
 
     # rom
     rom = f"build/{game.name}.nds"
     ninja.rule("rom", [*step("rom"), "$out"], "Pack $out")
-    ninja.edge([rom], "rom", [program, *arm7_program], [f"{extracted}/config.yaml", *step_files("build/rom")])
-    ninja.edge(["rom"], "phony", [rom])
+    ninja.edge([rom], "rom", [program, *arm7_program], [dsd, f"{unpacked_rom}/config.yaml", *step_code("build/rom")])
+    ninja.edge(["rom"], "phony", [rom])                 # a short name for it: `ninja rom`
 
     ninja.lines += ["", f"default {' '.join(defaults)}", ""]
     write_if_changed(game.root / "build.ninja", "\n".join(ninja.lines))
 
 
+def check_exceptions(game: Game, files: list[LinkedFile]) -> None:
+    for rule in game.exceptions:
+        if not any(rule.matching_pattern(file.entry.source) for file in files):
+            raise UserError(f"An [[exception]] in {GAME_FILE} is for {', '.join(rule.files)}, but the game has no such "
+                            "source.", "Correct the path, or take the exception out.")
+
+
 def compile_edge(ninja: NinjaFile, game: Game, source: str, stem: str, settings: CompileSettings) -> None:
     if not (game.root / source).is_file():
         raise UserError(f"{source} is listed in the game's config, but there is no such file.",
-                        "Add the file, or take its entry out of delinks.txt.")
+                        "If it belongs to a library, run `kiloflop setup`. If not, add the file, or take its entry "
+                        "out of delinks.txt.")
     if not settings.compiler:
         raise UserError(f"No rule in {GAME_FILE} says how to compile {source}.", "Add one: see docs/config.md.")
     compiler = f"toolchain/mwccarm/{settings.compiler}"
-    if not (game.root / compiler).is_dir():
-        raise UserError(f"{source} needs the compiler {settings.compiler}, but {compiler} does not exist.",
-                        f"Check the version in {GAME_FILE}, or put the compiler there.")
-    ninja.edge([f"{stem}.o"], "compile", [source], step_files("build/compile"),
-               compiler=compiler, flags=" ".join(quote(flag) for flag in settings.flags), object=stem)
+    program = f"{compiler}/{'mwasmarm' if source.endswith('.s') else 'mwccarm'}.exe"
+    if not (game.root / program).is_file():
+        raise UserError(f"{source} needs the compiler {settings.compiler}, but {program} does not exist.",
+                        "Run `kiloflop setup` to get the compilers. If you have them, check the version in "
+                        f"{GAME_FILE}.")
+    ninja.edge([f"{stem}.o"], "compile", [source], [program, *step_code("build/compile")],
+               compiler=compiler, flags=shlex.join(settings.flags).replace("$", "$$"), stem=stem)
 
 
 def quote(argument: str) -> str:

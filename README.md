@@ -8,19 +8,25 @@ A game's repository holds its source and its config. Kiloflop holds everything t
 
 ## Build a game
 
-In the game's repository, with Python 3.11 or later:
+You need Python 3.11 or later, git, and your own dump of the game, on Linux or Windows. In the game's repository:
 
 ```
-pip install kiloflop        # the game's requirements.txt names the version to use
-kiloflop graph              # writes build.ninja, the list of all steps
-ninja                       # builds the game and compares it with the ROM
+python -m venv .venv && . .venv/bin/activate        # Windows: python -m venv .venv, then .venv\Scripts\activate
+pip install -r requirements.txt                     # Kiloflop, in the version this game uses, and ninja
+kiloflop setup path/to/your/dump.nds                # the compilers, the libraries' sources, the unpacked ROM
+ninja                                               # builds the game and compares it with the ROM
 ```
 
-`ninja` ends without an error when every byte matches. Change a function and run it again: it takes a few seconds, because
-only what depends on your change is built again. `ninja rom` packs `build/<game>.nds`, which also works for a game you
-have changed on purpose.
+`ninja` ends without an error when every byte matches. Change a function and run it again: it takes a few seconds,
+because only what depends on your change is built again.
 
-[docs/build.md](docs/build.md) says what must be in place first.
+| Command | What it does |
+| --- | --- |
+| `ninja` | Builds the game and compares it with the ROM |
+| `ninja rom` | Packs `build/<game>.nds`, also when you have changed the game on purpose |
+| `kiloflop diff FILE [FUNCTION]` | Shows how a source, or one function of it, differs from the original |
+| `kiloflop setup [ROM]` | Gets what is missing or out of date. Safe to run again at any time |
+| `kiloflop library FILE` | Records a change you made to a library's file: [docs/config.md](docs/config.md) |
 
 ## Read the code
 
@@ -39,7 +45,8 @@ Start with `kiloflop/graph.py`: it names every step of the build in order. Then 
 | | `build/rom.py` | Packs the ROM |
 
 They use `game.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/` (dsd's text files and
-object files).
+object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order, the way `graph.py`
+does for the build, and `diff.py` is `kiloflop diff`.
 
 - [docs/build.md](docs/build.md): what the build needs, and the way of one function from source to ROM
 - [docs/config.md](docs/config.md): every setting of a game

@@ -1,0 +1,128 @@
+"""`kiloflop diff`: compare a source, or one function of it, with the original, in the terminal.
+
+objdiff does the comparing, with the same two objects its window shows: yours as `fit.py` wrote it, and the original as
+dsd cut it from the ROM. ninja brings both up to date first. That works while the game doesn't link, too.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from kiloflop.build.place import linked_files
+from kiloflop.errors import UserError
+from kiloflop.game import Game
+from kiloflop.tools import program_path, run_program
+
+CONTEXT = 3                             # how many equal instructions to show around a difference
+WIDTH = 46                              # of the original's column
+
+
+def show_diff(game: Game, source: Path, function: str | None) -> None:
+    name = game.path_inside(source)
+    parts = [file for file in linked_files(game.modules) if file.entry.source == name]
+    if not parts:
+        raise UserError(f"{name} is not a source of the game: no delinks.txt lists it.")
+    if not all(file.entry.complete for file in parts):
+        raise UserError(f"{name} is not marked `complete` in delinks.txt, so it is not compiled.")
+    objects = [f"build/link/{file.object_path}" for file in parts]
+    bring_up_to_date(game, [*objects, "build/link/delinks.stamp"])
+
+    pairs, data = [], []
+    for file, object_path in zip(parts, objects, strict=True):
+        original = f"build/link/delinks/{file.object_path}"
+        result = json.loads(run_program(program_path(game.toolchain, "objdiff-cli"), "diff", "-1", original, "-2",
+                                        object_path, "--format", "json", "--output", "-", folder=game.root))
+        pairs += function_pairs(result)
+        data += [f"{shown_percent(section):>7}  data in {section['name']}" for section in result["left"]["sections"]
+                 if section.get("kind") in ("SECTION_DATA", "SECTION_BSS") and percent(section) < 100]
+    if function is None:
+        print(summary(name, pairs, data))
+    else:
+        print("\n\n".join(function_listing(*pair) for pair in chosen(pairs, function, name)))
+
+
+def bring_up_to_date(game: Game, outputs: list[str]) -> None:
+    ninja = subprocess.run([sys.executable, "-m", "ninja", "--quiet", *outputs], cwd=game.root, capture_output=True,
+                           text=True, errors="replace")
+    if ninja.returncode:
+        raise UserError((ninja.stdout + ninja.stderr).strip())
+
+
+def function_pairs(result: dict) -> list[tuple[dict | None, dict | None]]:
+    """The original's functions, each with yours, and then those that only yours has."""
+    original, yours = (result[side]["symbols"] for side in ("left", "right"))
+    pairs = [(symbol, yours[symbol["target_symbol"]] if "target_symbol" in symbol else None)
+             for symbol in original if is_function(symbol)]
+    return pairs + [(None, symbol) for symbol in yours if is_function(symbol) and "target_symbol" not in symbol]
+
+
+def is_function(symbol: dict) -> bool:
+    return symbol.get("kind") == "SYMBOL_FUNCTION" and int(symbol.get("size", 0)) > 0
+
+
+def summary(name: str, pairs: list, data: list[str]) -> str:
+    different = [pair for pair in pairs if None in pair or percent(pair[0]) < 100]
+    if not different and not data:
+        return f"{name} matches: {len(pairs)} functions and all data."
+    lines = [f"{name}: {len(pairs) - len(different)} of {len(pairs)} functions match."]
+    for original, yours in different:
+        what = "  not in yours" if yours is None else "  not in the ROM" if original is None else ""
+        lines.append(f"{shown_percent(original or yours):>7}  {readable(original or yours)}{what}")
+    return "\n".join([*lines, *data, f"See one: kiloflop diff {name} FUNCTION"])
+
+
+def chosen(pairs: list, wanted: str, name: str) -> list:
+    """The functions the user means: those of exactly this name, or else all that have it in theirs."""
+    names = [{symbol["name"], readable(symbol), readable(symbol).partition("(")[0]}
+             for symbol in (original or yours for original, yours in pairs)]
+    found = [pair for pair, own in zip(pairs, names, strict=True) if wanted in own]
+    found = found or [pair for pair, own in zip(pairs, names, strict=True) if any(wanted in each for each in own)]
+    if not found:
+        raise UserError(f"{name} has no function with {wanted} in its name.", f"List them: kiloflop diff {name}")
+    return found
+
+
+def function_listing(original: dict | None, yours: dict | None) -> str:
+    """Both versions side by side, with the places that differ and a few instructions around each."""
+    title = readable(original or yours)
+    if original is None or yours is None:
+        return f"{title} is only in {'the ROM' if yours is None else 'yours'}."
+    if percent(original) == 100:
+        return f"{title} matches."
+    rows = list(zip(original["instructions"], yours["instructions"], strict=True))
+    different = [index for index, (left, right) in enumerate(rows) if "diff_kind" in left or "diff_kind" in right]
+    lines = [f"{title}   {shown_percent(original)} the same", f"  {'the ROM':<{WIDTH}}  yours"]
+    last = -1
+    for index in sorted({near for place in different for near in range(place - CONTEXT, place + CONTEXT + 1)}):
+        if not 0 <= index < len(rows):
+            continue
+        if index != last + 1:
+            lines.append("  ...")
+        left, right = (instruction(row, symbol) for row, symbol in zip(rows[index], (original, yours), strict=True))
+        mark = " " if index not in different else ">" if not left else "<" if not right else "|"
+        lines.append(f"  {left:<{WIDTH}}{mark} {right}".rstrip())
+        last = index
+    return "\n".join(lines)
+
+
+def instruction(row: dict, function: dict) -> str:
+    """One instruction, after its distance from the start of the function. Empty where the other side has one more."""
+    if "instruction" not in row:
+        return ""
+    offset = int(row["instruction"].get("address", 0)) - int(function.get("address", 0))
+    return f"{offset:4x}  {row['instruction']['formatted']}"
+
+
+def readable(symbol: dict) -> str:
+    return symbol.get("demangled_name", symbol["name"])
+
+
+def percent(item: dict) -> float:
+    return item.get("match_percent", 0)
+
+
+def shown_percent(item: dict) -> str:
+    """Rounded down: only a real match says 100%."""
+    return f"{int(percent(item) * 100) / 100:g}%"

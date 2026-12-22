@@ -2,7 +2,20 @@
 
 dsd's config says which addresses belong to each source, and what is at each address. This step turns that into one
 small plan per source, `build/plan/<source>.json`, and rewrites a plan only when it changes. Editing a line of
-`symbols.txt` therefore rebuilds the one object it is about.
+`symbols.txt` therefore rebuilds the one object it is about. This is the plan of a small one:
+
+    {
+      "keep_new": true,                     keep functions that symbols.txt doesn't name yet
+      "startup_sections": [],               what the SDK wants next to its start-up code: see script.py
+      "objects": [{                         one for each entry in delinks.txt
+        "object": "src/farm/chicken.o",
+        "module": "ov002",
+        "ranges": [{"compiled": ".text",    what the compiler calls such a section
+                    "linked": ".text",      what the linker script calls it: .rodata may be .rodata.first there
+                    "start": 35205080, "end": 35205228}],
+        "symbols": [[35205080, "_ZN7Chicken3layEv", "global"], ...]
+      }]
+    }
 
 It also writes the copy of dsd's config that the link reads, in `build/link/config/`. The linker tells objects apart
 by file name alone, so in that copy no two files share a name.

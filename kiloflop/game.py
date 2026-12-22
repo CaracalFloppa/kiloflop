@@ -67,6 +67,18 @@ def settings_for(source: str, rules: tuple[CompileRule, ...]) -> CompileSettings
 
 
 @dataclass(frozen=True)
+class Library:
+    """A library the game was linked with, and where `kiloflop setup` gets its source."""
+    name: str                           # its folder in vendor/
+    repository: str
+    commit: str
+    folder: str                         # the part of the repository that is the library, "" for all of it
+    sparse: tuple[str, ...]             # which files to fetch, as git's sparse-checkout patterns
+    generate: tuple[str, ...]           # a Python script of the library, with its arguments, that writes a header
+    sources: Path | None                # how files of the game are made from the library's: see setup/sources.py
+
+
+@dataclass(frozen=True)
 class StartupSection:
     """A section the SDK places in the block right after its start-up code, whichever module its file is in."""
     source: str
@@ -104,6 +116,7 @@ class Game:
     arm7: Arm7 | None
     compile_rules: tuple[CompileRule, ...]
     exceptions: tuple[CompileRule, ...]     # those of compile_rules that are for certain files of this game
+    libraries: tuple[Library, ...]          # those with a public source
 
     @classmethod
     def find(cls, start: Path | None = None) -> Game:
@@ -145,25 +158,38 @@ class Game:
                 arm7=arm7 and Arm7(root / arm7["layout"], arm7["linker"], tuple(arm7["link_flags"]),
                                    arm7["irq_stack_size"], arm7["system_stack_size"],
                                    tuple(rule(table) for table in arm7["build"])),
-                compile_rules=(*rules, *exceptions), exceptions=tuple(exceptions))
+                compile_rules=(*rules, *exceptions), exceptions=tuple(exceptions),
+                libraries=tuple(Library(row["name"], row["repository"], row["commit"], row.get("folder", ""),
+                                        tuple(row.get("sparse", ())), tuple(row.get("generate", ())),
+                                        root / row["sources"] if "sources" in row else None)
+                                for row in libraries.get("library", ()) if "repository" in row))
         except KeyError as missing:
             raise UserError(f"{GAME_FILE} or {LIBRARIES_FILE} lacks the setting {missing}.",
                             "Kiloflop's docs/config.md describes every setting.") from None
+
+    def path_inside(self, path: Path) -> str:
+        """A path the user typed, relative to the game's folder and with forward slashes, as the config has it."""
+        absolute = Path(os.path.abspath(path))
+        if not absolute.is_relative_to(self.root):
+            raise UserError(f"{path} is not inside {self.root}.")
+        return absolute.relative_to(self.root).as_posix()
 
     @property
     def modules(self) -> list[Module]:
         return read_modules(self.dsd_config)
 
-    def read_rom(self) -> bytes:
-        """The original ROM, if it is the right one."""
-        name = self.rom.relative_to(self.root)
-        if not self.rom.is_file():
-            raise UserError(f"{name} does not exist.", f"Put your own dump of {self.title} there.")
-        contents = self.rom.read_bytes()
+    def read_rom(self, dump: Path | None = None) -> bytes:
+        """The original ROM, from the game's folder or from another file, if it is the right one."""
+        dump = dump or self.rom
+        if not dump.is_file():
+            raise UserError(f"There is no ROM at {dump}.",
+                            f"Run `kiloflop setup PATH` with the path of your own dump of {self.title}.")
+        contents = dump.read_bytes()
         if (sha1 := hashlib.sha1(contents).hexdigest()) != self.rom_sha1:
-            raise UserError(f"{name} is not the ROM this project was made from.\n"
+            raise UserError(f"{dump} is not the ROM this project was made from.\n"
                             f"  SHA-1 wanted: {self.rom_sha1}\n  SHA-1 found:  {sha1}",
-                            "It may be another region or release, or a changed or trimmed copy.")
+                            f"You need {self.title}, dumped from the cartridge. Yours may be another region or "
+                            "release, or a changed, trimmed or zipped copy.")
         return contents
 
     @property

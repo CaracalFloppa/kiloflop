@@ -13,7 +13,7 @@ from kiloflop.build.place import linked_files
 from kiloflop.errors import run
 from kiloflop.formats.dsd import read_delinks, read_symbols
 from kiloflop.game import Game
-from kiloflop.tools import dsd_path, run_dsd
+from kiloflop.tools import dsd_path, run_program
 
 # What NitroSDK's own linker script defines and its code reads. ARM9 is the main program, ITCM and DTCM are the CPU's
 # fast memories, which the start-up code fills, and an arena is the free memory after a module.
@@ -85,7 +85,9 @@ def place_startup_sections(script: str, game: Game) -> str:
     """Put the sections `[[link.startup]]` lists after the code of the first file in that list."""
     if not game.startup:
         return script
-    objects = {file.entry.source: PurePosixPath(file.object_path).name for file in linked_files(game.modules)}
+    objects: dict[str, str] = {}
+    for file in linked_files(game.modules):
+        objects.setdefault(file.entry.source, PurePosixPath(file.object_path).name)     # fit.py puts them in the first
     lines = []
     for row in game.startup:
         if row.label:
@@ -107,7 +109,7 @@ def main() -> None:
     argparse.ArgumentParser(description="Write the linker script, build/link/arm9.lcf.").parse_args()
     game = Game.load(Path.cwd())
     folder = game.build / "link"
-    run_dsd(dsd_path(game.toolchain), "lcf", "--config-path", folder / "config" / "config.yaml")
+    run_program(dsd_path(game.toolchain), "lcf", "--config-path", folder / "config" / "config.yaml")
     for path, finished in ((folder / "arm9.lcf", lambda text: complete_script(text, game)),
                            (folder / "objects.txt", lambda text: object_list(text, folder))):
         path.write_text(finished(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
