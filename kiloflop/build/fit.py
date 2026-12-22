@@ -30,6 +30,7 @@ from kiloflop.formats.elf import (
     Section,
     Symbol,
     SymbolKind,
+    is_numbered,
     write_object,
 )
 
@@ -285,12 +286,6 @@ def kind_of(section: Section) -> str:
     """`.text` for any code that is called, else the section's own name."""
     is_code = section.flags & SHF_EXECUTE and section.name not in RUN_AT_START
     return CODE if is_code and not section.name.startswith(".dtcm") else section.name
-
-
-def is_numbered(name: str) -> bool:
-    """Whether the compiler made the name up: `@1234` for a string, `count$1234` for a variable that is static inside
-    a function. Any change to a header changes the number, so these are known by their place alone."""
-    return re.search(r"[@$]\d+$", name) is not None
 
 
 def align(address: int, alignment: int) -> int:

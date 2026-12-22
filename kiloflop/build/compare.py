@@ -3,18 +3,19 @@ from __future__ import annotations
 
 import argparse
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 from pathlib import Path
 
 from kiloflop.errors import UserError, run
 from kiloflop.formats.dsd import DelinkedFile, DsdSymbol, Module, read_delinks, read_symbols
-from kiloflop.formats.elf import ObjectFile
+from kiloflop.formats.elf import ObjectFile, is_numbered
 from kiloflop.game import Game
 
 SHOWN = 10                              # how many differences to list for a module
 
 
-@dataclass
+@dataclass(eq=False)
 class ModuleComparison:
     module: Module
     built: bytes
@@ -24,37 +25,52 @@ class ModuleComparison:
     files: list[DelinkedFile]
     start: int
 
-    def differences(self) -> list[str]:
-        """One entry a difference, the most telling kind only: a function of another size moves all that follows."""
-        missing = [symbol for symbol in self.symbols if symbol.name not in self.built_symbols]
+    def layout_differences(self) -> list[str]:
+        """What is missing or in the wrong place. The most telling kind only: a function of another size moves all
+        that follows it."""
+        present = [symbol for symbol in self.symbols if symbol.name in self.built_symbols]
+        missing = [symbol for symbol in self.symbols
+                   if symbol.name not in self.built_symbols and not is_numbered(symbol.name)]
         if missing:
             return [f"{self.describe(symbol)}\n    is in symbols.txt, but the build has nothing of that name"
                     for symbol in missing]
-        moved = [symbol for symbol in self.symbols if symbol.address not in self.built_symbols[symbol.name]]
-        if not moved:
-            return [f"{self.describe(symbol)}\n    has other contents, from 0x{address:08x}"
-                    for symbol, address in self.changed()]
-        resized = [symbol for symbol in self.symbols        # assembled functions have no size in the object
+        resized = [symbol for symbol in present             # assembled functions have no size in the object
                    if symbol.is_function and symbol.size not in (sizes := self.built_symbols[symbol.name].values())
                    and any(sizes)]
         if resized:
             return [f"{self.describe(symbol)}\n    {symbol.size} bytes in the ROM, "
                     f"{min(self.built_symbols[symbol.name].values())} in yours" for symbol in resized]
-        address = min(self.built_symbols[moved[0].name])
-        return [f"{self.describe(moved[0])}\n    is at 0x{address:08x} in yours. What comes before it has another "
-                "size, or another order"]
+        moved = next((symbol for symbol in present if symbol.address not in self.built_symbols[symbol.name]), None)
+        if moved is None or self.moved_as_a_whole():
+            return []
+        address = min(self.built_symbols[moved.name])
+        return [f"{self.describe(moved)}\n    is at 0x{address:08x} in yours. What comes before it has another size, "
+                "or another order"]
+
+    def moved_as_a_whole(self) -> bool:
+        """Whether nothing is wrong with the module but that another one before it in memory grew or shrank."""
+        distances = [{address - symbol.address for address in self.built_symbols[symbol.name]}
+                     for symbol in self.symbols if symbol.name in self.built_symbols]
+        return bool(distances and set.intersection(*distances) - {0})
+
+    def content_differences(self) -> list[str]:
+        if self.built == self.original:
+            return []
+        found = [f"{self.describe(symbol)}\n    has other contents, from 0x{address:08x}"
+                 for symbol, address in self.changed()]
+        return found or [f"  It has {len(self.built)} bytes, and the ROM's has {len(self.original)}."]
 
     def changed(self) -> list[tuple[DsdSymbol, int]]:
         """Each symbol with bytes of its own that differ, and the address of the first of them."""
-        found = []
+        different = [self.start + offset for offset, pair in enumerate(zip(self.built, self.original, strict=False))
+                     if pair[0] != pair[1]]
         symbols = [symbol for symbol in self.symbols if not symbol.is_label]
-        for symbol, following in zip(symbols, [*symbols[1:], None], strict=True):
-            first, end = symbol.address - self.start, following.address - self.start if following else len(self.built)
-            built, original = self.built[first:end], self.original[first:end]
-            if built != original:
-                pairs = enumerate(zip(built, original, strict=False))
-                found.append((symbol, symbol.address + next(index for index, pair in pairs if pair[0] != pair[1])))
-        return found
+        addresses = [symbol.address for symbol in symbols]
+        found = {}
+        for address in different:
+            symbol = symbols[max(bisect_right(addresses, address) - 1, 0)]
+            found.setdefault(symbol, address)
+        return list(found.items())
 
     def describe(self, symbol: DsdSymbol) -> str:
         source = next((file.source for file in self.files for area in file.ranges
@@ -85,37 +101,46 @@ def original_binary(game: Game, module: Module) -> Path:
     return game.extracted_rom / "arm9_overlays" / f"{module.name}.bin"
 
 
-def compare(game: Game) -> list[str]:
-    """A message for each module that differs."""
+def load(game: Game) -> list[ModuleComparison]:
     program = ObjectFile.read(game.build / "link" / "game.elf")
     built_symbols: dict[str, dict[str, dict[int, int]]] = {}
     for symbol in program.symbols:
         if symbol.section and symbol.is_named:
             built_symbols.setdefault(symbol.section.name, {}).setdefault(symbol.name, {})[symbol.offset] = symbol.size
 
-    messages = []
+    comparisons = []
     for module in game.modules:
-        built = (game.build / "link" / "build" / module.binary.name).read_bytes()
         sections, files = read_delinks(module.delinks)
-        symbols = sorted(read_symbols(module.symbols), key=lambda symbol: symbol.address)
-        section = "ARM9" if module.name == "main" else module.name.upper()
-        comparison = ModuleComparison(module, built, original_binary(game, module).read_bytes(),
-                                      built_symbols[section], symbols, files, min(area.start for area in sections))
-        names_match = all(symbol.address in comparison.built_symbols.get(symbol.name, {}) for symbol in symbols)
-        if comparison.built != comparison.original or not names_match:
-            differences = comparison.differences()
-            more = [f"  and {len(differences) - SHOWN} more"] if len(differences) > SHOWN else []
-            messages.append("\n".join([f"{module.name} differs from the ROM:", *differences[:SHOWN], *more]))
-    return messages
+        comparisons.append(ModuleComparison(
+            module, (game.build / "link" / "build" / module.binary.name).read_bytes(),
+            original_binary(game, module).read_bytes(),
+            built_symbols["ARM9" if module.name == "main" else module.name.upper()],
+            sorted(read_symbols(module.symbols), key=lambda symbol: symbol.address), files,
+            min(area.start for area in sections)))
+    return comparisons
+
+
+def report(comparisons: list[ModuleComparison]) -> str:
+    """What to look at first. One thing out of place changes every address that points past it, in all modules, so
+    differences in contents only mean something once the layout is right."""
+    differences = {comparison: found for comparison in comparisons if (found := comparison.layout_differences())}
+    advice = "Other differences are not shown: they can come from this one."
+    if not differences:
+        differences = {comparison: found for comparison in comparisons if (found := comparison.content_differences())}
+        advice = ""
+    messages = []
+    for comparison, found in differences.items():
+        more = [f"  and {len(found) - SHOWN} more"] if len(found) > SHOWN else []
+        messages.append("\n".join([f"{comparison.module.name} differs from the ROM:", *found[:SHOWN], *more]))
+    return "\n\n".join([*messages, advice]).rstrip()
 
 
 def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("stamp", type=Path, help="a file to touch when everything matches")
     options = arguments.parse_args()
-    messages = compare(Game.load(Path.cwd()))
-    if messages:
-        raise UserError("\n\n".join(messages))
+    if differences := report(load(Game.load(Path.cwd()))):
+        raise UserError(differences)
     options.stamp.touch()
 
 

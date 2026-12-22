@@ -70,14 +70,14 @@ def make_room_to_grow(script: str, game: Game) -> str:
     main = next(module for module in game.modules if module.name == "main")
     main_end = (max(area.end for area in read_delinks(main.delinks)[0]) + 31) // 32 * 32
     script = script.replace(f"ORIGIN = 0x{main_end:08x}", "ORIGIN = AFTER(ARM9)")
-    script = re.sub(r"^( +)(\w+_BSS_END = \.;)$", r"\1. = ALIGN(32);\n\1\2", script, flags=re.M)
 
     def new_sections(line: re.Match) -> str:
         indent, module, kind = line[1], line[2], line[3].lower()
         name = "main" if module == "ARM9" else module.lower()
         return f"{indent}*(.{kind}.new.{name})\n{line[0]}"
 
-    return re.sub(r"^( +)(\w+?)_(RODATA|DATA|BSS)_END = \.;$", new_sections, script, flags=re.M)
+    script = re.sub(r"^( +)(\w+?)_(RODATA|DATA|BSS)_END = \.;$", new_sections, script, flags=re.M)
+    return re.sub(r"^( +)(\w+_BSS_END = \.;)$", r"\1. = ALIGN(32);\n\1\2", script, flags=re.M)
 
 
 def place_startup_sections(script: str, game: Game) -> str:
@@ -95,7 +95,8 @@ def place_startup_sections(script: str, game: Game) -> str:
 
 
 def explain(output: str) -> str:
-    """The linker's message, with what to do about the most common one."""
+    """The linker's errors, with what to do about the most common one."""
+    output = "\n".join(line for line in output.splitlines() if ": warning:" not in line)
     missing = sorted(set(re.findall(r"Undefined : \"(.+?)\"", output)))
     if missing:
         output += ("\n\nNo file defines " + ", ".join(missing) + ".\nIf you renamed one, use the same name in the "

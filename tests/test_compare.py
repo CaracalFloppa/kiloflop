@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from kiloflop.build.compare import ModuleComparison, readable
+from kiloflop.build.compare import ModuleComparison, readable, report
 from kiloflop.build.rom import same_but_for_checksums
 from kiloflop.formats.dsd import DelinkedFile, DsdSymbol, Module, Range
 
@@ -16,30 +16,34 @@ def compare(built: dict[str, tuple[int, int]], contents: bytes = bytes(24)) -> s
     symbols = [DsdSymbol("first", 0x100, 8, True, False, "global"),
                DsdSymbol("second", 0x108, 16, True, False, "global")]
     files = [DelinkedFile("src/pair.cpp", True, (Range(".text", 0x100, 0x118),))]
-    return "\n".join(ModuleComparison(
+    return report([ModuleComparison(
         Module("main", NOWHERE, NOWHERE, NOWHERE), contents, bytes(24),
-        {name: {address: size} for name, (address, size) in built.items()}, symbols, files, 0x100).differences())
+        {name: {address: size} for name, (address, size) in built.items()}, symbols, files, 0x100)])
 
 
 class CompareTest(unittest.TestCase):
     def test_a_grown_function_is_blamed_and_not_the_ones_it_moves(self):
-        report = compare({"first": (0x100, 12), "second": (0x10C, 16)}, bytes(28))
-        self.assertIn("first   src/pair.cpp", report)
-        self.assertIn("8 bytes in the ROM, 12 in yours", report)
-        self.assertNotIn("second", report)
+        text = compare({"first": (0x100, 12), "second": (0x10C, 16)}, bytes(28))
+        self.assertIn("first   src/pair.cpp", text)
+        self.assertIn("8 bytes in the ROM, 12 in yours", text)
+        self.assertNotIn("second", text)
 
     def test_functions_in_another_order(self):
         self.assertIn("is at 0x00000110 in yours", compare({"first": (0x110, 8), "second": (0x100, 16)}))
 
     def test_a_missing_function(self):
-        report = compare({"second": (0x100, 16)}, bytes(16))
-        self.assertIn("first", report)
-        self.assertIn("the build has nothing of that name", report)
+        text = compare({"second": (0x100, 16)}, bytes(16))
+        self.assertIn("first", text)
+        self.assertIn("the build has nothing of that name", text)
 
     def test_other_instructions_of_the_same_size(self):
-        report = compare({"first": (0x100, 8), "second": (0x108, 16)}, bytes(12) + b"\1" + bytes(11))
-        self.assertIn("second   src/pair.cpp", report)
-        self.assertIn("has other contents, from 0x0000010c", report)
+        text = compare({"first": (0x100, 8), "second": (0x108, 16)}, bytes(12) + b"\1" + bytes(11))
+        self.assertIn("second   src/pair.cpp", text)
+        self.assertIn("has other contents, from 0x0000010c", text)
+
+    def test_a_longer_module(self):
+        text = compare({"first": (0x100, 8), "second": (0x108, 16)}, bytes(28))
+        self.assertIn("It has 28 bytes, and the ROM's has 24.", text)
 
     def test_names_are_readable(self):
         self.assertEqual(readable("_ZN4Farm8next_dayEv"), "Farm::next_day")

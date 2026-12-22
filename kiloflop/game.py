@@ -117,9 +117,13 @@ class Game:
         flag_sets = settings.get("flags", {})
 
         def rule(table: dict, drop_unused: bool | None = None) -> CompileRule:
+            for key in ("files", "flags", "extra_flags"):
+                if not isinstance(table.get(key, []), list):
+                    raise UserError(f'`{key} = "{table[key]}"` in {GAME_FILE} or {LIBRARIES_FILE} is not a list.',
+                                    f'Write it as `{key} = ["..."]`.')
             flags = expand_flags(table["flags"], flag_sets) if "flags" in table else None
             return CompileRule(tuple(table["files"]), table.get("compiler"), flags,
-                               expand_flags(table.get("extra_flags", ()), flag_sets), table.get("original"),
+                               expand_flags(table.get("extra_flags", []), flag_sets), table.get("original"),
                                table.get("drop_unused", drop_unused))
 
         try:

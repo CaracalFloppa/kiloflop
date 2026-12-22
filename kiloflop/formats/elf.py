@@ -8,6 +8,7 @@ points at a `Symbol`, not at a number, so a part of an object can be written as 
 """
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -130,6 +131,12 @@ class ObjectFile:
                     Relocation(place, info & 0xFF, symbols[info >> 8], addend)
                     for place, info, addend in RELOCATION.iter_unpack(contents[offset:offset + size])]
         return cls(machine_flags, list(sections.values()), symbols[1:])
+
+
+def is_numbered(name: str) -> bool:
+    """Whether the compiler made the name up: `@1234` for a string, `count$1234` for a variable that is static inside
+    a function. Any change to a header changes the number, so these are known by their place alone."""
+    return re.search(r"[@$]\d+$", name) is not None
 
 
 def write_object(path: Path, sections: list[Section], symbols: list[Symbol], machine_flags: int) -> None:
