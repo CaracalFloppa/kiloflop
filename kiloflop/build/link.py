@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 
 from kiloflop.build.compile import run_tool
 from kiloflop.build.place import linked_files
-from kiloflop.formats.dsd import read_delinks
+from kiloflop.formats.dsd import read_delinks, read_symbols
 from kiloflop.game import Game
 
 # What NitroSDK's own linker script defines and its code reads. ARM9 is the main program, ITCM and DTCM are the CPU's
@@ -38,13 +38,12 @@ SDK_SYMBOLS = """
     SDK_AUTOLOAD_START = ARM9_BSS_START;
     SDK_AUTOLOAD_LIST = SDK_AUTOLOAD_START + (ITCM_BSS_START - ITCM_TEXT_START) + (DTCM_BSS_START - DTCM_DATA_START);
     SDK_AUTOLOAD_LIST_END = SDK_AUTOLOAD_LIST + 2 * 12;
-    SDK_OVERLAY_DIGEST_END = SDK_OVERLAY_DIGEST;
     __sinit__ = ARM9_CTOR_START;
-
-    # The names dsd looks for when it packs the ROM.
-    BuildInfo = _start_ModuleParams;
-    AutoloadCallback = _start_AutoloadDoneCallback;
 """
+# Second names: the last two are what dsd looks for when it packs the ROM. A game that has the start-up code from
+# source knows these places by NitroSDK's names, and until then by dsd's.
+SDK_ALIASES = {"SDK_OVERLAY_DIGEST_END": "SDK_OVERLAY_DIGEST", "BuildInfo": "_start_ModuleParams",
+               "AutoloadCallback": "_start_AutoloadDoneCallback"}
 
 
 def complete_script(script: str, game: Game) -> str:
@@ -55,9 +54,11 @@ def complete_script(script: str, game: Game) -> str:
         script = script.replace(f"{place} = .;\n", f"{place} = .;\n        {name} = .;\n", 1)
     modules = re.findall(r"^ +(ARM9|OV\d+) : ORIGIN", script, re.M)
     script = script.replace("\n}", "\n" + SDK_MEMORY.format(modules=", ".join(modules)) + "}", 1)
+    symbols = SDK_SYMBOLS.format(irq_stack_size=game.irq_stack_size, system_stack_size=game.system_stack_size)
+    names = {symbol.name for module in game.modules for symbol in read_symbols(module.symbols)}
+    symbols += "".join(f"    {alias} = {name};\n" for alias, name in SDK_ALIASES.items() if name in names)
     end = script.rindex("}")
-    return script[:end] + SDK_SYMBOLS.format(irq_stack_size=game.irq_stack_size,
-                                             system_stack_size=game.system_stack_size) + script[end:]
+    return script[:end] + symbols + script[end:]
 
 
 def make_room_to_grow(script: str, game: Game) -> str:

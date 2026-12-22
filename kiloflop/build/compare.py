@@ -34,8 +34,9 @@ class ModuleComparison:
         if not moved:
             return [f"{self.describe(symbol)}\n    has other contents, from 0x{address:08x}"
                     for symbol, address in self.changed()]
-        resized = [symbol for symbol in self.symbols
-                   if symbol.is_function and symbol.size not in self.built_symbols[symbol.name].values()]
+        resized = [symbol for symbol in self.symbols        # assembled functions have no size in the object
+                   if symbol.is_function and symbol.size not in (sizes := self.built_symbols[symbol.name].values())
+                   and any(sizes)]
         if resized:
             return [f"{self.describe(symbol)}\n    {symbol.size} bytes in the ROM, "
                     f"{min(self.built_symbols[symbol.name].values())} in yours" for symbol in resized]

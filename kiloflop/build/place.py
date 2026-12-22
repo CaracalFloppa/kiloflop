@@ -22,6 +22,7 @@ from kiloflop.game import Game
 
 # The compiler puts data meant for the DTCM (the CPU's fast data memory) in sections of its own.
 DTCM_SECTIONS = {".data": ".dtcm", ".bss": ".dtcm.bss"}
+AUTOMATIC_NAME = re.compile(r"(func|data)_(ov\d+_)?[0-9a-f]{8}")
 
 
 @dataclass(frozen=True)
@@ -59,15 +60,18 @@ def write_plans(game: Game, files: list[LinkedFile]) -> None:
     for row in game.startup:
         startup[row.source].append(row.section)
 
-    objects = defaultdict(list)
+    objects, placed = defaultdict(list), set()
     for file in files:
         if file.entry.complete:
+            contents = [symbol for symbol in symbols[file.module.name]
+                        if any(area.start <= symbol.address < area.end for area in file.entry.ranges)]
+            placed.update(contents)
             objects[file.entry.source].append({
                 "object": file.object_path,
                 "module": file.module.name,
                 "ranges": [plan_range(file.module, area) for area in file.entry.ranges],
-                "symbols": [[symbol.address, symbol.name, symbol.scope] for symbol in symbols[file.module.name]
-                            if any(area.start <= symbol.address < area.end for area in file.entry.ranges)],
+                "symbols": [[symbol.address, symbol.name, "label" if symbol.is_label else symbol.scope]
+                            for symbol in contents],
             })
     for source, parts in objects.items():
         plan = {
@@ -76,8 +80,13 @@ def write_plans(game: Game, files: list[LinkedFile]) -> None:
             "objects": parts,
         }
         write_if_changed(game.build / "plan" / f"{source}.json", json.dumps(plan, indent=1))
-    shared = sorted({symbol.name for rows in symbols.values() for symbol in rows if symbol.scope == "weak"})
-    write_if_changed(game.build / "plan" / "shared_names.json", json.dumps(shared, indent=0))
+
+    # Names that a source may define although the game's copy is another: `weak` ones, which several sources define,
+    # and those still in the part cut from the ROM. dsd's own names (func_02001234) are left out. No source defines
+    # one of those before it claims the address, and leaving them out keeps this file from changing at every claim.
+    elsewhere = {symbol.name for rows in symbols.values() for symbol in rows
+                 if symbol.scope == "weak" or symbol not in placed and not AUTOMATIC_NAME.fullmatch(symbol.name)}
+    write_if_changed(game.build / "plan" / "names_elsewhere.json", json.dumps(sorted(elsewhere), indent=0))
 
 
 def plan_range(module: Module, area: Range) -> dict:

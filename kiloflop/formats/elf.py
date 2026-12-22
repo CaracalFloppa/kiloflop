@@ -33,11 +33,6 @@ class Binding(IntEnum):
     MULTIPLE = 13
     ANY = 14
 
-    @property
-    def is_shared(self) -> bool:
-        """Whether several objects may each hold a copy, as they do for inline functions and vtables."""
-        return self in (Binding.WEAK, Binding.MULTIPLE, Binding.ANY)
-
 
 class SymbolKind(IntEnum):
     NONE = 0

@@ -93,7 +93,7 @@ def write_graph(game: Game) -> None:
     link_config = ["build/link/config/config.yaml",
                    *(f"build/link/config/{module.name}.delinks.txt" for module in game.modules)]
     ninja.rule("place", step("place"), "Place every source's code and data", restat="1")
-    ninja.edge(["build/plan/shared_names.json", *link_config, *plans.values()], "place", [*settings, *config],
+    ninja.edge(["build/plan/names_elsewhere.json", *link_config, *plans.values()], "place", [*settings, *config],
                step_files("build/place", "game", "formats/dsd"))
 
     # compile
@@ -104,10 +104,10 @@ def write_graph(game: Game) -> None:
         compile_edge(ninja, game, source, f"build/obj/{source}", game.compile_settings(source))
 
     # fit
-    ninja.rule("fit", [*step("fit"), "$source $in build/plan/shared_names.json build/link"], "Fit $source", restat="1")
+    ninja.rule("fit", [*step("fit"), "$source $in build/plan/names_elsewhere.json build/link"], "Fit $source", restat="1")
     for source, objects in parts.items():
         ninja.edge(objects, "fit", [f"build/obj/{source}.o", plans[source]],
-                   ["build/plan/shared_names.json", *step_files("build/fit", "formats/elf")], source=source)
+                   ["build/plan/names_elsewhere.json", *step_files("build/fit", "formats/elf")], source=source)
 
     # split
     dsd = tool(game, "dsd")

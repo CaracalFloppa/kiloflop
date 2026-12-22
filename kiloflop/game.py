@@ -5,6 +5,7 @@ one game to the next is in those two files or in dsd's own config, never in Kilo
 """
 from __future__ import annotations
 
+import os
 import re
 import tomllib
 from dataclasses import dataclass
@@ -148,7 +149,7 @@ class Game:
     def extracted_rom(self) -> Path:
         """The folder dsd unpacked the ROM into."""
         location = re.search(r"^rom_config: (\S+)$", self.dsd_config.read_text(), re.M)
-        return (self.dsd_config.parent / location[1]).resolve().parent
+        return Path(os.path.normpath(self.dsd_config.parent / location[1])).parent
 
     @property
     def build(self) -> Path:

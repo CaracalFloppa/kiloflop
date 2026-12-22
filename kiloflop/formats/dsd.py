@@ -46,6 +46,7 @@ class DsdSymbol:
     address: int
     size: int | None
     is_function: bool
+    is_label: bool                      # a second name, or one for a place inside something else
     scope: str                          # "global", "local" or "weak"
 
 
@@ -84,10 +85,8 @@ SYMBOL_LINE = re.compile(r"^(\S+) kind:(\w+)(?:\(([^)]*)\))? addr:0x([0-9a-fA-F]
 def read_symbols(path: Path) -> list[DsdSymbol]:
     symbols = []
     for name, kind, details, address, flags in SYMBOL_LINE.findall(path.read_text()):
-        if kind == "label" or details == "byte[0]":     # names for a place inside something else
-            continue
         size = re.search(r"size=0x([0-9a-fA-F]+)", details)
         scope = "local" if " local" in flags else "weak" if " weak" in flags else "global"
         symbols.append(DsdSymbol(name, int(address, 16), int(size[1], 16) if size else None, kind == "function",
-                                 scope))
+                                 kind == "label" or details == "byte[0]", scope))
     return symbols

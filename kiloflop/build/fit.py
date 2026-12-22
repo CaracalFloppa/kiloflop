@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from kiloflop.formats.elf import (
@@ -43,9 +43,11 @@ class Range:
     module: str
     compiled: str                       # the section name the compiler uses
     linked: str                         # the section name the linker script uses
-    start: int
-    end: int
-    names: dict[str, tuple[int, str]]   # what symbols.txt calls things here: name -> (address, scope)
+    start: int = 0
+    end: int = 0
+    # What symbols.txt calls the things here, name -> (address, scope), and its names for places inside them.
+    names: dict[str, tuple[int, str]] = field(default_factory=dict)
+    labels: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(eq=False)
@@ -55,15 +57,17 @@ class Place:
 
 
 class Fitter:
-    def __init__(self, source: str, compiled: ObjectFile, plan: dict, shared_names: set[str]):
+    def __init__(self, source: str, compiled: ObjectFile, plan: dict, names_elsewhere: set[str]):
         self.file_name = PurePosixPath(source).stem
         self.compiled = compiled
         self.plan = plan
-        self.shared_names = shared_names
+        self.names_elsewhere = names_elsewhere
         self.ranges = [
             Range(part["object"], part["module"], area["compiled"], area["linked"], area["start"], area["end"],
                   {name: (address, scope) for address, name, scope in part["symbols"]
-                   if area["start"] <= address < area["end"]})
+                   if area["start"] <= address < area["end"] and scope != "label"},
+                  {name: address for address, name, scope in part["symbols"]
+                   if area["start"] <= address < area["end"] and scope == "label"})
             for part in plan["objects"] for area in part["ranges"]]
         self.symbols_of: dict[int, list[Symbol]] = {id(section): [] for section in compiled.sections}
         for symbol in compiled.symbols:
@@ -140,8 +144,11 @@ class Fitter:
         in the config: a string is found by its place between its neighbours."""
         areas = [area for area in self.ranges if area.compiled == kind]
         if not areas:                           # the file had none of this kind: link.py makes room for it
-            home = self.ranges[0]
-            areas = [Range(home.object_path, home.module, kind, f"{kind}.new.{home.module}", 0, 0, {})]
+            home, linked = self.ranges[0], kind
+            module = home.module
+            if kind.startswith(".dtcm"):
+                module, linked = "dtcm", kind.removeprefix(".dtcm") or ".data"
+            areas = [Range(home.object_path, module, kind, f"{linked}.new.{module}")]
         current, address = 0, areas[0].start
         for section in sections:
             start = align(address, section.alignment)
@@ -154,9 +161,10 @@ class Fitter:
     # --------------------------------------------------------------------------------------- what things are called
 
     def is_kept_elsewhere(self, symbol: Symbol) -> bool:
-        """Whether the game uses another file's copy of this shared function or variable. A copy of ours that the
-        config marks `local` can still take up space in the game: it came with something else in its section."""
-        if not symbol.binding.is_shared or symbol.name not in self.shared_names:
+        """Whether the game uses another copy of this function or variable: another file's, or the one in the part
+        cut from the ROM. A copy of ours that the config marks `local` can still take up space in the game: it came
+        with something else in its section."""
+        if symbol.binding == Binding.LOCAL or symbol.name not in self.names_elsewhere:
             return False
         plain, copy, _ = self.spellings(symbol)
         return not any(area.names.get(plain, (0, "local"))[1] != "local" or copy in area.names for area in self.ranges)
@@ -191,27 +199,28 @@ class Fitter:
     def write_one(self, path: Path, sections: list[Section]) -> None:
         """Write some sections as an object. A reference to anything outside them becomes one by name."""
         definitions: dict[int, Symbol] = {}
+        labels = []
         new_sections = []
         for section in sections:
             new_section = self.new_section(section)
             new_sections.append(new_section)
             for symbol in self.symbols_of[id(section)]:
                 definitions[id(symbol)] = self.new_definition(symbol, new_section)
+            labels += self.labels_in(section, new_section)
 
+        by_name = {symbol.name: symbol for symbol in (*labels, *definitions.values()) if symbol.binding != Binding.LOCAL}
         outside: dict[str, Symbol] = {}
 
         def target_of(symbol: Symbol) -> Symbol:
             if id(symbol) in definitions and not self.is_kept_elsewhere(symbol):
                 return definitions[id(symbol)]
             name = self.name_from_outside(symbol)
-            return outside.setdefault(name, Symbol(name))
+            return by_name.get(name) or outside.setdefault(name, Symbol(name))
 
         for section, new_section in zip(sections, new_sections, strict=True):
             new_section.relocations = [Relocation(old.offset, old.type, target_of(old.symbol), old.addend)
                                        for old in section.relocations]
-        defined_names = {symbol.name for symbol in definitions.values() if symbol.binding != Binding.LOCAL}
-        assert not defined_names & outside.keys(), f"{path}: {defined_names & outside.keys()} both defined and not"
-        write_object(path, new_sections, [*definitions.values(), *outside.values()], self.compiled.machine_flags)
+        write_object(path, new_sections, [*definitions.values(), *labels, *outside.values()], self.compiled.machine_flags)
 
     def new_section(self, section: Section) -> Section:
         place = self.places.get(id(section))
@@ -220,6 +229,13 @@ class Fitter:
         if section_kind(section) != CODE and section.name.startswith(".dtcm"):
             flags &= ~SHF_EXECUTE               # the compiler marks DTCM data as code
         return Section(name, section.type, flags, section.size, section.alignment, section.data)
+
+    def labels_in(self, section: Section, new_section: Section) -> list[Symbol]:
+        place = self.places.get(id(section))
+        if place is None or place.address is None:
+            return []
+        return [Symbol(name, new_section, address - place.address) for name, address in place.range.labels.items()
+                if place.address <= address < place.address + section.size]
 
     def new_definition(self, symbol: Symbol, new_section: Section) -> Symbol:
         place = self.places.get(id(symbol.section))
@@ -273,11 +289,11 @@ def main() -> None:
     arguments.add_argument("source")
     arguments.add_argument("compiled", type=Path)
     arguments.add_argument("plan", type=Path)
-    arguments.add_argument("shared_names", type=Path)
+    arguments.add_argument("names_elsewhere", type=Path)
     arguments.add_argument("folder", type=Path, help="where the fitted objects go")
     options = arguments.parse_args()
     fitter = Fitter(options.source, ObjectFile.read(options.compiled), json.loads(options.plan.read_text("utf-8")),
-                    set(json.loads(options.shared_names.read_text("utf-8"))))
+                    set(json.loads(options.names_elsewhere.read_text("utf-8"))))
     fitter.write(options.folder)
 
 
