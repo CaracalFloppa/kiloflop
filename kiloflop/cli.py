@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from importlib.metadata import version
 from pathlib import Path
 
@@ -36,6 +37,7 @@ def main() -> None:
     command.set_defaults(run=lambda game, options: record_library_file(game, options.file, options.original))
 
     options = parser.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)         # in a log too, messages and errors keep their order
     run(lambda: options.run(checked_game(), options))
 
 

@@ -4,6 +4,9 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 
+CONNECTION_ADVICE = ("Check your connection, and run `kiloflop setup` again. It keeps what it already has. If your "
+                     "connection is fine, that address may be gone: please report it.")
+
 
 class UserError(Exception):
     """A problem to explain without a stack trace: what is wrong and where, then `fix`, what to do about it."""

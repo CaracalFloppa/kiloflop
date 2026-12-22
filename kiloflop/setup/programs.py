@@ -11,7 +11,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from kiloflop.errors import UserError
+from kiloflop.errors import CONNECTION_ADVICE, UserError
 from kiloflop.setup.folders import is_current, new_folder
 
 DOWNLOADS = Path(__file__).with_name("downloads.toml")
@@ -62,7 +62,7 @@ def install_archive(program: dict, source: dict, folder: Path) -> None:
 def download(program: dict, source: dict, path: Path) -> Path:
     """Download to a file next to `path`, and return it if it is what downloads.toml says."""
     name = f"{program['name']} ({program['version']})"
-    print(f"Downloading {name}", flush=True)
+    print(f"Downloading {name}")
     partial = path.with_name(path.name + ".partial")
     try:
         with urllib.request.urlopen(source["url"], timeout=60) as response, partial.open("wb") as file:
@@ -70,8 +70,7 @@ def download(program: dict, source: dict, path: Path) -> Path:
                 file.write(chunk)
     except (OSError, urllib.error.URLError) as error:
         raise UserError(f"Could not download {name}: {getattr(error, 'reason', error)}\n  {source['url']}",
-                        "Check your connection, and run `kiloflop setup` again. It keeps what it already has."
-                        ) from None
+                        CONNECTION_ADVICE) from None
     if (found := sha256(partial)) != source["sha256"]:
         partial.unlink()
         raise UserError(f"The download of {name} is not the file it should be.\n  {source['url']}\n"

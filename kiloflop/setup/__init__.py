@@ -1,8 +1,8 @@
 """`kiloflop setup`: get everything the build needs that a game's repository doesn't hold.
 
     the ROM         check your dump and copy it to its place             the path in kiloflop.toml
-    programs        download dsd, wibo and the compilers                 toolchain/
     libraries       fetch the public source of each library              vendor/<library>/
+    programs        download dsd, wibo, objdiff and the compilers        toolchain/
     sources         write the files of the game that are made from it    src/lib/ and others
     unpack          let dsd unpack the ROM                               the path in dsd's config
     graph           write build.ninja
@@ -26,8 +26,8 @@ from kiloflop.tools import dsd_path, run_program
 def setup(game: Game, dump: Path | None) -> None:
     if dump or game.rom.exists():
         copy_rom(game, dump)                            # first, because a wrong ROM is worth knowing at once
-    install_programs(game.toolchain)
     fetch_libraries(game)
+    install_programs(game.toolchain)
     write_library_sources(game)
     unpack_rom(game)
     write_graph(game)

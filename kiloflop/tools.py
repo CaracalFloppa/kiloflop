@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -48,5 +49,8 @@ def run(programs: list[Path], arguments: list[str], folder: Path | None) -> tupl
                             capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode:
         output = (result.stdout + result.stderr).strip()
+        if missing := re.search(r"version `GLIBC_([\d.]+)' not found", output):
+            raise UserError(f"This Linux is too old for {programs[-1].name}, which needs glibc {missing[1]}.",
+                            "Ubuntu 24.04, Debian 13 and Fedora 40 have it, and so does anything later.")
         raise UserError(output or f"{programs[-1].name} failed without a message (exit code {result.returncode}).")
     return result.stdout, result.stderr

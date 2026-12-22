@@ -102,10 +102,9 @@ def write_library_sources(game: Game) -> None:
     write_if_changed(record, json.dumps(written, indent=0))
     hide_from_git(game)
     if count:
-        print(f"Wrote {count} library files from their public sources")
+        print(f"Library files written from their public sources: {count}")
     if changed_by_user:
-        print("\n  ".join([f"{len(changed_by_user)} library files have changes of yours, and stay as they are:",
-                           *changed_by_user]))
+        print("\n  ".join(["These library files have changes of yours, and stay as they are:", *changed_by_user]))
         print("To keep such a change, record it with `kiloflop library FILE`. To undo it, delete the file and run "
               "`kiloflop setup` again.")
 
@@ -164,6 +163,7 @@ def record_library_file(game: Game, file: Path, original: Path | None = None) ->
     others = [other for other in read_recipes(library.sources) if other.path != path]
     texts = [other.text() for other in sorted([*others, recipe], key=lambda other: other.path)]
     write_if_changed(library.sources, "\n".join(texts).encode(ENCODING))
+    print(f"{library.sources.relative_to(game.root).as_posix()} has the recipe for {path}")
 
 
 def recipe_steps(original: bytes, contents: bytes) -> list[str]:

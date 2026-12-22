@@ -5,6 +5,7 @@ reads it to see whether the folder is still the right one.
 """
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -40,5 +41,5 @@ def delete_folder(folder: Path) -> None:
     if folder.exists():
         for path in folder.rglob("*"):
             if not path.is_symlink():
-                path.chmod(0o700)
+                os.chmod(path, 0o700)
         shutil.rmtree(folder)

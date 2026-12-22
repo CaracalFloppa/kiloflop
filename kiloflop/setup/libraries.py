@@ -8,7 +8,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from kiloflop.errors import UserError
+from kiloflop.errors import CONNECTION_ADVICE, UserError
 from kiloflop.game import Game, Library
 from kiloflop.setup.folders import delete_folder, is_current, new_folder
 
@@ -38,7 +38,7 @@ def version(library: Library) -> str:
 
 
 def fetch(library: Library, folder: Path) -> None:
-    print(f"Fetching {library.name}", flush=True)
+    print(f"Fetching {library.name}")
     patterns = library.sparse or ([f"/{library.folder}/"] if library.folder else [])
     with new_folder(folder, version(library)) as new:
         checkout = new / ".checkout"
@@ -63,4 +63,4 @@ def run(command: list[str], folder: Path, library: Library) -> None:
     if result.returncode:
         raise UserError(f"Could not fetch {library.name} from {library.repository}:\n"
                         f"{(result.stderr or result.stdout).strip()}",
-                        "Check your connection, and run `kiloflop setup` again. It keeps what it already has.")
+                        CONNECTION_ADVICE)
