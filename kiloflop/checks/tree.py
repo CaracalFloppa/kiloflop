@@ -1,6 +1,7 @@
 """What a check sees of the game's folder, and the record of what it looked at."""
 from __future__ import annotations
 
+import re
 import subprocess
 from fnmatch import fnmatchcase
 from functools import cached_property
@@ -26,12 +27,19 @@ class Tree:
         """The files of the repository that match one of the patterns. The check reads them, so all are in `seen`."""
         found = [path for path in self._all_files if any(fnmatchcase(path, pattern) for pattern in patterns)]
         self.seen.update(found)
-        self.seen.update(folder.as_posix() for path in self._all_files for folder in PurePosixPath(path).parents)
+        # A new file in one of these folders could match too.
+        starts = [re.split(r"[^/]*[*?\[]", pattern)[0] for pattern in patterns]        # "src/ui/*" can match in src/ui/
+        self.seen.update(folder for folder in self._all_folders if folder == "." or any(
+            start.startswith(f"{folder}/") or f"{folder}/".startswith(start) for start in starts))
         return found
 
     def own_code(self) -> list[str]:
         """The sources and headers that the project wrote itself: `own_code` in the game's config."""
         return [path for path in self.files(*self.game.checks.own_code) if path.endswith(SOURCES)]
+
+    @cached_property
+    def _all_folders(self) -> set[str]:
+        return {folder.as_posix() for path in self._all_files for folder in PurePosixPath(path).parents}
 
     @cached_property
     def _all_files(self) -> list[str]:

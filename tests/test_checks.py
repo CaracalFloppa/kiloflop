@@ -93,6 +93,11 @@ class ChecksTest(unittest.TestCase):
         self.assertLessEqual({"src/farm", "src/farm/hen.cpp", "words.toml", "names.yaml", "config/symbols.txt"},
                              self.tree.seen)
 
+    def test_the_folders_where_a_new_file_would_matter(self):
+        tree = Tree(Game.load(self.folder))
+        tree.files("src/farm/*.cpp")
+        self.assertEqual(tree.seen, {".", "src", "src/farm", "src/farm/hen.cpp"})
+
     def assert_source(self, line: str, problem: str) -> None:
         self.write("src/farm/hen.cpp", f"int x;\n{line}\n")
         found = self.problems(source)
