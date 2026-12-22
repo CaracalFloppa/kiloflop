@@ -69,7 +69,7 @@ def make_room_to_grow(script: str, game: Game) -> str:
     - dsd starts the first overlays at a fixed address, the one where the main program ends. They must move with it.
       (dsd itself puts an overlay that is loaded together with others after the longest of them.)
     - Every .bss ends on a cache line, so the module after it starts on one.
-    - A file with new kinds of data has them in sections such as `.data.new.ov002` (see fit.py).
+    - A file with new kinds of code or data has them in sections such as `.data.new.ov002` (see fit.py).
     """
     main = next(module for module in game.modules if module.name == "main")
     main_end = (max(area.end for area in read_delinks(main.delinks)[0]) + 31) // 32 * 32
@@ -80,7 +80,7 @@ def make_room_to_grow(script: str, game: Game) -> str:
         name = "main" if module == "ARM9" else module.lower()
         return f"{indent}*(.{kind}.new.{name})\n{line[0]}"
 
-    script = re.sub(r"^( +)(\w+?)_(RODATA|DATA|BSS)_END = \.;$", new_sections, script, flags=re.M)
+    script = re.sub(r"^( +)(\w+?)_(TEXT|RODATA|DATA|BSS)_END = \.;$", new_sections, script, flags=re.M)
     return re.sub(r"^( +)(\w+_BSS_END = \.;)$", r"\1. = ALIGN(32);\n\1\2", script, flags=re.M)
 
 

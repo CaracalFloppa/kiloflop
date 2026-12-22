@@ -51,8 +51,8 @@ class PlannedRange:
     """Addresses the config gives this source in one of its objects."""
     object_path: str
     module: str
-    compiled: str                       # the section name the compiler uses: .text, .rodata, .dtcm, ...
-    linked: str                         # the section name the linker script uses: .text, .rodata.first, ...
+    kind: str                           # the section name the compiler uses: .text, .rodata, .dtcm, ...
+    linked_as: str                      # the section name the linker script uses: .text, .rodata.first, ...
     start: int = 0
     end: int = 0
     # What symbols.txt calls the things here, name -> (address, scope), and its names for places inside them.
@@ -64,7 +64,7 @@ class PlannedRange:
 class Place:
     """Where a section goes."""
     range: PlannedRange
-    address: int | None                 # in the original, or None for a function the config doesn't know
+    address: int | None                 # in the original, or None for a function the config doesn't have
 
 
 class Fitter:
@@ -92,7 +92,7 @@ class Fitter:
                                           if section in named or self.plan["keep_new"] and self.is_new(section)])
         places = {}
         # A new function goes in the range of the function before it. The first one starts in the source's first range.
-        code_range = next((area for area in self.ranges if area.compiled == CODE), None)
+        code_range = next((area for area in self.ranges if area.kind == CODE), None) or self.room_for_new(CODE)
         for section in kept:
             if kind_of(section) == CODE:
                 places[section] = named.get(section) or Place(code_range, None)
@@ -108,7 +108,7 @@ class Fitter:
             if symbol.is_named and not is_numbered(symbol.name):
                 for name in self.spellings(symbol):
                     for area in self.ranges:
-                        if area.compiled == kind_of(section) and name in area.names:
+                        if area.kind == kind_of(section) and name in area.names:
                             return Place(area, area.names[name][0] - symbol.offset)
         return None
 
@@ -147,7 +147,7 @@ class Fitter:
         """Work out where the linker will put one kind of data. It fills this file's ranges in the order the compiler
         wrote the data, each piece right after the one before it. That finds a string's address without a name for it,
         and the address then gives it the name it has in the config."""
-        areas = [area for area in self.ranges if area.compiled == kind] or [self.room_for_new(kind)]
+        areas = [area for area in self.ranges if area.kind == kind] or [self.room_for_new(kind)]
         places, current, address = {}, 0, areas[0].start
         for section in sections:
             start = align(address, section.alignment)
@@ -159,23 +159,25 @@ class Fitter:
         return places
 
     def room_for_new(self, kind: str) -> PlannedRange:
-        """Where data goes when the file had none of its kind. script.py gives every module such sections."""
-        home = self.ranges[0]
-        module, linked = home.module, kind
+        """Where code or data goes when the file had none of its kind. script.py gives every module such sections."""
+        home = self.plan["objects"][0]
+        module, linked_as = home["module"], kind
         if kind.startswith(".dtcm"):
-            module, linked = "dtcm", kind.removeprefix(".dtcm") or ".data"
-        return PlannedRange(home.object_path, module, kind, f"{linked}.new.{module}")
+            module, linked_as = "dtcm", kind.removeprefix(".dtcm") or ".data"
+        return PlannedRange(home["object"], module, kind, f"{linked_as}.new.{module}")
 
     # --------------------------------------------------------------------------------------- what things are called
 
     def is_kept_elsewhere(self, symbol: Symbol) -> bool:
         """Whether the game uses another copy of this function or variable: another file's, or the one in the part
-        cut from the ROM. A copy of ours that the config marks `local` can still take up space in the game: it came
-        with something else in its section."""
+        cut from the ROM. Then the config has no name for ours, or only a `local` one: a copy that nobody uses can take
+        up space in the game, when it came with something else in its section."""
         if symbol.binding == Binding.LOCAL or symbol.name not in self.names_elsewhere:
             return False
         plain, copy, _ = self.spellings(symbol)
-        return not any(area.names.get(plain, (0, "local"))[1] != "local" or copy in area.names for area in self.ranges)
+        is_ours = any(copy in area.names or plain in area.names and area.names[plain][1] != "local"
+                      for area in self.ranges)
+        return not is_ours
 
     def final_name(self, symbol: Symbol) -> tuple[str, Binding]:
         """What a symbol of this file is called in the linked game."""
@@ -248,7 +250,7 @@ class Fitter:
         place = self.places.get(section)
         # The compiler marks data for the DTCM as code, and objdiff would show it as instructions.
         flags = section.flags & ~SHF_EXECUTE if section.name.startswith(".dtcm") else section.flags
-        return Section(place.range.linked if place else section.name, section.type, flags, section.size,
+        return Section(place.range.linked_as if place else section.name, section.type, flags, section.size,
                        section.alignment, section.data)
 
     def labels(self, new_sections: dict[Section, Section]) -> list[Symbol]:
@@ -262,9 +264,9 @@ class Fitter:
 
 def read_range(part: dict, area: dict) -> PlannedRange:
     here = [row for row in part["symbols"] if area["start"] <= row[0] < area["end"]]
-    return PlannedRange(part["object"], part["module"], area["compiled"], area["linked"], area["start"], area["end"],
-                 {name: (address, scope) for address, name, scope in here if scope != "label"},
-                 {name: address for address, name, scope in here if scope == "label"})
+    return PlannedRange(part["object"], part["module"], area["kind"], area["linked_as"], area["start"], area["end"],
+                        names={name: (address, scope) for address, name, scope in here if scope != "label"},
+                        labels={name: address for address, name, scope in here if scope == "label"})
 
 
 def thumb_switch(register: int) -> bytes:

@@ -28,7 +28,7 @@ def data(name: str, size: int, binding: Binding = Binding.LOCAL) -> Symbol:
 
 def one_object(symbols: list[list], *ranges: tuple[str, int, int], path: str = "file.o") -> dict:
     return {"object": path, "module": "main", "symbols": symbols,
-            "ranges": [{"compiled": name, "linked": name, "start": start, "end": end} for name, start, end in ranges]}
+            "ranges": [{"kind": name, "linked_as": name, "start": start, "end": end} for name, start, end in ranges]}
 
 
 class FitTest(unittest.TestCase):
@@ -84,6 +84,11 @@ class FitTest(unittest.TestCase):
         [fitted] = self.fit([function("user", table), table],
                             one_object([[0x100, "user", "global"]], (".text", 0x100, 0x108)))
         self.assertEqual([part.name for part in fitted.sections], [".text", ".data.new.main"])
+
+    def test_first_function_of_a_file_goes_where_the_module_has_room(self):
+        for objects in ([[0x200, "table", "global"]], (".data", 0x200, 0x204)), ([],):
+            [fitted] = self.fit([data("table", 4, Binding.GLOBAL), function("new")], one_object(*objects))
+            self.assertIn(".text.new.main", [part.name for part in fitted.sections])
 
 
 if __name__ == "__main__":

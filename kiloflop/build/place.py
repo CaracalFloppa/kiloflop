@@ -10,8 +10,8 @@ small plan per source, `build/plan/<source>.json`, and rewrites a plan only when
       "objects": [{                         one for each entry in delinks.txt
         "object": "src/farm/chicken.o",
         "module": "ov002",
-        "ranges": [{"compiled": ".text",    what the compiler calls such a section
-                    "linked": ".text",      what the linker script calls it: .rodata may be .rodata.first there
+        "ranges": [{"kind": ".text",        what the compiler calls such a section
+                    "linked_as": ".text",   what the linker script calls it: .rodata may be .rodata.first there
                     "start": 35205080, "end": 35205228}],
         "symbols": [[35205080, "_ZN7Chicken3layEv", "global"], ...]
       }]
@@ -71,6 +71,11 @@ def linked_files(modules: list[Module]) -> list[LinkedFile]:
     return files
 
 
+def own_sources(game: Game, files: list[LinkedFile]) -> list[str]:
+    """The sources that are built and are the game's own, not a library's."""
+    return sorted({file.entry.source for file in files if file.entry.complete and game.is_own_code(file.entry.source)})
+
+
 def write_plans(game: Game, files: list[LinkedFile]) -> None:
     symbols = {module.name: read_symbols(module.symbols) for module in game.modules}
     startup = defaultdict(list)
@@ -108,10 +113,10 @@ def write_plans(game: Game, files: list[LinkedFile]) -> None:
 
 def range_entry(module: Module, area: Range) -> dict:
     """A range, with the name the compiler gives such a section and the name the linker script knows it by."""
-    compiled = "." + area.section.split(".")[1]         # a module may split .rodata into .rodata.first, .rodata.second
+    kind = "." + area.section.split(".")[1]             # a module may split .rodata into .rodata.first, .rodata.second
     if module.name == "dtcm":
-        compiled = DTCM_SECTIONS[compiled]
-    return {"compiled": compiled, "linked": area.section, "start": area.start, "end": area.end}
+        kind = DTCM_SECTIONS[kind]
+    return {"kind": kind, "linked_as": area.section, "start": area.start, "end": area.end}
 
 
 def write_link_config(game: Game, files: list[LinkedFile]) -> None:
