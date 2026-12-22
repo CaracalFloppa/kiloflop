@@ -200,8 +200,7 @@ def write_graph(game: Game) -> None:
                              "lint": findings})
 
     project_files = add_editor(ninja, game, list(objects), [*settings, *layout, *symbols], link_config)
-    if game.has_rom:
-        add_progress(ninja, game, ["build/link/delinks.stamp", *fitted_objects])
+    add_progress(ninja, game, ["build/link/delinks.stamp", *fitted_objects])
 
     ninja.lines += ["", f"default {'build/compare.stamp' if game.has_rom else 'check'} {' '.join(project_files)}", ""]
     write_if_changed(game.root / "build.ninja", "\n".join(ninja.lines))
@@ -234,6 +233,9 @@ def add_editor(ninja: NinjaFile, game: Game, sources: list[str], config: list[st
 
 def add_progress(ninja: NinjaFile, game: Game, objects: list[str]) -> None:
     """`ninja progress`. objdiff compares every source with the original, and writes the report for decomp.dev."""
+    if not game.has_rom:
+        ninja.edge(["progress"], "phony", [unpacked_config(game)])
+        return
     report = "build/progress/report.json"
     objdiff = path_of(game, program_path(game.toolchain, "objdiff-cli"))
     ninja.rule("count", [quote(objdiff), "-L warn report generate --project . --format json --output $out"],
