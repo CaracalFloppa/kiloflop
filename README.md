@@ -42,7 +42,7 @@ check` runs every check that needs no ROM.
 
 **See your change at once.** Open the game's folder as a project in [objdiff](https://github.com/encounter/objdiff) and
 choose a source. It shows the original beside yours, and a second after you save the file it shows the new
-difference. `ninja` wrote its project file, `objdiff.json`. Its decomp.me button makes a scratch of a function, with the
+difference, also while `ninja` is running in a terminal. `ninja` wrote its project file, `objdiff.json`. Its decomp.me button makes a scratch of a function, with the
 compiler, the flags and the headers filled in. `kiloflop diff` shows the same difference in the terminal.
 
 **Find your way.** `ninja` also writes `compile_commands.json`. A code editor with an extension for
@@ -74,6 +74,7 @@ Start with [kiloflop/graph.py](kiloflop/graph.py): it names every step of the bu
 | 7 | `build/compare.py` | Compares each module with the ROM's |
 | | `build/arm7.py` | Rebuilds the program of the DS's second CPU |
 | | `build/rom.py` | Packs the ROM |
+| | `build/one_source.py` | Steps 1 to 3 for one source, without ninja: for objdiff and `kiloflop diff` |
 
 Three more folders are laid out the same way, each with its parts listed in its `__init__.py`: `checks/`, with a file
 for each check of `ninja check`, `gcc/`, the build with GCC, and `editor/`, the files for objdiff and code editors.

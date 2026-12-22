@@ -25,8 +25,10 @@ from __future__ import annotations
 import json
 import os
 import re
+from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
+from operator import attrgetter
 from pathlib import Path, PurePosixPath
 
 from kiloflop.errors import run
@@ -76,8 +78,11 @@ def own_sources(game: Game, files: list[LinkedFile]) -> list[str]:
     return sorted({file.entry.source for file in files if file.entry.complete and game.is_own_code(file.entry.source)})
 
 
-def write_plans(game: Game, files: list[LinkedFile]) -> None:
-    symbols = {module.name: read_symbols(module.symbols) for module in game.modules}
+def make_plans(game: Game, files: list[LinkedFile]) -> tuple[dict[str, dict], list[str]]:
+    """The plan of every source that is built, and the names that a source may define although the game's copy is
+    another."""
+    address_of = attrgetter("address")
+    symbols = {module.name: sorted(read_symbols(module.symbols), key=address_of) for module in game.modules}
     startup = defaultdict(list)
     for row in game.startup:
         startup[row.source].append(row.section)
@@ -85,8 +90,10 @@ def write_plans(game: Game, files: list[LinkedFile]) -> None:
     objects, placed = defaultdict(list), set()
     for file in files:
         if file.entry.complete:
-            contents = [symbol for symbol in symbols[file.module.name]
-                        if any(area.start <= symbol.address < area.end for area in file.entry.ranges)]
+            rows = symbols[file.module.name]
+            contents = [symbol for area in file.entry.ranges
+                        for symbol in rows[bisect_left(rows, area.start, key=address_of):
+                                           bisect_left(rows, area.end, key=address_of)]]
             placed.update(contents)
             objects[file.entry.source].append({
                 "object": file.object_path,
@@ -95,20 +102,16 @@ def write_plans(game: Game, files: list[LinkedFile]) -> None:
                 "symbols": [[symbol.address, symbol.name, "label" if symbol.is_label else symbol.scope]
                             for symbol in contents],
             })
-    for source, parts in objects.items():
-        plan = {
-            "keep_new": not game.compile_settings(source).drop_unused,
-            "startup_sections": startup[source],
-            "objects": parts,
-        }
-        write_if_changed(game.build / "plan" / f"{source}.json", json.dumps(plan, indent=1))
+    plans = {source: {"keep_new": not game.compile_settings(source).drop_unused,
+                      "startup_sections": startup[source],
+                      "objects": parts} for source, parts in objects.items()}
 
-    # Names that a source may define although the game's copy is another: `weak` ones, which several sources define,
-    # and those still in the part cut from the ROM. dsd's own names (func_02001234) are left out. No source defines
-    # one of those before it claims the address, and leaving them out keeps this file from changing at every claim.
+    # Names that several sources define are `weak`. The others are still in the part cut from the ROM. dsd's own names
+    # (func_02001234) are left out. No source defines one of those before it claims the address, and leaving them out
+    # keeps names_elsewhere.json from changing at every claim.
     elsewhere = {symbol.name for rows in symbols.values() for symbol in rows
                  if symbol.scope == "weak" or symbol not in placed and not AUTOMATIC_NAME.fullmatch(symbol.name)}
-    write_if_changed(game.build / "plan" / "names_elsewhere.json", json.dumps(sorted(elsewhere), indent=0))
+    return plans, sorted(elsewhere)
 
 
 def range_entry(module: Module, area: Range) -> dict:
@@ -119,9 +122,8 @@ def range_entry(module: Module, area: Range) -> dict:
     return {"kind": kind, "linked_as": area.section, "start": area.start, "end": area.end}
 
 
-def write_link_config(game: Game, files: list[LinkedFile]) -> None:
-    """Copy dsd's config into build/link/config, with each file's `link_path` and with all output in build/link."""
-    folder = game.build / "link" / "config"
+def write_link_config(game: Game, files: list[LinkedFile], folder: Path) -> None:
+    """Copy dsd's config into `folder`, with each file's `link_path` and with all output beside that folder."""
     link_paths = {(file.module.name, file.entry.path): file.link_path for file in files}
     for module in game.modules:
         lines = module.delinks.read_text(encoding="utf-8").splitlines()
@@ -155,8 +157,11 @@ def write_link_config(game: Game, files: list[LinkedFile]) -> None:
 def main() -> None:
     game = Game.load(Path.cwd())
     files = linked_files(game.modules)
-    write_plans(game, files)
-    write_link_config(game, files)
+    plans, names_elsewhere = make_plans(game, files)
+    for source, plan in plans.items():
+        write_if_changed(game.build / "plan" / f"{source}.json", json.dumps(plan, indent=1))
+    write_if_changed(game.build / "plan" / "names_elsewhere.json", json.dumps(names_elsewhere, indent=0))
+    write_link_config(game, files, game.build / "link" / "config")
 
 
 if __name__ == "__main__":

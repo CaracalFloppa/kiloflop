@@ -1,19 +1,22 @@
 """`kiloflop diff`: compare a source, or one function of it, with the original, in the terminal.
 
-objdiff does the comparing, with the same two objects its window shows: yours as `fit.py` wrote it, and the original as
-dsd cut it from the ROM. ninja brings both up to date first. That works while the game doesn't link, too.
+objdiff does the comparing, with the same two objects its window shows: yours as `fit.py` makes it, and the original as
+dsd cuts it from the ROM. Both are made for this alone, in a folder that goes away again. So it works while the game
+doesn't link, and while `ninja` is running.
 """
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from kiloflop.build.place import linked_files
+from kiloflop.build.one_source import build_source
+from kiloflop.build.place import linked_files, write_link_config
+from kiloflop.build.split import cut
 from kiloflop.errors import UserError
 from kiloflop.game import Game
-from kiloflop.tools import program_path, run_program
+from kiloflop.tools import dsd_path, program_path, run_program
 
 CONTEXT = 3                             # how many equal instructions to show around a difference
 WIDTH = 46                              # of the original's column
@@ -21,33 +24,36 @@ WIDTH = 46                              # of the original's column
 
 def show_diff(game: Game, source: Path, function: str | None) -> None:
     name = game.path_inside(source)
-    parts = [file for file in linked_files(game.modules) if file.entry.source == name]
+    files = linked_files(game.modules)
+    parts = [file for file in files if file.entry.source == name]
     if not parts:
         raise UserError(f"{name} is not a source of the game: no delinks.txt lists it.")
     if not all(file.entry.complete for file in parts):
         raise UserError(f"{name} is not marked `complete` in delinks.txt, so it is not compiled.")
-    objects = [f"build/link/{file.object_path}" for file in parts]
-    bring_up_to_date(game, [*objects, "build/link/delinks.stamp"])
+    if not game.has_rom:
+        raise UserError("There is no unpacked ROM to compare with.",
+                        f"Run `kiloflop setup PATH` with the path of your own dump of {game.title}.")
 
+    os.chdir(game.root)
+    game.build.mkdir(exist_ok=True)
     pairs, data = [], []
-    for file, object_path in zip(parts, objects, strict=True):
-        original = f"build/link/delinks/{file.object_path}"
-        result = json.loads(run_program(program_path(game.toolchain, "objdiff-cli"), "diff", "-1", original, "-2",
-                                        object_path, "--format", "json", "--output", "-", folder=game.root))
-        pairs += function_pairs(result)
-        data += [f"{shown_percent(section):>7}  data in {section['name']}" for section in result["left"]["sections"]
-                 if section.get("kind") in ("SECTION_DATA", "SECTION_BSS") and percent(section) < 100]
+    with TemporaryDirectory(dir=game.build) as folder:
+        yours, config = Path(folder, "yours"), Path(folder, "config")
+        yours.mkdir()
+        build_source(game, name, yours)
+        write_link_config(game, files, config)
+        cut(dsd_path(game.toolchain), config / "config.yaml")
+        for file in parts:
+            result = json.loads(run_program(program_path(game.toolchain, "objdiff-cli"), "diff",
+                                            "-1", Path(folder, "delinks", file.object_path),
+                                            "-2", yours / file.object_path, "--format", "json", "--output", "-"))
+            pairs += function_pairs(result)
+            data += [f"{shown_percent(section):>7}  data in {section['name']}" for section in result["left"]["sections"]
+                     if section.get("kind") in ("SECTION_DATA", "SECTION_BSS") and percent(section) < 100]
     if function is None:
         print(summary(name, pairs, data))
     else:
         print("\n\n".join(function_listing(*pair) for pair in chosen(pairs, function, name)))
-
-
-def bring_up_to_date(game: Game, outputs: list[str]) -> None:
-    ninja = subprocess.run([sys.executable, "-m", "ninja", "--quiet", *outputs], cwd=game.root, capture_output=True,
-                           text=True, errors="replace")
-    if ninja.returncode:
-        raise UserError((ninja.stdout + ninja.stderr).strip())
 
 
 def function_pairs(result: dict) -> list[tuple[dict | None, dict | None]]:

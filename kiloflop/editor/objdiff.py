@@ -1,8 +1,11 @@
 """Write `objdiff.json`, the project file of objdiff (https://github.com/encounter/objdiff).
 
 objdiff shows two objects side by side: the original of a source, which split.py cut out of the ROM, and yours as fit.py
-wrote it. With this file it knows both for every source. It also knows how to run ninja, so it builds a source again as
-soon as you save it.
+wrote it. With this file it knows both for every source. It also knows how to build yours again as soon as you save it:
+with build/one_source.py, and not with ninja, which you may be running yourself at that moment.
+
+`ninja progress` lets objdiff count what matches in the game that ninja built. So that count has a project file of its
+own, `build/progress/objdiff.json`, with the objects in build/link.
 """
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ import sys
 from functools import cache
 from pathlib import Path
 
+from kiloflop.build.one_source import CONTEXTS, OBJECTS
 from kiloflop.build.place import LinkedFile, linked_files
 from kiloflop.errors import run
 from kiloflop.files import write_if_changed
@@ -24,15 +28,18 @@ from kiloflop.tools import dsd_path, run_metrowerks, run_program
 CATEGORIES = {"game": "Game code", "library": "Library code"}
 
 
-def project(game: Game) -> dict:
+def project(game: Game, objects: str, root: str = "") -> dict:
+    """The project file for a folder from which `root` leads to the game's. Your side is in the folder `objects`."""
     files = {f"build/link/delinks/{file.object_path}": file for file in linked_files(game.modules)}
     symbols = {module.name: read_symbols(module.symbols) for module in game.modules}
-    units = [unit(game, file, symbols[file.module.name]) for file in files.values()]
+    units = [unit(game, file, objects, symbols[file.module.name]) for file in files.values()]
     units += [gap for gap in originals(game) if gap["target_path"] not in files]
+    for each in units:
+        each |= {key: root + each[key] for key in ("target_path", "base_path") if key in each}
     return {
         "$schema": "https://raw.githubusercontent.com/encounter/objdiff/main/config.schema.json",
-        "custom_make": Path(sys.executable).as_posix(),     # ninja by itself is only found inside the .venv
-        "custom_args": ["-m", "ninja"],
+        "custom_make": Path(sys.executable).as_posix(),
+        "custom_args": ["-m", "kiloflop.build.one_source"],
         "build_target": False,
         "build_base": True,
         "progress_categories": [{"id": key, "name": name} for key, name in CATEGORIES.items()],
@@ -52,7 +59,7 @@ def originals(game: Game) -> list[dict]:
              .relative_to(game.root).as_posix(), "metadata": {"auto_generated": True}} for row in units]
 
 
-def unit(game: Game, file: LinkedFile, symbols: list[DsdSymbol]) -> dict:
+def unit(game: Game, file: LinkedFile, objects: str, symbols: list[DsdSymbol]) -> dict:
     source = file.entry.source
     result = {
         "name": file.link_path,
@@ -62,7 +69,7 @@ def unit(game: Game, file: LinkedFile, symbols: list[DsdSymbol]) -> dict:
     }
     if not file.entry.complete:                             # such a source is not compiled
         return result
-    result["base_path"] = f"build/link/{file.object_path}"
+    result["base_path"] = f"{objects}/{file.object_path}"
     if not source.endswith(".s"):
         result["scratch"] = scratch(game, source, game.compile_settings(source))
     # objdiff takes names such as @1234 for ones that the compiler made up anew, and guesses which belong together.
@@ -79,7 +86,7 @@ def scratch(game: Game, source: str, settings: CompileSettings) -> dict:
     flags = [flag for before, flag in zip(["", *settings.flags], settings.flags, strict=False)
              if not {before, flag} & {"-i", "-ir", "-include"}]
     return {"platform": "nds_arm9", "compiler": decomp_me_compiler(game.toolchain / "mwccarm" / settings.compiler),
-            "c_flags": shlex.join(flags), "ctx_path": f"build/context/{source}", "build_ctx": True}
+            "c_flags": shlex.join(flags), "ctx_path": f"{CONTEXTS}/{source}", "build_ctx": True}
 
 
 @cache
@@ -92,7 +99,9 @@ def decomp_me_compiler(folder: Path) -> str:
 
 def main() -> None:
     game = Game.load(Path.cwd())
-    write_if_changed(game.root / "objdiff.json", json.dumps(project(game), indent=1) + "\n")
+    for path, contents in (("objdiff.json", project(game, OBJECTS)),
+                           ("build/progress/objdiff.json", project(game, "build/link", root="../../"))):
+        write_if_changed(game.root / path, json.dumps(contents, indent=1) + "\n")
 
 
 if __name__ == "__main__":

@@ -87,6 +87,17 @@ functions. It reports sizes and addresses first: one function that is 4 bytes lo
 to succeed, so it also packs a game you have changed. It always needs your dump of the game,
 for the ROM's header and to say whether the result is the original game.
 
+## One source by itself
+
+objdiff shows a function again each time you save, and `kiloflop diff` whenever you ask. You may be running `ninja` at that
+moment. ninja keeps a record of what it has built, and two of them in one game's folder can damage that record. So
+neither of the two runs ninja. `one_source.py` takes the same steps, place, compile and fit, for the one source they
+want. It reads only the source and the config, and writes in a folder of its own, `build/objdiff/`. The object is the
+same as the one ninja makes in `build/link/`. That takes about half a second.
+
+`kiloflop diff` cuts the originals out of the ROM for itself, too. objdiff shows those that `ninja` made: run it after a
+change in `symbols.txt` or `delinks.txt`.
+
 ## What is built again
 
 | You change | ninja runs |
@@ -112,9 +123,9 @@ ninja goes by the times of files, and so it misses two things:
 - a new header that hides another one of the same name, because its folder is searched first. Run `ninja -t clean`, and
   the next `ninja` builds everything again.
 
-Run one `ninja` at a time. When two build the same game, as when objdiff builds while you do, one of them can stop with an
-error about a file: run `ninja` again. If every build then says "premature end of file; recovering" and takes long, the
-two have damaged ninja's own record, which it doesn't repair by itself. Run `ninja -t recompact` once.
+Nothing in Kiloflop starts a second `ninja` beside yours, so don't start one yourself in the same folder. If every build
+says "premature end of file; recovering" and takes long, two of them have damaged the record: run `ninja -t recompact`
+once.
 
 ## Adding to the build
 
@@ -133,7 +144,7 @@ These outputs may be relied on:
 | --- | --- |
 | `build/plan/<source>.json` | Where each part of a source goes |
 | `build/obj/<source>.o` | The object as the compiler wrote it |
-| `build/link/<source>.o` | The object as it is linked, which is the side of objdiff called "base" |
+| `build/link/<source>.o` | The object as it is linked. objdiff has the same one in `build/objdiff/`, and calls it "base" |
 | `build/link/delinks/<source>.o` | The original of it, cut from the ROM, which objdiff calls "target" |
 | `build/link/config/config.yaml` | dsd's config for this link. Give this one to dsd, not the game's own |
 | `build/link/game.elf` | The linked game, with all symbols |

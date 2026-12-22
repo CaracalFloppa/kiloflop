@@ -22,6 +22,8 @@ Each step is a file in kiloflop/build. More branches start from the same sources
              to the links in its documents: kiloflop/checks
     progress count what matches: kiloflop/progress.py             `ninja progress`
 
+Nothing here runs ninja itself. objdiff and `kiloflop diff` build one source without it: build/one_source.py.
+
 All output goes to `build/`. Without a ROM, a game can't be linked, and the graph has only what works: most checks.
 
 In ninja's terms, a step is a *rule*, which is its command, and one or more *edges*, each of which says what files the
@@ -217,15 +219,14 @@ def write_graph(game: Game) -> None:
     add_checks(ninja, game, [*settings, *layout],
                {"link": [program], "arm7": arm7_program, "rom": [rom], "gcc": [gcc_errors], "lint": findings})
 
-    project_files = add_editor(ninja, game, list(objects), [*settings, *layout, *symbols], link_config)
+    project_files = add_editor(ninja, game, [*settings, *layout, *symbols], link_config)
     add_progress(ninja, game, ["build/link/delinks.stamp", *fitted_objects])
 
     ninja.lines += ["", f"default {'build/compare.stamp' if game.has_rom else 'check'} {' '.join(project_files)}", ""]
     write_if_changed(game.root / "build.ninja", "\n".join(ninja.lines))
 
 
-def add_editor(ninja: NinjaFile, game: Game, sources: list[str], config: list[str],
-               link_config: list[str]) -> list[str]:
+def add_editor(ninja: NinjaFile, game: Game, config: list[str], link_config: list[str]) -> list[str]:
     """The files that objdiff and a code editor look for at the top of the game's folder. Returns those files."""
     ninja.rule("compile-commands", step("editor/compile_commands"), "Write $out", restat="1")
     ninja.edge(["compile_commands.json"], "compile-commands", [],
@@ -234,19 +235,10 @@ def add_editor(ninja: NinjaFile, game: Game, sources: list[str], config: list[st
     if not game.has_rom:
         return ["compile_commands.json"]
 
-    ninja.rule("objdiff", step("editor/objdiff"), "Write $out", restat="1")
-    ninja.edge(["objdiff.json"], "objdiff", [],
+    ninja.rule("objdiff", step("editor/objdiff"), "Write objdiff.json", restat="1")
+    ninja.edge(["objdiff.json", "build/progress/objdiff.json"], "objdiff", [],
                [*config, *link_config, path_of(game, dsd_path(game.toolchain)),
                 *step_code("editor/objdiff.py")])
-    # Only objdiff asks for one of these, when you press its decomp.me button.
-    ninja.rule("context", [*step("editor/context"), "$compiler $in $out --flags $out.flags"],
-               "Collect what $in includes", rspfile="$out.flags", rspfile_content="$flags")
-    for source in sources:
-        if not source.endswith(".s"):
-            settings = game.compile_settings(source)
-            ninja.edge([f"build/context/{source}"], "context", [source], ["always"],
-                       compiler=f"toolchain/mwccarm/{settings.compiler}",
-                       flags=shlex.join(settings.flags).replace("$", "$$"))
     return ["objdiff.json", "compile_commands.json"]
 
 
@@ -255,11 +247,12 @@ def add_progress(ninja: NinjaFile, game: Game, objects: list[str]) -> None:
     if not game.has_rom:
         ninja.edge(["progress"], "phony", [unpacked_config(game)])
         return
-    report = "build/progress/report.json"
+    folder = "build/progress"
+    report = f"{folder}/report.json"
     objdiff = path_of(game, program_path(game.toolchain, "objdiff-cli"))
-    ninja.rule("count", [quote(objdiff), "-L warn report generate --project . --format json --output $out"],
+    ninja.rule("count", [quote(objdiff), f"-L warn report generate --project {folder} --format json --output $out"],
                "Count what matches")
-    ninja.edge([report], "count", [], ["objdiff.json", objdiff, *objects])
+    ninja.edge([report], "count", [], [f"{folder}/objdiff.json", objdiff, *objects])
     ninja.rule("progress", step("progress"), "Progress")
     ninja.edge(["progress"], "progress", [report])      # not the name of a file, so ninja prints the totals every time
 

@@ -17,6 +17,15 @@ from kiloflop.tools import run_metrowerks
 LIST_HEADERS = ["-MD", "-gccdep"]       # the compiler and the assembler write them to a .d file beside the object
 
 
+def compile_source(compiler: Path, source: Path, target: Path, flags: list[str], data_folder: Path) -> None:
+    """Make the object `target`. `compiler` is the folder of the compiler's version, and a .s file names the binaries it
+    includes from `data_folder` on."""
+    if source.suffix == ".s":
+        assemble(compiler, source, target, flags, data_folder)
+    else:
+        compile_c(compiler, source, target, flags)
+
+
 def compile_c(compiler: Path, source: Path, target: Path, flags: list[str]) -> None:
     warnings = run_metrowerks(compiler / "mwccarm.exe", [*flags, *LIST_HEADERS, "-c", source.as_posix(), "-o",
                                                          target.as_posix()])
@@ -76,11 +85,8 @@ def main() -> None:
     arguments.add_argument("--flags", type=Path, help="a file with the compiler's own flags")
     arguments.add_argument("--data", type=Path, help="the folder a .s file names binaries from")
     options = arguments.parse_args()
-    flags = shlex.split(options.flags.read_text(encoding="utf-8"))
-    if options.source.suffix == ".s":
-        assemble(options.compiler, options.source, options.target, flags, options.data)
-    else:
-        compile_c(options.compiler, options.source, options.target, flags)
+    compile_source(options.compiler, options.source, options.target,
+                   shlex.split(options.flags.read_text(encoding="utf-8")), options.data)
 
 
 if __name__ == "__main__":

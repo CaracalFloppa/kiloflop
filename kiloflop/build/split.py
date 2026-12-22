@@ -13,6 +13,10 @@ from kiloflop.errors import run
 from kiloflop.tools import run_program
 
 
+def cut(dsd: Path, config: Path) -> None:
+    run_program(dsd, "delink", "--all-mapping-symbols", "--config-path", config)
+
+
 def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("dsd", type=Path)
@@ -21,7 +25,7 @@ def main() -> None:
     options = arguments.parse_args()
     # dsd writes every object again. Those of a source that has been renamed or deleted would stay, so all go first.
     shutil.rmtree(options.stamp.with_suffix(""), ignore_errors=True)
-    run_program(options.dsd, "delink", "--all-mapping-symbols", "--config-path", options.config)
+    cut(options.dsd, options.config)
     options.stamp.touch()
 
 

@@ -6,16 +6,14 @@ asked to preprocess the source, it notes each header it enters.
 """
 from __future__ import annotations
 
-import argparse
 import re
-import shlex
 from collections import deque
 from itertools import pairwise
 from pathlib import Path
 
 from kiloflop.build.compile import local_path
 from kiloflop.checks.text import COMMENT, LITERAL
-from kiloflop.errors import run
+from kiloflop.game import Game
 from kiloflop.tools import run_metrowerks
 
 ENCODING = "latin-1"                    # gives every byte back as it was
@@ -53,23 +51,14 @@ def with_headers(text: str, entered: deque[Path], seen: set[Path]) -> str:
     return INCLUDE.sub(header, text)
 
 
-def main() -> None:
-    arguments = argparse.ArgumentParser(description=__doc__)
-    arguments.add_argument("compiler", type=Path, help="the folder of the compiler's version")
-    arguments.add_argument("source", type=Path)
-    arguments.add_argument("target", type=Path)
-    arguments.add_argument("--flags", type=Path, help="a file with the compiler's own flags")
-    options = arguments.parse_args()
-    flags = shlex.split(options.flags.read_text(encoding="utf-8"))
-    run_metrowerks(options.compiler / "mwccarm.exe", [*flags, "-E", options.source.as_posix(),
-                                                      "-o", options.target.as_posix()])
-    entered = headers_entered(options.target.read_text(ENCODING))
-    includes = [line[0] for line in INCLUDE.finditer(without_comments(options.source.read_text(ENCODING)))]
-    includes = [f'#include "{name}"' for flag, name in pairwise(flags) if flag == "-include"] + includes
+def write_context(game: Game, source: str, target: Path) -> None:
+    settings = game.compile_settings(source)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    run_metrowerks(game.toolchain / "mwccarm" / settings.compiler / "mwccarm.exe",
+                   [*settings.flags, "-E", source, "-o", target.as_posix()])
+    entered = headers_entered(target.read_text(ENCODING))
+    includes = [line[0] for line in INCLUDE.finditer(without_comments(Path(source).read_text(ENCODING)))]
+    includes = [f'#include "{name}"' for flag, name in pairwise(settings.flags) if flag == "-include"] + includes
     context = with_headers("\n".join(includes), entered, set())
     # An empty line after a backslash is the end of a macro.
-    options.target.write_text(re.sub(r"(?<!\\)\n\s*\n", "\n", context), ENCODING, newline="\n")
-
-
-if __name__ == "__main__":
-    run(main)
+    target.write_text(re.sub(r"(?<!\\)\n\s*\n", "\n", context), ENCODING, newline="\n")
