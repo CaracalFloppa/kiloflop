@@ -1,4 +1,4 @@
-"""Cut the parts of the ROM that no source claims yet into objects, so that the link has the whole game.
+"""Step 4 of the build: cut the parts of the ROM that no source claims yet into objects. The link needs all of the game.
 
 dsd does the work. It also cuts out the original of every source that is finished, which is what objdiff compares
 ours with.

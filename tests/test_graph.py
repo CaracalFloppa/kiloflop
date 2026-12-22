@@ -1,0 +1,93 @@
+"""What makes ninja run a step again, and how a game's config is read. No compiler or ROM is needed."""
+from __future__ import annotations
+
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from kiloflop.build.compile import write_header_list
+from kiloflop.errors import UserError
+from kiloflop.game import CompileRule, Game, settings_for
+from kiloflop.graph import NinjaFile
+
+GAME = """
+[game]
+name = "farm"
+title = "Farm"
+rom = "farm.nds"
+rom_sha1 = "0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33"
+dsd_config = "config.yaml"
+[flags]
+common = ["-O4,p"]
+[compile]
+compiler = "2.0/sp1p5"
+flags = {flags}
+[link]
+linker = "2.0/sp1p5"
+flags = []
+irq_stack_size = 0x400
+system_stack_size = 0
+"""
+
+
+class HeaderTest(unittest.TestCase):
+    def test_a_changed_header_compiles_its_source_again(self):
+        """The list of headers goes through ninja's own reader, spaces in a name included."""
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            header = folder / "my header.h"
+            for path in (header, folder / "file.c"):
+                path.write_text("")
+            write_header_list(folder / "listed.d", Path("file.o"), [header.as_posix()])
+            ninja = NinjaFile()
+            ninja.rule("compile", ["cp listed.d file.d && touch file.o && echo run >> log"], "Compile",
+                       depfile="file.d", deps="gcc")
+            ninja.edge(["file.o"], "compile", ["file.c"])
+            (folder / "build.ninja").write_text("\n".join(ninja.lines) + "\n")
+
+            runs = []
+            for change in (None, None, header):
+                if change:
+                    time.sleep(0.02)
+                    change.write_text("int changed;")
+                subprocess.run(["ninja"], cwd=folder, check=True, capture_output=True)
+                runs.append((folder / "log").read_text().count("run"))
+            self.assertEqual(runs, [1, 1, 2])
+
+
+class ConfigTest(unittest.TestCase):
+    def load(self, folder: str, flags: str = '["@common"]') -> Game:
+        Path(folder, "kiloflop.toml").write_text(GAME.format(flags=flags))
+        return Game.load(Path(folder))
+
+    def test_the_wrong_rom(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = self.load(folder)
+            with self.assertRaisesRegex(UserError, "farm.nds does not exist"):
+                game.read_rom()
+            game.rom.write_bytes(b"bar")
+            with self.assertRaisesRegex(UserError, "not the ROM this project was made from"):
+                game.read_rom()
+            game.rom.write_bytes(b"foo")
+            self.assertEqual(game.read_rom(), b"foo")
+
+    def test_flags_that_do_not_exist(self):
+        with tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(UserError, '"@comon" are used'):
+            self.load(folder, '["@comon"]')
+
+    def test_later_rules_win(self):
+        rules = (CompileRule(("*",), "2.0/sp1p5", ("-O4,p",)),
+                 CompileRule(("src/lib/*",), "1.2/sp3", ("-O3", "-i", "{original}"), original="vendor/sdk/",
+                             drop_unused=True),
+                 CompileRule(("src/lib/os/clock.c",), extra_flags=("-thumb",)))
+        self.assertEqual(settings_for("src/farm.cpp", rules).flags, ["-O4,p"])
+        settings = settings_for("src/lib/os/clock.c", rules)
+        self.assertEqual(settings.compiler, "1.2/sp3")
+        self.assertEqual(settings.flags, ["-O3", "-i", "vendor/sdk/os", "-thumb"])
+        self.assertTrue(settings.drop_unused)
+
+
+if __name__ == "__main__":
+    unittest.main()

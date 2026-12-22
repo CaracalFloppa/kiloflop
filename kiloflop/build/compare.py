@@ -1,4 +1,4 @@
-"""Step 6 of the build: compare every module with the ROM's, byte for byte, and say which functions differ."""
+"""Step 7 of the build: compare every module with the ROM's, byte for byte, and say which functions differ."""
 from __future__ import annotations
 
 import argparse

@@ -145,7 +145,7 @@ class Fitter:
         return places
 
     def room_for_new(self, kind: str) -> Range:
-        """Where data goes when the file had none of its kind. link.py gives every module such sections."""
+        """Where data goes when the file had none of its kind. script.py gives every module such sections."""
         home = self.ranges[0]
         module, linked = home.module, kind
         if kind.startswith(".dtcm"):

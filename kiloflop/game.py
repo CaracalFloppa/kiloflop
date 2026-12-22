@@ -80,6 +80,8 @@ class Arm7:
     layout: Path                        # what goes where: see build/arm7.py
     linker: str
     link_flags: tuple[str, ...]
+    irq_stack_size: int
+    system_stack_size: int
     compile_rules: tuple[CompileRule, ...]
 
     def compile_settings(self, source: str) -> CompileSettings:
@@ -101,6 +103,7 @@ class Game:
     startup: tuple[StartupSection, ...]
     arm7: Arm7 | None
     compile_rules: tuple[CompileRule, ...]
+    exceptions: tuple[CompileRule, ...]     # those of compile_rules that are for certain files of this game
 
     @classmethod
     def find(cls, start: Path | None = None) -> Game:
@@ -131,7 +134,7 @@ class Game:
             rules = [rule({"files": ["*"], **settings["compile"]})]
             rules += [rule(table, drop_unused=True) for library in libraries.get("library", ())
                       for table in library.get("build", ())]
-            rules += [rule(table) for table in settings.get("exception", ())]
+            exceptions = [rule(table) for table in settings.get("exception", ())]
             arm7 = settings.get("arm7")
             return cls(
                 root=root, name=game["name"], title=game["title"], rom=root / game["rom"], rom_sha1=game["rom_sha1"],
@@ -140,8 +143,9 @@ class Game:
                 startup=tuple(StartupSection(row["source"], row["section"], row.get("label"))
                               for row in link.get("startup", ())),
                 arm7=arm7 and Arm7(root / arm7["layout"], arm7["linker"], tuple(arm7["link_flags"]),
+                                   arm7["irq_stack_size"], arm7["system_stack_size"],
                                    tuple(rule(table) for table in arm7["build"])),
-                compile_rules=tuple(rules))
+                compile_rules=(*rules, *exceptions), exceptions=tuple(exceptions))
         except KeyError as missing:
             raise UserError(f"{GAME_FILE} or {LIBRARIES_FILE} lacks the setting {missing}.",
                             "Kiloflop's docs/config.md describes every setting.") from None

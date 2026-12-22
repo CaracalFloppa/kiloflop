@@ -143,8 +143,8 @@ def write_object(path: Path, sections: list[Section], symbols: list[Symbol], mac
     """Write a relocatable object. Every symbol a relocation uses must be in `symbols`."""
     ordered = sorted(symbols, key=lambda symbol: symbol.binding != Binding.LOCAL)   # ELF wants the local ones first
     first_global = 1 + sum(symbol.binding == Binding.LOCAL for symbol in ordered)
-    symbol_numbers = {id(symbol): number for number, symbol in enumerate(ordered, 1)}
-    section_numbers = {id(section): number for number, section in enumerate(sections, 1)}
+    symbol_numbers = {symbol: number for number, symbol in enumerate(ordered, 1)}
+    section_numbers = {section: number for number, section in enumerate(sections, 1)}
     symbol_table_number = len(sections) + 1
 
     names, name_offsets = bytearray(b"\0"), {"": 0}
@@ -157,7 +157,7 @@ def write_object(path: Path, sections: list[Section], symbols: list[Symbol], mac
 
     symbol_table = bytearray(SYMBOL.size)
     for symbol in ordered:
-        number = section_numbers[id(symbol.section)] if symbol.section else symbol.reserved_index
+        number = section_numbers[symbol.section] if symbol.section else symbol.reserved_index
         symbol_table += SYMBOL.pack(name_offset(symbol.name), symbol.offset, symbol.size,
                                     symbol.binding << 4 | symbol.kind, 0, number)
 
@@ -169,10 +169,10 @@ def write_object(path: Path, sections: list[Section], symbols: list[Symbol], mac
     rows.append((".strtab", SHT_STRTAB, 0, 0, 0, 0, 1, 0, b""))
     for section in sections:
         if section.relocations:
-            table = b"".join(RELOCATION.pack(r.offset, symbol_numbers[id(r.symbol)] << 8 | r.type, r.addend)
+            table = b"".join(RELOCATION.pack(r.offset, symbol_numbers[r.symbol] << 8 | r.type, r.addend)
                              for r in section.relocations)
             rows.append((f".rela{section.name}", SHT_RELA, 0, len(table), symbol_table_number,
-                         section_numbers[id(section)], 4, RELOCATION.size, table))
+                         section_numbers[section], 4, RELOCATION.size, table))
     for row in rows:
         name_offset(row[0])
     rows[string_table_position] = (".strtab", SHT_STRTAB, 0, len(names), 0, 0, 1, 0, bytes(names))

@@ -1,0 +1,106 @@
+# How the build works
+
+## What must be in place
+
+| Path in the game's repository | What it is |
+| --- | --- |
+| `kiloflop.toml`, `libraries.toml` | The game's settings: [config.md](config.md) |
+| dsd's config folder | What is at each address of the game, in the files of [ds-decomp](https://github.com/AetiasHax/ds-decomp) (dsd) |
+| The ROM | Your own dump of the game, at the path `kiloflop.toml` gives |
+| The unpacked ROM | What `dsd rom extract --rom ROM --output-path FOLDER` writes, at the path dsd's config gives |
+| `toolchain/dsd` | dsd |
+| `toolchain/wibo` | [wibo](https://github.com/decompals/wibo) 1.3 or later, which runs the compiler. Windows does not need it |
+| `toolchain/mwccarm/VERSION/` | One folder for each version of the compiler, such as `2.0/sp1p5`, with its `.exe` and `.dll` files |
+
+`kiloflop graph` then writes `build.ninja`. You need that command once: from then on, `ninja` runs it itself when the
+config changes.
+
+All output goes to `build/`.
+
+## From a source file to the ROM
+
+A DS game is one main program and a number of *overlays*, parts that are loaded over each other when they are needed.
+Two more parts are copied into the CPU's small fast memories, the ITCM (code) and the DTCM (data). Each of these is a
+*module*.
+
+The build has to put every function back at its original address, or nothing matches: a call holds the address of the
+function it calls. This is what happens to `src/farm/chicken.cpp`.
+
+**1. Place.** dsd's `delinks.txt` says which addresses the file has, and `symbols.txt` says what is at each address.
+`place.py` collects what these say about `chicken.cpp` in `build/plan/src/farm/chicken.cpp.json`. Every source has a
+plan of its own so that a change to `symbols.txt` only affects the sources it is about.
+
+**2. Compile.** `compile.py` runs the original compiler, with the version and flags the config gives, and writes
+`build/obj/src/farm/chicken.cpp.o`. The compiler puts each function in a section of its own. It also lists the headers
+it read, and ninja compiles the file again when one of them changes.
+
+**3. Fit.** That object is not yet what was in the game:
+
+- It has functions the game does not have. The original linker dropped what nothing used.
+- It has copies of inline functions and class tables that other files have too. The game has one copy, from one file.
+- Its parts may belong in several places, such as the main program and the ITCM.
+
+`fit.py` applies the plan. Each part goes to its address, takes the name it has in `symbols.txt`, and is left out if
+the plan does not name it and nothing that is kept uses it. The result is `build/link/src/farm/chicken.o`. There are
+several, `chicken@02081234.o` and so on, when the file is in several places.
+
+A function you add is in no plan. In the game's own code it is kept, after the function that is before it in the
+source. In library code it is dropped, because libraries are full of functions that the game does not use.
+
+**4. Split.** What has no source yet still has to be in the game. dsd cuts it out of the ROM as objects, called gaps
+(`build/link/delinks/_dsd_gap@...`). In the same folder dsd puts the original of each source, to compare yours with in
+[objdiff](https://github.com/encounter/objdiff).
+
+**5. Script.** dsd writes a linker script with every object in the order of its address. `script.py` adds the symbols
+that Nintendo's own script defined, and lets modules move when one grows.
+
+**6. Link.** The original linker writes each module to `build/link/build/` and the whole program, with its symbols, to
+`build/link/game.elf`. Most of the time you wait after a small change is this step.
+
+**7. Compare.** `compare.py` compares each module with the ROM's. When they differ, it uses the symbols to name the
+functions. It reports sizes and addresses first: one function that is 4 bytes longer changes thousands of addresses.
+
+**ARM7.** The DS has a second CPU for sound, touch and wireless. Its program is Nintendo's code in every game.
+`arm7.py` links it and compares it by itself.
+
+**ROM.** `ninja rom` packs the modules with the original's pictures, sounds and text. It does not need the comparison
+to succeed, so it also packs a game you have changed.
+
+## What is built again
+
+| You change | ninja runs |
+| --- | --- |
+| Nothing | Nothing |
+| A source | Compile and fit for that source, link, compare |
+| A header | Compile for every source that reads it, fit where the object changed, link, compare |
+| A line of `symbols.txt` | Place, fit for the source that has the address, split, script, link, compare |
+| An address range in `delinks.txt` | The same, and `build.ninja` is written again first |
+| A flag in `kiloflop.toml` | `build.ninja` is written again, then compile for the sources whose flags changed |
+
+A step that writes the same output as before stops the chain. A changed comment, for example, compiles one file and
+goes no further.
+
+## Adding to the build
+
+A new part of Kiloflop needs three things from this one:
+
+- `Game.find()` in `game.py` gives the game's settings. `Game.modules` lists the modules with their dsd files.
+- `linked_files(game.modules)` in `build/place.py` lists every part of every source: its module, its addresses and the
+  object it becomes. `read_delinks` and `read_symbols` in `formats/dsd.py` read the files themselves.
+- `write_graph` in `graph.py` is where steps are added. A step is a Python module with a `main()`, an `argparse`
+  command line, and a `ninja.rule` and `ninja.edge` in the graph. The edge must name every file the step reads.
+
+These outputs may be relied on:
+
+| Path | What it is |
+| --- | --- |
+| `build/plan/<source>.json` | Where each part of a source goes |
+| `build/obj/<source>.o` | The object as the compiler wrote it |
+| `build/link/<source>.o` | The object as it is linked, which is the side of objdiff called "base" |
+| `build/link/delinks/<source>.o` | The original of it, cut from the ROM, which objdiff calls "target" |
+| `build/link/config/config.yaml` | dsd's config for this link. Give this one to dsd, not the game's own |
+| `build/link/game.elf` | The linked game, with all symbols |
+| `build/link/build/*.bin` | Each module |
+| `build/compare.stamp` | Is newer than `game.elf` when every module matches |
+
+To stop with a message, raise `UserError(problem, fix)`: what is wrong and where, then what to do.

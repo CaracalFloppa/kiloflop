@@ -7,14 +7,15 @@
     fit      give the parts of that object the place they have    build/link/<source>.o
              in the game, and leave out what the game leaves out
     split    cut whatever has no source yet out of the ROM        build/link/delinks/
+    script   write the linker script                              build/link/arm9.lcf
     link     join all of it into the game's modules               build/link/build/<module>.bin
     compare  check every module against the ROM's                 what `ninja` does unless told otherwise
     arm7     compile, link and compare the program of the DS's    build/arm7/arm7.bin
              second CPU
     rom      pack the modules into a ROM                          `ninja rom`
 
-A step is a rule (the command) and one or more edges (its files). Each command is a module of `kiloflop.build` or one
-of dsd's own. All output goes to `build/`, so deleting that folder is always safe.
+A step is a rule (the command) and one or more edges (its files). Each command is a module of
+`kiloflop.build`. All output goes to `build/`.
 """
 from __future__ import annotations
 
@@ -90,6 +91,10 @@ def write_graph(game: Game) -> None:
     for file in files:
         if file.entry.complete:
             parts[file.entry.source].append(f"build/link/{file.object_path}")
+    for rule in game.exceptions:
+        if not any(rule.matching_pattern(source) for source in parts):
+            raise UserError(f"An [[exception]] in {GAME_FILE} is for {', '.join(rule.files)}, but the game has no such "
+                            "source.", "Correct the path, or take the exception out.")
     plans = {source: f"build/plan/{source}.json" for source in parts}
     link_config = ["build/link/config/config.yaml",
                    *(f"build/link/config/{module.name}.delinks.txt" for module in game.modules)]
@@ -117,12 +122,17 @@ def write_graph(game: Game) -> None:
     ninja.edge(["build/link/delinks.stamp"], "split", link_config[:1],
                [*link_config[1:], *config, *relocations, f"{extracted}/config.yaml"])
 
+    # script
+    script = ["build/link/arm9.lcf", "build/link/objects.txt"]
+    ninja.rule("script", step("script"), "Write the linker script")
+    ninja.edge(script, "script", link_config, [*settings, *config, *step_files("build/script", "build/place", "game")])
+
     # link
     ninja.rule("link", step("link"), "Link the game", restat="1")
     objects = [path for paths in parts.values() for path in paths]
     program = "build/link/game.elf"
-    ninja.edge([program], "link", ["build/link/delinks.stamp", *objects],
-               [*settings, *step_files("build/link", "build/place", "game")])
+    ninja.edge([program], "link", ["build/link/delinks.stamp", *script, *objects],
+               [*settings, *step_files("build/link", "game")])
 
     # compare
     ninja.rule("compare", [*step("compare"), "$out"], "Compare with the ROM")

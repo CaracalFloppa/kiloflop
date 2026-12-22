@@ -72,11 +72,16 @@ class Layout:
 def read_layout(path: Path) -> Layout:
     blocks: list[Block] = []
     for line in path.read_text(encoding="utf-8").splitlines():
-        words = line.split("#")[0].split()
-        if words and words[0] in ("static", "autoload"):
-            blocks.append(Block(words[1], words[2]))
-        elif words and words[0] in ("object", "function", "library"):
-            blocks[-1].items.append(Item(words[0], words[1], [word.strip("()") for word in words[2:]]))
+        match line.split("#")[0].split():
+            case []:
+                pass
+            case ["static" | "autoload", name, address]:
+                blocks.append(Block(name, address))
+            case ["object" | "function" | "library" as kind, path_of_item, *names] if blocks:
+                blocks[-1].items.append(Item(kind, path_of_item, [name.strip("()") for name in names]))
+            case _:
+                raise UserError(f'{path}: "{line.strip()}" is not a line of a layout file.',
+                                "Kiloflop's build/arm7.py describes them.")
     return Layout(blocks[0], blocks[1:])
 
 
@@ -136,8 +141,8 @@ def main() -> None:
     assert game.arm7, "the graph has this step only when the config has an [arm7] table"
     folder = game.build / "arm7"
     layout = read_layout(game.arm7.layout)
-    stack = 1024
-    (folder / "arm7.lcf").write_text(linker_script(layout, stack, stack), encoding="utf-8", newline="\n")
+    script = linker_script(layout, game.arm7.irq_stack_size, game.arm7.system_stack_size)
+    (folder / "arm7.lcf").write_text(script, encoding="utf-8", newline="\n")
     objects = [f"{object_stem(source)}.o" for source in layout.sources]
     objects += [f"../../{library}" for library in layout.libraries]
     (folder / "objects.txt").write_text("\n".join(objects) + "\n", encoding="utf-8", newline="\n")
