@@ -4,12 +4,21 @@ from __future__ import annotations
 from kiloflop.build.compare import differences
 from kiloflop.checks import Report
 from kiloflop.checks.tree import Tree
+from kiloflop.errors import UserError
+from kiloflop.tools import dsd_path, run_program
 
 
 def check(tree: Tree) -> Report:
     game = tree.game
     if found := differences(game):
         return Report("", [found])
+    try:                                                # the modules are right here, so only a hash can be wrong
+        run_program(dsd_path(game.toolchain), "check", "modules", "--fail", "--config-path",
+                    game.build / "link" / "config" / "config.yaml")
+    except UserError as error:
+        config = game.dsd_config.relative_to(game.root).as_posix()
+        wrong = [line for line in str(error).splitlines() if not line.endswith(": OK")]
+        return Report("", [f"Every module matches, but a `hash` in {config} is out of date. dsd says:", *wrong])
     if (game.build / f"{game.name}.nds").read_bytes() != game.read_rom():
         return Report("", [f"build/{game.name}.nds is not the original ROM, although every program in it is. Its other "
                            f"files come from {game.extracted_rom.relative_to(game.root).as_posix()}: delete that "

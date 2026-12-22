@@ -35,7 +35,7 @@ def clang_flags(source: str, flags: list[str]) -> list[str]:
 def check(tree: Tree) -> Report:
     if not tree.files(".clang-tidy"):
         raise Skipped("the game has no .clang-tidy")
-    results = sorted((tree.game.build / "lint").rglob("*.txt"))
+    results = [path for source in tree.own_code() if (path := tree.game.build / "lint" / f"{source}.txt").is_file()]
     findings = {finding for path in results for finding in path.read_text(encoding="utf-8").splitlines()}
     own = {finding for finding in findings if tree.game.is_own_code(finding.split(":")[0])}
 

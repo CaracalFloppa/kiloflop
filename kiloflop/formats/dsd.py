@@ -11,6 +11,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from kiloflop.errors import UserError
+
 
 @dataclass(frozen=True)
 class Module:
@@ -52,6 +54,16 @@ class DsdSymbol:
     scope: str                          # "global", "local" or "weak"
 
 
+def read_lines(path: Path, expected: re.Pattern[str]) -> str:
+    """The text of one of dsd's files, every line of which has the form it should have."""
+    text = path.read_text(encoding="utf-8")
+    for number, line in enumerate(text.splitlines(), 1):
+        if not expected.match(line):
+            raise UserError(f"{path}:{number}: this is not a line that dsd writes: {line}",
+                            "Correct it. If it is a mark that git left in a merge, finish the merge.")
+    return text
+
+
 def read_modules(config: Path) -> list[Module]:
     """The modules config.yaml lists, in the order the linker places them."""
     modules, fields = [], {}
@@ -66,11 +78,12 @@ def read_modules(config: Path) -> list[Module]:
 
 
 RANGE = re.compile(r"^\s+(\.\S+)\s+start:0x([0-9a-fA-F]+)\s+end:0x([0-9a-fA-F]+)", re.M)
+DELINKS_LINE = re.compile(rf"{RANGE.pattern}|^\s+\w+\s*$|^\S+:\s*$|^\s*$")
 
 
 def read_delinks(path: Path) -> tuple[list[Range], list[DelinkedFile]]:
     """A module's own sections, then the files its addresses are divided between."""
-    header, *blocks = re.split(r"^(?=\S.*:\s*$)", path.read_text(encoding="utf-8"), flags=re.M)
+    header, *blocks = re.split(r"^(?=\S+:\s*$)", read_lines(path, DELINKS_LINE), flags=re.M)
 
     def ranges(text: str) -> tuple[Range, ...]:
         return tuple(Range(section, int(start, 16), int(end, 16)) for section, start, end in RANGE.findall(text))
@@ -82,12 +95,14 @@ def read_delinks(path: Path) -> tuple[list[Range], list[DelinkedFile]]:
     return list(ranges(header)), files
 
 
-SYMBOL_LINE = re.compile(r"^(\S+) kind:(\w+)(?:\(([^)]*)\))? addr:0x([0-9a-fA-F]+)(.*)$", re.M)
+SYMBOL_LINE = re.compile(r"^(\S+) kind:(\w+)(?:\(([^)]*)\))? addr:0x([0-9a-fA-F]+)(.*)$|^\s*$", re.M)
 
 
 def read_symbols(path: Path) -> list[DsdSymbol]:
     symbols = []
-    for name, kind, details, address, flags in SYMBOL_LINE.findall(path.read_text(encoding="utf-8")):
+    for name, kind, details, address, flags in SYMBOL_LINE.findall(read_lines(path, SYMBOL_LINE)):
+        if not name:
+            continue
         size = re.search(r"size=0x([0-9a-fA-F]+)", details)
         scope = "local" if " local" in flags else "weak" if " weak" in flags else "global"
         symbols.append(DsdSymbol(name, int(address, 16), int(size[1], 16) if size else None, kind == "function",

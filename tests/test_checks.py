@@ -10,6 +10,7 @@ from pathlib import Path
 from kiloflop.checks import CHECKS, Report, docs, format, libraries, names, source
 from kiloflop.checks.run import result_of
 from kiloflop.checks.tree import Tree
+from kiloflop.errors import UserError
 from kiloflop.game import Game
 
 FILES = {
@@ -146,6 +147,11 @@ class ChecksTest(unittest.TestCase):
         self.write("config/notes.txt", "a\n<<<<<<< ours\nb\n")
         self.assertEqual(self.problems(docs), ["config/notes.txt:2: finish this merge, and take out the marks",
                                                "docs/README.md:1: there is no cows.md in the repository"])
+
+    def test_a_merge_that_is_not_finished_in_delinks(self):
+        self.write("config/delinks.txt", FILES["config/delinks.txt"] + "=======\n")
+        with self.assertRaisesRegex(UserError, "delinks.txt:6: this is not a line that dsd writes: ======="):
+            self.problems(source)
 
     def test_the_four_results(self):
         tree = Tree(Game.load(self.folder))
