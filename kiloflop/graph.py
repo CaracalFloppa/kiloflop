@@ -238,7 +238,7 @@ def add_editor(ninja: NinjaFile, game: Game, config: list[str], link_config: lis
 
     ninja.rule("objdiff", step("editor/objdiff"), "Write objdiff.json", restat="1")
     ninja.edge(["objdiff.json", "build/progress/objdiff.json"], "objdiff", [],
-               [*config, *link_config, path_of(game, dsd_path(game.toolchain)),
+               [*config, *link_config, "build/link/delinks.stamp", path_of(game, dsd_path(game.toolchain)),
                 *step_code("editor/objdiff.py")])
     return ["objdiff.json", "compile_commands.json"]
 

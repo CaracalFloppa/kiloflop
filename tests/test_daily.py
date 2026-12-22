@@ -8,10 +8,14 @@ import tempfile
 import unittest
 from collections import deque
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from kiloflop.build.place import linked_files, make_plans
 from kiloflop.editor.context import headers_entered, with_headers
+from kiloflop.editor.objdiff import category_of_gap
 from kiloflop.errors import UserError
+from kiloflop.formats.elf import SHF_ALLOC, SHT_PROGBITS, Section, Symbol
 from kiloflop.game import Game
 from kiloflop.progress import figures, percent
 from kiloflop.rename import Name, rename, renamed
@@ -127,6 +131,21 @@ class SmallGameTest(unittest.TestCase):
         compared, _ = make_plans(game, linked_files(game.modules), unfinished="src/farm/hen.cpp")
         self.assertEqual([len(plans["src/farm/hen.cpp"]["objects"]) for plans in (in_the_game, compared)], [1, 2])
         self.assertFalse(in_the_game["src/farm/hen.cpp"]["keep_new"])
+
+    def test_whose_a_function_without_a_source_is(self):
+        (self.folder / "config/delinks.txt").write_text(
+            "    .text start:0x02000000 end:0x02000050 kind:code align:4\n\n" + "".join(
+                f"src/{name}:\n    complete\n    .text start:0x020000{start} end:0x020000{start}\n\n"
+                for name, start in (("farm/hen.cpp", 10), ("lib/tick.c", 30), ("lib/tock.c", 50))))
+        game = Game.load(self.folder)
+        gap = {"name": "_dsd_gap@main_0", "target_path": "gap.o"}
+        for address, section, category in ((0x02000020, ".text", ["game"]), (0x02000040, ".text", ["library"]),
+                                           (0x02000060, ".text", ["game"]), (0x02000040, ".bss", [])):
+            contents = Section(section, SHT_PROGBITS, SHF_ALLOC, 4, 4, bytes(4))
+            cut = SimpleNamespace(symbols=[Symbol("func", contents)])
+            with patch("kiloflop.editor.objdiff.ObjectFile.read", return_value=cut):
+                self.assertEqual(category_of_gap(game, gap, linked_files(game.modules), {"main": {"func": address}}),
+                                 category)
 
 
 class ContextTest(unittest.TestCase):

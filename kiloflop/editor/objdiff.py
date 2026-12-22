@@ -21,7 +21,7 @@ from kiloflop.build.place import LinkedFile, linked_files
 from kiloflop.errors import run
 from kiloflop.files import write_if_changed
 from kiloflop.formats.dsd import DsdSymbol, read_symbols
-from kiloflop.formats.elf import is_numbered
+from kiloflop.formats.elf import ObjectFile, is_numbered
 from kiloflop.game import CompileSettings, Game
 from kiloflop.tools import dsd_path, run_metrowerks, run_program
 
@@ -32,8 +32,13 @@ def project(game: Game, objects: str, root: str = "") -> dict:
     """The project file for a folder from which `root` leads to the game's. Your side is in the folder `objects`."""
     files = {f"build/link/delinks/{file.object_path}": file for file in linked_files(game.modules)}
     symbols = {module.name: read_symbols(module.symbols) for module in game.modules}
-    units = [unit(game, file, objects, symbols[file.module.name]) for file in files.values()]
-    units += [gap for gap in originals(game) if gap["target_path"] not in files]
+    numbered = {module: [symbol for symbol in found if is_numbered(symbol.name)] for module, found in symbols.items()}
+    addresses = {module: {symbol.name: symbol.address for symbol in found} for module, found in symbols.items()}
+    units = [unit(game, file, objects, numbered[file.module.name]) for file in files.values()]
+    for gap in originals(game):
+        if gap["target_path"] not in files:
+            gap["metadata"]["progress_categories"] = category_of_gap(game, gap, list(files.values()), addresses)
+            units.append(gap)
     for each in units:
         each |= {key: root + each[key] for key in ("target_path", "base_path") if key in each}
     return {
@@ -59,7 +64,25 @@ def originals(game: Game) -> list[dict]:
              .relative_to(game.root).as_posix(), "metadata": {"auto_generated": True}} for row in units]
 
 
-def unit(game: Game, file: LinkedFile, objects: str, symbols: list[DsdSymbol]) -> dict:
+def category_of_gap(game: Game, gap: dict, files: list[LinkedFile], addresses: dict[str, dict[str, int]]) -> list[str]:
+    """Whose code it is that no source has yet. The linker puts a library's files side by side, so what is between two
+    of them is the library's too. Anything else counts as the game's own. The few bytes that the linker leaves free
+    between two files are nobody's: nothing in the ROM has a name there."""
+    module = gap["name"].partition("@")[2].rpartition("_")[0]           # _dsd_gap@ov001_12
+    address = min((addresses[module][symbol.name] for symbol in ObjectFile.read(game.root / gap["target_path"]).symbols
+                   if symbol.section and symbol.section.name != ".bss" and symbol.name in addresses[module]),
+                  default=None)
+    if address is None:
+        return []
+    ranges = [(area.start, file.entry.source) for file in files if file.module.name == module
+              for area in file.entry.ranges]
+    before = max((each for each in ranges if each[0] < address), default=None)
+    after = min((each for each in ranges if each[0] > address), default=None)
+    is_library = before and after and not any(game.is_own_code(source) for _, source in (before, after))
+    return ["library" if is_library else "game"]
+
+
+def unit(game: Game, file: LinkedFile, objects: str, numbered: list[DsdSymbol]) -> dict:
     source = file.entry.source
     result = {
         "name": file.link_path,
@@ -75,10 +98,10 @@ def unit(game: Game, file: LinkedFile, objects: str, symbols: list[DsdSymbol]) -
         result["scratch"] = scratch(game, source, game.compile_settings(source))
     # objdiff takes names such as @1234 for ones that the compiler made up anew, and guesses which belong together.
     # Here fit.py has given both sides the same ones.
-    numbered = [symbol.name for symbol in symbols if is_numbered(symbol.name)
-                and any(area.start <= symbol.address < area.end for area in file.entry.ranges)]
-    if numbered:
-        result["symbol_mappings"] = {name: name for name in numbered}
+    names = [symbol.name for symbol in numbered
+             if any(area.start <= symbol.address < area.end for area in file.entry.ranges)]
+    if names:
+        result["symbol_mappings"] = {name: name for name in names}
     return result
 
 
