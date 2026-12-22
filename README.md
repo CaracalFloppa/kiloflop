@@ -31,9 +31,32 @@ check` runs every check that needs no ROM.
 | `ninja check` | Ten checks, from the bytes to the documents: [docs/checks.md](docs/checks.md) |
 | `ninja rom` | Packs `build/<game>.nds`, also when you have changed the game on purpose |
 | `ninja gcc` | Builds the game with GCC: [docs/checks.md](docs/checks.md#the-gcc-build) |
+| `ninja progress` | Counts what matches, and writes the files to publish |
 | `kiloflop diff FILE [FUNCTION]` | Shows how a source, or one function of it, differs from the original |
+| `kiloflop fix [FILE]` | Lays out the code as the `format` check wants it |
+| `kiloflop rename OLD NEW` | Renames a function, variable or class in the sources, `symbols.txt` and the file of names |
 | `kiloflop setup [ROM]` | Gets what is missing or out of date. Safe to run again at any time |
 | `kiloflop library FILE` | Records a change you made to a library's file: [docs/config.md](docs/config.md) |
+
+## Work on a game
+
+**See your change at once.** Open the game's folder as a project in [objdiff](https://github.com/encounter/objdiff) and
+choose a source. It shows the original beside yours, and a second after you save the file it shows the new
+difference. `ninja` wrote its project file, `objdiff.json`. Its decomp.me button makes a scratch of a function, with the
+compiler, the flags and the headers filled in. `kiloflop diff` shows the same difference in the terminal.
+
+**Find your way.** `ninja` also writes `compile_commands.json`. A code editor with an extension for
+[clangd](https://clangd.llvm.org), such as VSCodium, reads it, and then "Go to definition" and "Find all references"
+work, into the libraries as well.
+
+**Give things names.** `kiloflop rename func_ov002_0218d204 count_eggs`, `kiloflop rename Chicken Hen` for a class, or
+`kiloflop rename Chicken::lay Chicken::lay_egg` for a member. It replaces the word in all the project's own code, so a
+local variable of that name changes too: look at `git diff` afterwards. When two classes have a function of that name,
+it says so and changes nothing. Run `ninja` after it: a name that is in the way of another stops the build.
+
+**Show how far it is.** `ninja progress` prints the figures and writes two files to `build/progress/`: `report.json` for
+[decomp.dev](https://decomp.dev), and `progress.svg`, a picture for a README. Publish them from the server that builds
+the game. They are not committed, because every match changes them.
 
 ## Read the code
 
@@ -51,15 +74,16 @@ Start with `kiloflop/graph.py`: it names every step of the build in order. Then 
 | | `build/arm7.py` | Rebuilds the program of the DS's second CPU |
 | | `build/rom.py` | Packs the ROM |
 
-Two more folders are laid out the same way, each with its parts listed in its `__init__.py`: `checks/`, with a file for
-each check of `ninja check`, and `gcc/`, the build with GCC.
+Three more folders are laid out the same way, each with its parts listed in its `__init__.py`: `checks/`, with a file
+for each check of `ninja check`, `gcc/`, the build with GCC, and `editor/`, the files for objdiff and code editors.
 
 They use `game.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/` (dsd's text files and
 object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order, the way `graph.py`
-does for the build, and `diff.py` is `kiloflop diff`. `codecs/` reads and writes Nintendo's file formats, for a game's
-own data tools.
+does for the build, and `diff.py`, `fix.py`, `rename.py` and `progress.py` are the commands of those names. `codecs/`
+reads and writes Nintendo's file formats, for a game's own data tools.
 
 - [docs/build.md](docs/build.md): what the build needs, and the way of one function from source to ROM
+- [docs/design.md](docs/design.md): the few rules that all of this follows, and why
 - [docs/checks.md](docs/checks.md): what each check asks, and how to write an exception
 - [docs/config.md](docs/config.md): every setting of a game
 

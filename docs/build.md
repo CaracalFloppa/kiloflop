@@ -12,7 +12,7 @@ at each address of the game. `kiloflop setup` puts the rest in place:
 | The unpacked ROM | What `dsd rom extract` makes of it, at the path dsd's config gives |
 | `toolchain/dsd` | dsd |
 | `toolchain/wibo` | [wibo](https://github.com/decompals/wibo), which runs the compiler. Windows doesn't need it |
-| `toolchain/objdiff-cli` | The part of [objdiff](https://github.com/encounter/objdiff) that `kiloflop diff` uses |
+| `toolchain/objdiff-cli` | [objdiff](https://github.com/encounter/objdiff) without its window, for `kiloflop diff` and `ninja progress` |
 | `toolchain/mwccarm/VERSION/` | One folder for each version of the compiler, such as `2.0/sp1p5` |
 | `vendor/LIBRARY/` | The public source of each library in `libraries.toml` |
 | Some files in `src/` and elsewhere | Library files that the repository has only a recipe for: [config.md](config.md#library-files-that-are-not-in-the-repository) |
@@ -22,7 +22,9 @@ Every download is pinned. `setup/downloads.toml` has the SHA-256 of each program
 each library. A program in `toolchain/` that is not the pinned one is replaced. A folder that setup didn't make is left
 alone, with a message.
 
-All output goes to `build/`.
+All output goes to `build/`, but for two files at the top of the game's folder: `objdiff.json` for objdiff, and
+`compile_commands.json` for code editors. Those programs look for them there. `kiloflop/editor/` writes them, with the
+same objects and flags that the build has.
 
 ## From a source file to the ROM
 
@@ -111,6 +113,7 @@ These outputs may be relied on:
 | `build/link/config/config.yaml` | dsd's config for this link. Give this one to dsd, not the game's own |
 | `build/link/game.elf` | The linked game, with all symbols |
 | `build/link/build/*.bin` | Each module |
+| `build/progress/report.json` | objdiff's comparison of every function, after `ninja progress` |
 | `build/compare.stamp` | Is newer than `game.elf` when every module matches |
 | `build/check/<name>.json` | The result of a check and all it found |
 

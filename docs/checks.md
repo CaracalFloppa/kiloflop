@@ -4,7 +4,7 @@
 
 ```
 modules    passed   13 modules and the ARM7 program match, and so does the ROM
-symbols    passed   19513 names
+symbols    passed   19513 names, and every reference
 gcc        passed   369 sources compile with GCC 16.2.0 and link
 format     passed   808 files
 lint       failed   369 sources, 1 problem
@@ -38,9 +38,9 @@ A source that doesn't compile stops ninja before the table, with the compiler's 
 | Check | When it passes | What to do when it fails |
 | --- | --- | --- |
 | `modules` | Every ARM9 module, the ARM7 program and the packed ROM are the original's, byte for byte | It names the functions that differ. `kiloflop diff FILE FUNCTION` shows one |
-| `symbols` | Every name in `symbols.txt` is at its address in the linked game | Correct the name or address it lists |
+| `symbols` | Every name in `symbols.txt` is at its address in the linked game, and every reference in `relocs.txt` leads where the ROM's does | Correct the name or address it lists |
 | `gcc` | The game's own code compiles with GCC, and links | See [the GCC build](#the-gcc-build) |
-| `format` | clang-format would change nothing. `.clang-format` in the game's repository has the style | `clang-format -i FILE` |
+| `format` | clang-format would change nothing. `.clang-format` in the game's repository has the style | `kiloflop fix FILE`, or `kiloflop fix` for all of them |
 | `lint` | clang-tidy finds nothing. `.clang-tidy` lists what it looks for, such as names that are too short | Correct the code |
 | `source` | No assembly, no field read by its offset, no call through a cast, no statement that does nothing, no address that the linker chose, no `FAKEMATCH` mark, and no source that isn't in the game | Write what the developers would have written |
 | `names` | `symbols.txt` and the project's file of names agree, and no replaced word is back | Correct the one that is wrong, or write the word it asks for |

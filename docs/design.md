@@ -1,0 +1,40 @@
+# The design
+
+Kiloflop follows a few rules. Each one takes the place of code that would otherwise have to be written, and of special
+cases that nobody can remember. When a change needs an exception to one of them, look at the rule first.
+
+**The build is a graph, and ninja runs it.** `graph.py` lists every step with the files it reads and writes. ninja then
+answers the hard question, "what is out of date?", for the build, the checks and everything else. So Kiloflop has no
+cache, no lock and no scheduler, and doing nothing takes no time.
+
+**A step never changes a file that another step made.** The compiler writes one object, and `fit.py` writes another
+beside it. Every file has one origin, so you can look at each stage by itself, and ninja can tell what is new.
+
+**The addresses decide what goes into the game.** `delinks.txt` and `symbols.txt` say what is at each address. Each part
+of a compiled object goes where they put it, takes the name they have, and is left out if they don't know it and nothing
+uses it. The original linker left things out by its own rules. This one rule gives the same result, without a list of
+what was left out.
+
+**What differs between games is config.** Kiloflop's code never asks which game it builds. Something that only one game
+needs is a setting that `docs/config.md` describes, or it is a sign that a rule is wrong.
+
+**A game names a version of Kiloflop, and carries no copy.** One line in `requirements.txt` is the version. A fix is
+made once, here, and taking it is a change of that line, which anyone can review.
+
+**Every download is pinned.** Each has its SHA-256 or its commit in a file. The same checkout gives the same bytes on
+any computer, next year too.
+
+**Checks only read.** They never repair what they look at, so running them is always safe, and a check that passes has
+said something about the files you have. `kiloflop fix` is the one command that repairs, and only the layout of the
+code.
+
+**A check has four results, and none of them is silence.** It passed, failed, was skipped for a reason, or is itself
+broken. If it found nothing to look at, it was skipped. A check that quietly looks at nothing is worse than none.
+
+**An exception stands in the code it is about, with its reason.** A list of exceptions in another file outlives them.
+
+**Nothing generated is committed.** What a program can write again is written to `build/`, and published from there if
+people should see it. A generated file in git conflicts in every merge, and tells nobody anything new.
+
+**An error says what is wrong, where, and what to do next.** The person who reads it has often never seen Kiloflop's
+code. `UserError` takes these as its two arguments: the problem and the fix.
