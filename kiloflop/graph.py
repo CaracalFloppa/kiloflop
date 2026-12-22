@@ -214,7 +214,7 @@ def write_graph(game: Game) -> None:
     original_link = ["build/link/delinks.stamp", *script, *fitted_objects]
     gcc_errors = add_gcc(ninja, game, sources, original_link if game.has_rom else [])
     findings = add_lint(ninja, game, sources)
-    add_checks(ninja, game, [*settings, path_of(game, game.dsd_config)],
+    add_checks(ninja, game, [*settings, *layout],
                {"link": [program], "arm7": arm7_program, "rom": [rom], "gcc": [gcc_errors], "lint": findings})
 
     project_files = add_editor(ninja, game, list(objects), [*settings, *layout, *symbols], link_config)
