@@ -42,7 +42,9 @@ def main() -> None:
     command = commands.add_parser("library", help="record how a file differs from the library's own")
     command.add_argument("file", type=Path)
     command.add_argument("original", type=Path, nargs="?", help="the library's file, vendor/..., for a new one")
-    command.set_defaults(run=lambda game, options: record_library_file(game, options.file, options.original))
+    command.add_argument("second", type=Path, nargs="?", help="another library's file that it has lines of, vendor/...")
+    command.set_defaults(run=lambda game, options: record_library_file(game, options.file, options.original,
+                                                                      options.second))
 
     options = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)         # in a log too, messages and errors keep their order

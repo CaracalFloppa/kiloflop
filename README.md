@@ -9,10 +9,11 @@ A game's repository holds its source and its config. Kiloflop holds everything t
 ## Build a game
 
 You need Python 3.11 or later, git, and your own dump of the game. It works on Windows and on Linux, from Ubuntu 24.04,
-Debian 13 or Fedora 40 on. In the game's repository:
+Debian 13 or Fedora 40 on. A new Ubuntu or Debian needs two packages first: `sudo apt install python3-venv git`. In the
+game's repository:
 
 ```
-python -m venv .venv && . .venv/bin/activate        # Windows: python -m venv .venv, then .venv\Scripts\activate
+python3 -m venv .venv && . .venv/bin/activate       # Windows: python -m venv .venv, then .venv\Scripts\activate
 pip install -r requirements.txt                     # Kiloflop, in the version this game uses, and ninja
 kiloflop setup path/to/your/dump.nds                # the compilers, the libraries' sources, the unpacked ROM
 ninja                                               # builds the game and compares it with the ROM
@@ -90,5 +91,8 @@ reads and writes Nintendo's file formats, for a game's own data tools.
 - [docs/config.md](docs/config.md): every setting of a game
 
 `python -m unittest discover -s tests` runs the tests. They need ninja, but no compiler and no ROM.
+
+Kiloflop was written with Claude, an AI model. What says that it works is its tests and the whole game that it rebuilds,
+byte for byte: [Harvest Moon DS: Island of Happiness](https://github.com/CaracalFloppa/hm-ioh-decomp).
 
 Kiloflop is under the MIT license. [NOTICE.md](NOTICE.md) names the programs it runs.

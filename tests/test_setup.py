@@ -92,6 +92,17 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual(read[3].steps, ["= 6-8", "+", "= 1-4"])
         self.assertIn("= 3 indent 2 tabs", read[4].steps)
 
+    def test_a_file_can_have_lines_of_a_second_library(self):
+        second = b"void not_wanted(void);\nint third(void)\n{\n    return third_value;\n}\n"
+        contents = b"int first(void)\n{\n    return first_value;\n}\n\nint third(void)\n{\n    return third_value;\n}\n"
+        recipe = Recipe("ours.c", "lib/two.c", recipe_steps(self.ORIGINAL, contents, second), "other/three.c")
+        self.assertEqual(recipe.steps, ["= 1-5", "& 2-5"])
+        self.assertEqual(recipe.make(self.ORIGINAL, second), contents)
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name, "library.txt")
+            path.write_text(recipe.text(), encoding="latin-1")
+            self.assertEqual(read_recipes(path), [recipe])
+
 
 if __name__ == "__main__":
     unittest.main()

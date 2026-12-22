@@ -5,7 +5,7 @@ from kiloflop.checks import Report
 from kiloflop.checks.tree import Tree, path_in
 from kiloflop.setup.folders import STAMP, is_current
 from kiloflop.setup.libraries import folder_of, version
-from kiloflop.setup.sources import all_recipes, read_original
+from kiloflop.setup.sources import all_recipes, made_from
 
 
 def check(tree: Tree) -> Report:
@@ -22,9 +22,11 @@ def check(tree: Tree) -> Report:
     for library, recipe in recipes:
         path = game.root / recipe.path
         tree.seen |= {recipe.path, f"vendor/{library.name}/{recipe.original}"}
+        if recipe.second:
+            tree.seen.add(f"vendor/{recipe.second}")
         if not path.is_file():
             problems.append(f"{recipe.path} is not there. Run `kiloflop setup` to make it.")
-        elif path.read_bytes() != recipe.make(read_original(game, library, recipe.original)):
+        elif path.read_bytes() != made_from(game, library, recipe):
             problems.append(f"{recipe.path} is not what its recipe makes. If you meant to change it, record that with "
                             f"`kiloflop library {recipe.path}`. If not, delete it, and run `kiloflop setup`.")
     return Report(len(recipes), f"{len(recipes)} files from {len(game.libraries)} libraries", problems)

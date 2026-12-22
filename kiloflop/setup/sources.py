@@ -15,6 +15,15 @@ by number, with another indentation if one is given, and `+` is a line of our ow
 line has no line end. A recipe that says no more than `from` stands for an exact copy. In any other file, line ends are
 LF, whatever the library's file has.
 
+A file can have lines of a second library, when that one has what the first is lacking. `with` names its file after
+`from`, by its place in `vendor/`, and `&` takes its lines as `=` takes the first one's:
+
+    src/lib/wifi/dwc_friend.c
+      from libraries/base/src/dwc_friend.c
+      with another-library/src/dwc/dwc_friend.c
+      = 1-20
+      & 31-44
+
 `kiloflop setup` follows the recipes. `kiloflop library` writes one, after you have changed or added such a file.
 """
 from __future__ import annotations
@@ -42,19 +51,20 @@ class Recipe:
     path: str                           # in the game
     original: str                       # in the library
     steps: list[str] = field(default_factory=list)
+    second: str | None = None           # in vendor/
 
-    def make(self, original: bytes) -> bytes:
-        """The file, from the contents of the library's."""
+    def make(self, original: bytes, second: bytes = b"") -> bytes:
+        """The file, from the contents of the library's, and of the second library's if it has one."""
         if not self.steps:
             return original
-        lines, made = split_lines(original), []
+        sources, made = {"=": split_lines(original), "&": split_lines(second)}, []
         for step in self.steps:
             if step.startswith("+"):
                 made.append(step[2:])
-            elif taken := re.fullmatch(r"= (\d+)(?:-(\d+))?(?: indent (\d+) (tabs|spaces))?", step):
-                first, last = int(taken[1]), int(taken[2] or taken[1])
-                if taken[3]:
-                    indentation = ("\t" if taken[4] == "tabs" else " ") * int(taken[3])
+            elif taken := re.fullmatch(r"([=&]) (\d+)(?:-(\d+))?(?: indent (\d+) (tabs|spaces))?", step):
+                lines, first, last = sources[taken[1]], int(taken[2]), int(taken[3] or taken[2])
+                if taken[4]:
+                    indentation = ("\t" if taken[5] == "tabs" else " ") * int(taken[4])
                     made.append(indentation + lines[first - 1].lstrip())
                 else:
                     made += lines[first - 1:last]
@@ -62,7 +72,8 @@ class Recipe:
         return ("\n".join(made) + end).encode(ENCODING)
 
     def text(self) -> str:
-        return "\n".join([self.path, f"  from {self.original}", *(f"  {step}" for step in self.steps)]) + "\n"
+        sources = [f"from {self.original}", *([f"with {self.second}"] if self.second else [])]
+        return "\n".join([self.path, *(f"  {line}" for line in [*sources, *self.steps])]) + "\n"
 
 
 def split_lines(contents: bytes) -> list[str]:
@@ -74,6 +85,8 @@ def read_recipes(path: Path) -> list[Recipe]:
     for line in path.read_text(encoding=ENCODING).split("\n") if path.is_file() else []:
         if line.startswith("  from "):
             recipes[-1].original = line.removeprefix("  from ")
+        elif line.startswith("  with "):
+            recipes[-1].second = line.removeprefix("  with ")
         elif line.startswith("  "):
             recipes[-1].steps.append(line[2:])
         elif line and not line.startswith("#"):
@@ -89,7 +102,7 @@ def write_library_sources(game: Game) -> None:
     written = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
     count, changed_by_user = 0, []
     for library, recipe in all_recipes(game):
-        contents = recipe.make(read_original(game, library, recipe.original))
+        contents = made_from(game, library, recipe)
         path = game.root / recipe.path
         found = path.read_bytes() if path.is_file() else None
         if found not in (None, contents) and sha256(found) != written.get(recipe.path):
@@ -114,8 +127,15 @@ def all_recipes(game: Game) -> list[tuple[Library, Recipe]]:
             for recipe in read_recipes(library.sources)]
 
 
-def read_original(game: Game, library: Library, name: str) -> bytes:
-    path = game.root / "vendor" / library.name / name
+def made_from(game: Game, library: Library, recipe: Recipe) -> bytes:
+    """The file that a recipe makes."""
+    second = read_original(game, recipe.second) if recipe.second else b""
+    return recipe.make(read_original(game, f"{library.name}/{recipe.original}"), second)
+
+
+def read_original(game: Game, name: str) -> bytes:
+    """A library's file, by its place in `vendor/`."""
+    path = game.root / "vendor" / name
     if not path.is_file():
         raise UserError(f"{path.relative_to(game.root)} does not exist, but a file of the game is made from it.",
                         f"Correct the path in the file that `sources` names in {LIBRARIES_FILE}, or run "
@@ -144,9 +164,9 @@ def sha256(contents: bytes) -> str:
 
 # ------------------------------------------------------------------------------------------------ writing a recipe
 
-def record_library_file(game: Game, file: Path, original: Path | None = None) -> None:
+def record_library_file(game: Game, file: Path, original: Path | None = None, second: Path | None = None) -> None:
     """Write the recipe for a file of the game as it is now. `original` is the file in vendor/ it was made from, which
-    a file with a recipe doesn't need."""
+    a file with a recipe doesn't need. `second` is another one that it has lines of."""
     path = game.path_inside(file)
     recipes = {recipe.path: (library, recipe) for library, recipe in all_recipes(game)}
     if original:
@@ -160,8 +180,13 @@ def record_library_file(game: Game, file: Path, original: Path | None = None) ->
     if not library or not library.sources:
         raise UserError(f"{LIBRARIES_FILE} gives no `sources` file for the library {path} comes from.",
                         "Kiloflop's docs/config.md describes that setting.")
-    contents = (game.root / path).read_bytes()
-    recipe = Recipe(path, inside, recipe_steps(read_original(game, library, inside), contents))
+    if second:
+        other = game.path_inside(second).removeprefix("vendor/")
+    else:
+        other = recipes[path][1].second if path in recipes else None
+    steps = recipe_steps(read_original(game, f"{library.name}/{inside}"), (game.root / path).read_bytes(),
+                         read_original(game, other) if other else b"")
+    recipe = Recipe(path, inside, steps, other)
     others = [other for other in read_recipes(library.sources) if other.path != path]
     texts = [other.text() for other in sorted([*others, recipe], key=lambda other: other.path)]
     write_if_changed(library.sources, "\n".join(texts).encode(ENCODING))
@@ -169,38 +194,51 @@ def record_library_file(game: Game, file: Path, original: Path | None = None) ->
     print(f"{library.sources.relative_to(game.root).as_posix()} has the recipe for {path}")
 
 
-def recipe_steps(original: bytes, contents: bytes) -> list[str]:
-    """The steps that make `contents` out of `original`. Everything that can be a line number is one."""
+def recipe_steps(original: bytes, contents: bytes, second: bytes = b"") -> list[str]:
+    """The steps that make `contents` out of `original`. Everything that can be a line number is one. Lines that
+    `original` doesn't have come from `second`, if that has them."""
     if original == contents:
         return []
-    lines, wanted = split_lines(original), split_lines(contents)
-    places, unindented = defaultdict(list), {}
-    for number, line in enumerate(lines):
-        places[line].append(number)
-        unindented.setdefault(line.lstrip(), number)
-
-    def lines_in_common(start: int, position: int) -> int:
-        length = 0
-        while lines[start + length:start + length + 1] == wanted[position + length:position + length + 1] != []:
-            length += 1
-        return length
-
-    steps, position, expected = [], 0, 0                # expected: the original's line that comes next
+    first, other = Lines("=", original), Lines("&", second)
+    wanted, steps, position = split_lines(contents), [], 0
     while position < len(wanted):
+        taken = first.take(wanted, position) or (other.take(wanted, position) if second else None)
+        step, count = taken or (f"+ {wanted[position]}" if wanted[position] else "+", 1)
+        steps.append(step)
+        position += count
+    return steps if contents.endswith(b"\n") else [*steps, NO_LINE_END]
+
+
+class Lines:
+    """The lines of a library's file, to look for the lines of the game's in."""
+
+    def __init__(self, mark: str, contents: bytes):
+        self.mark, self.lines = mark, split_lines(contents)
+        self.places, self.unindented = defaultdict(list), {}
+        self.expected = 0                               # the line that comes next, after the last one that was taken
+        for number, line in enumerate(self.lines):
+            self.places[line].append(number)
+            self.unindented.setdefault(line.lstrip(), number)
+
+    def take(self, wanted: list[str], position: int) -> tuple[str, int] | None:
+        """The step that takes `wanted` from `position` on, as many lines as it can, and how many those are."""
         line = wanted[position]
-        start = max(places[line], key=lambda place: (lines_in_common(place, position), place == expected), default=0)
-        length = lines_in_common(start, position)
+        start = max(self.places.get(line, []), default=0,
+                    key=lambda place: (self.in_common(place, wanted, position), place == self.expected))
+        length = self.in_common(start, wanted, position)
         text = line.lstrip()
         indentation = line.removesuffix(text)
-        if length > 1 or length and (start == expected or len(text) >= WORTH_COPYING):
-            steps.append(f"= {start + 1}-{start + length}" if length > 1 else f"= {start + 1}")
-            position, expected = position + length, start + length
-        elif text in unindented and len(text) >= WORTH_COPYING and indentation.strip(indentation[:1]) == "":
+        if length > 1 or length and (start == self.expected or len(text) >= WORTH_COPYING):
+            self.expected = start + length
+            return f"{self.mark} {start + 1}-{start + length}" if length > 1 else f"{self.mark} {start + 1}", length
+        if text in self.unindented and len(text) >= WORTH_COPYING and indentation.strip(indentation[:1]) == "":
             unit = "tabs" if indentation.startswith("\t") else "spaces"
-            expected = unindented[text] + 1
-            steps.append(f"= {expected} indent {len(indentation)} {unit}")
-            position += 1
-        else:
-            steps.append(f"+ {line}" if line else "+")
-            position += 1
-    return steps if contents.endswith(b"\n") else [*steps, NO_LINE_END]
+            self.expected = self.unindented[text] + 1
+            return f"{self.mark} {self.expected} indent {len(indentation)} {unit}", 1
+        return None
+
+    def in_common(self, start: int, wanted: list[str], position: int) -> int:
+        length = 0
+        while self.lines[start + length:start + length + 1] == wanted[position + length:position + length + 1] != []:
+            length += 1
+        return length
