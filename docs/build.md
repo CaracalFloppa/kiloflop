@@ -33,7 +33,7 @@ Two more parts are copied into the CPU's small fast memories, the ITCM (code) an
 *module*.
 
 The build has to put every function back at its original address, or nothing matches: a call holds the address of the
-function it calls. This is what happens to `src/farm/chicken.cpp`.
+function it calls. This is what happens to a source we call `src/farm/chicken.cpp`.
 
 **1. Place.** dsd's `delinks.txt` says which addresses the file has, and `symbols.txt` says what is at each address.
 `place.py` collects what these say about `chicken.cpp` in `build/plan/src/farm/chicken.cpp.json`. Every source has a
@@ -95,7 +95,8 @@ dump of the game for that.
 | A flag in `kiloflop.toml` | `build.ninja` is written again, then compile for the sources whose flags changed |
 
 A step that writes the same output as before stops the chain. A changed comment, for example, compiles one file and
-goes no further. Changed flags count as a change because ninja keeps the command of every step it ran.
+goes no further. Changed flags count as a change because ninja keeps the command of every step it ran, with
+the flags.
 
 ## Adding to the build
 

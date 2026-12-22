@@ -70,8 +70,8 @@ def main() -> None:
     elif has_checksums:
         print(f"{rom} differs from the original game.")
     else:
-        print(f"{rom} differs from the original game. The first 16 KB of its program do too, and only the console's "
-              "keys could make the header's checksum of those: it is 0.")
+        print(f"{rom} differs from the original game. The change reaches into the first 16 KB of the program. "
+              "The header has a checksum of those that takes the console's keys to calculate, so it is 0 here.")
 
 
 if __name__ == "__main__":

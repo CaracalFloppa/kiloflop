@@ -40,9 +40,10 @@ SDK_SYMBOLS = """
     SDK_AUTOLOAD_LIST_END = SDK_AUTOLOAD_LIST + 2 * 12;
     __sinit__ = ARM9_CTOR_START;
 """
-# Second names for a place, where the game has the first. The digest is a table that this kind of game has no use for,
-# so it ends where it starts. The other two are the names dsd looks for when it packs the ROM. It gives them to the
-# places itself while the start-up code comes from the ROM, but NitroSDK's source of that code has names of its own.
+# Second names for a place, where the game has the first. The digest is a table of overlay checksums that only
+# downloaded games have, so here it is empty: it ends where it starts. The other two are the names dsd looks for when
+# it packs the ROM. It gives them to the places itself while the start-up code comes from the ROM, but NitroSDK's
+# source of that code has names of its own.
 SDK_ALIASES = {"SDK_OVERLAY_DIGEST_END": "SDK_OVERLAY_DIGEST", "BuildInfo": "_start_ModuleParams",
                "AutoloadCallback": "_start_AutoloadDoneCallback"}
 
@@ -66,6 +67,7 @@ def make_room_to_grow(script: str, game: Game) -> str:
     """Let a changed game be larger than the original.
 
     - dsd starts the first overlays at a fixed address, the one where the main program ends. They must move with it.
+      (dsd itself puts an overlay that is loaded together with others after the longest of them.)
     - Every .bss ends on a cache line, so the module after it starts on one.
     - A file with new kinds of data has them in sections such as `.data.new.ov002` (see fit.py).
     """

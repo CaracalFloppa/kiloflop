@@ -61,7 +61,7 @@ the game. They are not committed, because every match changes them.
 
 ## Read the code
 
-Start with `kiloflop/graph.py`: it names every step of the build in order. Then read the steps:
+Start with [kiloflop/graph.py](kiloflop/graph.py): it names every step of the build in order. Then read the steps:
 
 | Step | File | What it does |
 | --- | --- | --- |

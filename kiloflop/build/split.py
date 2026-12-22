@@ -19,7 +19,8 @@ def main() -> None:
     arguments.add_argument("config", type=Path)
     arguments.add_argument("stamp", type=Path, help="a file to touch when this is done")
     options = arguments.parse_args()
-    shutil.rmtree(options.stamp.with_suffix(""), ignore_errors=True)    # objects of sources that have a new name
+    # dsd writes every object again. Those of a source that has been renamed or deleted would stay, so all go first.
+    shutil.rmtree(options.stamp.with_suffix(""), ignore_errors=True)
     run_program(options.dsd, "delink", "--all-mapping-symbols", "--config-path", options.config)
     options.stamp.touch()
 

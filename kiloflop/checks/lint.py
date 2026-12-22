@@ -22,9 +22,7 @@ from kiloflop.files import write_if_changed
 from kiloflop.gcc.compile import language_flags
 
 CLANG_ONLY = ["--target=armv5te-none-eabi", "-mcpu=arm946e-s", "-mfloat-abi=soft", "-w"]
-# The language of 2003 with the few later things that the headers' translation needs, and no complaints about
-# templates that nobody uses.
-CLANG_ONLY_CPP = ["-std=gnu++11", "-fdelayed-template-parsing"]
+CLANG_ONLY_CPP = ["-fdelayed-template-parsing"]         # no complaints about templates that nobody uses
 
 UNEXPLAINED = re.compile(r"\bNOLINT(?!END)\w*(?:\([^)]*\))?(?!:\s*\S)(?![\w(])")     # clang-tidy itself wants none
 

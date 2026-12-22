@@ -68,7 +68,7 @@ def main() -> None:
     includes = [f'#include "{name}"' for flag, name in pairwise(flags) if flag == "-include"] + includes
     context = with_headers("\n".join(includes), entered, set())
     # An empty line after a backslash is the end of a macro.
-    options.target.write_text(re.sub(r"(?<!\\)\n\s*\n", "\n", context), ENCODING)
+    options.target.write_text(re.sub(r"(?<!\\)\n\s*\n", "\n", context), ENCODING, newline="\n")
 
 
 if __name__ == "__main__":

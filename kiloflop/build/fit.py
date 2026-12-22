@@ -278,7 +278,8 @@ def thumb_switch(register: int) -> bytes:
                           0x1400 | twice,                           # asr  r0, r0, #16
                           0x4487 | register << 3)                   # add  pc, r0
     compare = re.escape(bytes([0x28 | register]))
-    return rb"(.)" + compare + rb"(?:.\xd8|.\xd9.[\xe0-\xe7])" + re.escape(look_up)
+    to_default = rb"(?:.\xd8|.\xd9.[\xe0-\xe7])"      # bhi default, or bls over a longer branch to it: b default
+    return rb"(.)" + compare + to_default + re.escape(look_up)
 
 
 THUMB_SWITCH = re.compile(b"|".join(thumb_switch(register) for register in range(8)), re.S)

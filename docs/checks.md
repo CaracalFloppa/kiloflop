@@ -20,9 +20,10 @@ src/farm/chicken.cpp:41: variable name 'n' is too short, expected at least 3 cha
 Skipped, so nobody looked: data (needs your ROM).
 ```
 
-Run it before you share a change. There is no quicker set of checks for daily use, because this one is quick: a check
-runs only when a file it reads has changed. With nothing changed, ninja only prints the table again. Each check tells
-ninja which files it read, in `build/check/<name>.d`.
+Run it before you share a change, in a git clone: the checks ask git which files are the project's. The first run takes
+minutes. After that a check runs only when a file it reads has changed, so there is no smaller set of checks to choose
+for daily use. With nothing changed, ninja only prints the table again. Each check tells ninja which files it read, in
+`build/check/<name>.d`.
 
 | Result | What it means |
 | --- | --- |
@@ -43,7 +44,7 @@ A source that doesn't compile stops ninja before the table, with the compiler's 
 | `format` | clang-format would change nothing. `.clang-format` in the game's repository has the style | `kiloflop fix FILE`, or `kiloflop fix` for all of them |
 | `lint` | clang-tidy finds nothing. `.clang-tidy` lists what it looks for, such as names that are too short | Correct the code |
 | `source` | No assembly, no field read by its offset, no call through a cast, no statement that does nothing, no address that the linker chose, no comment with `FAKEMATCH`, by which people mark code that only matches by a trick, and no source that isn't in the game | Write what the developers would have written |
-| `names` | `symbols.txt` and the project's file of names agree, and no replaced word is back | Correct the one that is wrong, or write the word it asks for |
+| `names` | `symbols.txt` and the project's file of names (the path in `[checks]`, with the evidence for each name) agree, and no replaced word is back | Correct the one that is wrong, or write the word it asks for |
 | `libraries` | `vendor/` holds the versions that `libraries.toml` asks for, and each library file is what its recipe makes | `kiloflop library FILE` records a change, and `kiloflop setup` undoes one |
 | `data` | Every data file of the game that is decoded builds back to the same bytes | Correct the format, in the game's own tools |
 | `docs` | Links between documents work, and no file has the marks of an unfinished merge | Correct the link, or finish the merge |
