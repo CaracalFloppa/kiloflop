@@ -26,6 +26,7 @@ from kiloflop.gcc.version import GCC, LINKER, missing_gcc
 FLAGS = ["-nostdlib", "--gc-sections", "--use-blx", "--no-demangle",
          "--no-check-sections",         # overlays are at the same addresses
          "--no-warn-rwx-segments",
+         "--allow-multiple-definition",         # a source can define a function that the ROM's part still has, too
          "--orphan-handling=error"]      # so that nothing is left out without a word
 
 
@@ -54,7 +55,8 @@ def link(folder: Path, game: Game) -> None:
 
     names = {symbol.name for module in game.modules for symbol in read_symbols(module.symbols)}
     script = (game.build / "link" / "arm9.lcf").read_text(encoding="utf-8")
-    script = translate(script, others, [*own, runtime], sorted(filter(re.compile("_Zn[wa]m").match, names)))
+    script = translate(script, others, [*own, runtime], sorted(filter(re.compile("_Zn[wa]m").match, names)),
+                       second_names(game.modules))
     (folder / "game.ld").write_text(script, encoding="utf-8", newline="\n")
     quoted = [f'"{path}"\n' for path in dict.fromkeys([*objects, runtime.path])]
     (folder / "objects.txt").write_text("".join(quoted), encoding="utf-8", newline="\n")
@@ -62,6 +64,18 @@ def link(folder: Path, game: Game) -> None:
              "-o", (folder / "game.elf").as_posix()])
     write_modules(folder / "build", game.modules, ObjectFile.read(folder / "game.elf"))
     shutil.copytree(game.build / "link" / "config", folder / "config", dirs_exist_ok=True)      # rom.py reads it
+
+
+def second_names(modules: list[Module]) -> dict[str, str]:
+    """The names that symbols.txt has for a function beside its first one, each with that first one. The original
+    linker finds them in the objects, where fit.py put them. GCC's have none."""
+    found = {}
+    for module in modules:
+        symbols = read_symbols(module.symbols)
+        first = {symbol.address: symbol.name for symbol in symbols if symbol.is_function}
+        found |= {symbol.name: first[symbol.address] for symbol in symbols
+                  if symbol.is_label and symbol.address in first}
+    return found
 
 
 def stop_on_errors(folder: Path, sources: list[str]) -> None:
