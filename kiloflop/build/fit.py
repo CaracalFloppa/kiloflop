@@ -18,16 +18,31 @@ Three things make this step necessary:
 
 The compiler puts each function and each variable in a section of its own, so a section is what gets placed, named or
 left out here. What the config says about a source comes as its plan: place.py shows one.
+
+What things are called afterwards, for a source `coop.cpp`:
+
+    what it is                                      compiler's name      name in the game
+    something the config names                      _ZN7Chicken3layEv    _ZN7Chicken3layEv
+      a copy that other files share, if its         _ZTV7Chicken         _ZTV7Chicken@coop
+        module has two under this name
+      something `static`, if its module has two     update               coop$update
+    a string, or anything else that only this       @1234                data_02101a40: what the config has at its
+      file uses                                                            address, if it has a name there
+    a copy that isn't the one the game uses         _ZTV7Chicken         _ZTV7Chicken, but hidden from other objects.
+                                                                           All references go to the other copy
+    something `static` that a second object of      eggs                 coop$eggs
+      this source uses
+    anything new                                    _ZN7Chicken4hopEv    _ZN7Chicken4hopEv
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import struct
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from kiloflop.build.switch_tables import switch_table_marks
 from kiloflop.errors import run
 from kiloflop.formats.elf import (
     SHF_EXECUTE,
@@ -46,6 +61,15 @@ CODE = ".text"
 RUN_AT_START = (".init", ".ctor")       # static constructors and the table that lists them: nothing refers to them
 
 
+@dataclass(frozen=True)
+class ConfigName:
+    """What symbols.txt calls something."""
+    name: str
+    address: int
+    binding: Binding
+    source_name: str                    # the compiler's name for it: without the file that `@coop` or `coop$` adds
+
+
 @dataclass(eq=False)
 class PlannedRange:
     """Addresses the config gives this source in one of its objects."""
@@ -55,9 +79,8 @@ class PlannedRange:
     linked_as: str                      # the section name the linker script uses: .text, .rodata.first, ...
     start: int = 0
     end: int = 0
-    # What symbols.txt calls the things here, name -> (address, scope), and its names for places inside them.
-    names: dict[str, tuple[int, str]] = field(default_factory=dict)
-    labels: dict[str, int] = field(default_factory=dict)
+    names: list[ConfigName] = field(default_factory=list)       # of the functions and variables here
+    labels: dict[str, int] = field(default_factory=dict)        # of places inside them, with the address of each
 
 
 @dataclass(eq=False)
@@ -75,13 +98,21 @@ class Fitter:
         self.file_name = PurePosixPath(source).stem
         self.compiled = compiled
         self.plan = plan
-        self.names_elsewhere = names_elsewhere
-        self.ranges = [read_range(part, area) for part in plan["objects"] for area in part["ranges"]]
+        self.ranges = [read_range(part, area, self.file_name) for part in plan["objects"] for area in part["ranges"]]
+        names = [name for area in self.ranges for name in area.names]
+        self.known_names = {name.source_name for name in names}
+        # A copy with a `local` name is not the one the game uses. It only takes up space there, because it came with
+        # something else in its section.
+        self.names_elsewhere = names_elsewhere - {name.source_name for name in names if name.binding != Binding.LOCAL}
         self.symbols_in: dict[Section, list[Symbol]] = {section: [] for section in compiled.sections}
         for symbol in compiled.symbols:
             if symbol.section:
                 self.symbols_in[symbol.section].append(symbol)
         self.places = self.place_everything()
+        self.used_by_two_objects = {
+            relocation.symbol for section, place in self.places.items() for relocation in section.relocations
+            if (target := self.places.get(relocation.symbol.section))
+            and target.range.object_path != place.range.object_path}
 
     # ------------------------------------------------------------------------------------------- where things go
 
@@ -106,29 +137,19 @@ class Fitter:
         """The place of a section that holds something the config names."""
         for symbol in self.symbols_in[section]:
             if symbol.is_named and not is_numbered(symbol.name):
-                for name in self.spellings(symbol):
-                    for area in self.ranges:
-                        if area.kind == kind_of(section) and name in area.names:
-                            return Place(area, area.names[name][0] - symbol.offset)
+                for area in self.ranges:
+                    for name in area.names if area.kind == kind_of(section) else ():
+                        if name.source_name == symbol.name:
+                            return Place(area, name.address - symbol.offset)
         return None
 
-    def spellings(self, symbol: Symbol) -> tuple[str, str, str]:
-        """The names symbols.txt may use. A module can hold two things of one name, so a copy of a shared function
-        may be written `name@file`, and a static one `file$name`."""
-        return symbol.name, f"{symbol.name}@{self.file_name}", f"{self.file_name}${symbol.name}"
-
     def is_new(self, section: Section) -> bool:
-        """Whether the section holds something another file could use and the config does not know."""
-        return section.is_loaded and any(
-            symbol.is_named and symbol.binding == Binding.GLOBAL and not self.is_spare_constructor(symbol.name)
-            for symbol in self.symbols_in[section])
-
-    def is_spare_constructor(self, name: str) -> bool:
-        """The compiler writes each constructor and destructor twice: for a whole object (C1, D1) and for the base
-        part of a larger one (C2, D2). Mostly the game uses one of the two."""
-        twin = re.sub(r"([CD])([12])E", lambda kind: f"{kind[1]}{3 - int(kind[2])}E", name)
-        twin_is_used = any(twin in area.names for area in self.ranges)
-        return twin != name and (twin_is_used or re.search("[CD]2E", name) is not None)
+        """Whether the section holds something that another file could use and the config doesn't know. The compiler
+        writes each constructor and destructor twice, for a whole object (C1, D1) and for the base part of a larger one
+        (C2, D2). The game mostly uses one, so the config knows both if it has either."""
+        usable = [symbol.name for symbol in self.symbols_in[section]
+                  if symbol.is_named and symbol.binding == Binding.GLOBAL]
+        return section.is_loaded and any(other_constructor(name) not in self.known_names for name in usable)
 
     def with_everything_used(self, sections: list[Section]) -> list[Section]:
         """These sections and all they refer to, directly or not, in the order the compiler wrote them. Start-up
@@ -170,41 +191,25 @@ class Fitter:
 
     def is_kept_elsewhere(self, symbol: Symbol) -> bool:
         """Whether the game uses another copy of this function or variable: another file's, or the one in the part
-        cut from the ROM. Then the config has no name for ours, or only a `local` one: a copy that nobody uses can take
-        up space in the game, when it came with something else in its section."""
-        if symbol.binding == Binding.LOCAL or symbol.name not in self.names_elsewhere:
-            return False
-        plain, copy, _ = self.spellings(symbol)
-        is_ours = any(copy in area.names or plain in area.names and area.names[plain][1] != "local"
-                      for area in self.ranges)
-        return not is_ours
+        cut from the ROM."""
+        return symbol.binding != Binding.LOCAL and symbol.name in self.names_elsewhere
 
     def final_name(self, symbol: Symbol) -> tuple[str, Binding]:
-        """What a symbol of this file is called in the linked game."""
+        """What a symbol of this file is called in the linked game: the table at the top of this file."""
+        name, binding = symbol.name, Binding.LOCAL if self.is_kept_elsewhere(symbol) else symbol.binding
         place = self.places.get(symbol.section)
         if place and place.address is not None and symbol.is_named:
-            address = place.address + symbol.offset
-            for name in self.spellings(symbol):
-                if name in place.range.names and place.range.names[name][0] == address:
-                    return name, BINDINGS[place.range.names[name][1]]
-            if symbol.binding != Binding.GLOBAL:        # no other file relies on its name, so the config's is as good
-                for name, (named_address, scope) in place.range.names.items():
-                    if named_address == address:
-                        return name, BINDINGS[scope]
-        if self.is_kept_elsewhere(symbol):
-            return symbol.name, Binding.LOCAL           # its name belongs to the copy that was kept
-        return symbol.name, symbol.binding
-
-    def name_from_outside(self, symbol: Symbol) -> str:
-        """The name another object reaches a symbol by. What is private to this file needs a name no other file has."""
-        if symbol.section not in self.places or self.is_kept_elsewhere(symbol):
-            return symbol.name
-        name, binding = self.final_name(symbol)
-        if binding != Binding.LOCAL:
-            return name
-        if symbol.kind == SymbolKind.SECTION:
-            name = f"section{self.compiled.sections.index(symbol.section)}"
-        return f"{self.file_name}${name}"
+            here = [name for name in place.range.names if name.address == place.address + symbol.offset]
+            by_name = [name for name in here if name.source_name == symbol.name]
+            # A name that other files may use has to stay. Without one, whatever the config has here is as good.
+            known = by_name or (here if symbol.binding != Binding.GLOBAL else [])
+            if known:
+                name, binding = known[0].name, known[0].binding
+        if binding == Binding.LOCAL and symbol in self.used_by_two_objects and not self.is_kept_elsewhere(symbol):
+            if symbol.kind == SymbolKind.SECTION:
+                name = f"section{self.compiled.sections.index(symbol.section)}"
+            return f"{self.file_name}${name}", Binding.GLOBAL
+        return name, binding
 
     # ------------------------------------------------------------------------------------------- writing the objects
 
@@ -219,14 +224,10 @@ class Fitter:
     def write_part(self, path: Path, sections: list[Section]) -> None:
         """Write some sections as an object. A reference to anything outside them becomes one by name."""
         new_sections = {section: self.new_section(section) for section in sections}
-        used_by_others = {relocation.symbol for section in self.places if section not in new_sections
-                          for relocation in section.relocations}
         definitions = {}
         for section in sections:
             for symbol in self.symbols_in[section]:
                 name, binding = self.final_name(symbol)
-                if binding == Binding.LOCAL and symbol in used_by_others and not self.is_kept_elsewhere(symbol):
-                    name, binding = self.name_from_outside(symbol), Binding.GLOBAL
                 definitions[symbol] = Symbol(name, new_sections[section], symbol.offset, symbol.size, symbol.kind,
                                              binding)
         symbols = [*definitions.values(), *self.labels(new_sections)]
@@ -236,8 +237,9 @@ class Fitter:
         for section, new_section in new_sections.items():
             for relocation in section.relocations:
                 target = definitions.get(relocation.symbol)
-                if target is None or self.is_kept_elsewhere(relocation.symbol):
-                    name = self.name_from_outside(relocation.symbol)
+                is_elsewhere = self.is_kept_elsewhere(relocation.symbol)
+                if target is None or is_elsewhere:
+                    name = relocation.symbol.name if is_elsewhere else self.final_name(relocation.symbol)[0]
                     if name not in by_name:
                         by_name[name] = Symbol(name)
                         symbols.append(by_name[name])
@@ -262,41 +264,22 @@ class Fitter:
                 if place.address <= address < place.address + section.size]
 
 
-def read_range(part: dict, area: dict) -> PlannedRange:
-    here = [row for row in part["symbols"] if area["start"] <= row[0] < area["end"]]
+def read_range(part: dict, area: dict, file_name: str) -> PlannedRange:
+    names, labels = [], {}
+    for address, name, scope in part["symbols"]:
+        if area["start"] <= address < area["end"]:
+            if scope == "label":
+                labels[name] = address
+            else:
+                source_name = name.removeprefix(f"{file_name}$").removesuffix(f"@{file_name}")
+                names.append(ConfigName(name, address, BINDINGS[scope], source_name))
     return PlannedRange(part["object"], part["module"], area["kind"], area["linked_as"], area["start"], area["end"],
-                        names={name: (address, scope) for address, name, scope in here if scope != "label"},
-                        labels={name: address for address, name, scope in here if scope == "label"})
+                        names, labels)
 
 
-def thumb_switch(register: int) -> bytes:
-    """A pattern for how a `switch` in Thumb code starts: compare the register with the last case, branch to the
-    default if it is higher, then use it to look up how far to jump. The table comes right after."""
-    twice = register << 3 | register
-    look_up = struct.pack("<6H", 0x1800 | register << 6 | twice,    # add  r0, r0, r0
-                          0x4478 | register,                        # add  r0, pc
-                          0x88C0 | twice,                           # ldrh r0, [r0, #6]
-                          0x0400 | twice,                           # lsl  r0, r0, #16
-                          0x1400 | twice,                           # asr  r0, r0, #16
-                          0x4487 | register << 3)                   # add  pc, r0
-    compare = re.escape(bytes([0x28 | register]))
-    to_default = rb"(?:.\xd8|.\xd9.[\xe0-\xe7])"      # bhi default, or bls over a longer branch to it: b default
-    return rb"(.)" + compare + to_default + re.escape(look_up)
-
-
-THUMB_SWITCH = re.compile(b"|".join(thumb_switch(register) for register in range(8)), re.S)
-
-
-def switch_table_marks(section: Section) -> list[Symbol]:
-    """The marks that say where data starts and code goes on, around each table of a `switch` in Thumb code. The
-    compiler leaves them out, and objdiff would show the tables as instructions."""
-    marks = []
-    for switch in THUMB_SWITCH.finditer(section.data if section.flags & SHF_EXECUTE else b""):
-        last_case = switch[switch.lastindex][0]
-        end = switch.end() + 2 * (last_case + 1)
-        marks += [Symbol("$d", section, switch.end(), binding=Binding.LOCAL),
-                  Symbol("$t", section, end, binding=Binding.LOCAL)]
-    return marks
+def other_constructor(name: str) -> str:
+    """The name of a constructor's or destructor's other version: C2 for C1, D1 for D2. Any other name stays."""
+    return re.sub(r"([CD])([12])E", lambda kind: f"{kind[1]}{3 - int(kind[2])}E", name)
 
 
 def kind_of(section: Section) -> str:

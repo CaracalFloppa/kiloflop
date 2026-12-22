@@ -79,6 +79,18 @@ class FitTest(unittest.TestCase):
         self.assertEqual(self.names(near), ["near", "file$counter"])
         self.assertEqual([symbol.name for symbol in far.symbols if symbol.section is None], ["file$counter"])
 
+    def test_copy_and_static_with_a_name_of_the_file_added(self):
+        shared, static = function("shared", binding=Binding.MULTIPLE), function("update", binding=Binding.LOCAL)
+        [fitted] = self.fit([shared, static],
+                            one_object([[0x100, "shared@file", "weak"], [0x108, "file$update", "local"]],
+                                       (".text", 0x100, 0x110)), elsewhere=("shared",))
+        self.assertEqual(self.names(fitted), ["shared@file", "file$update"])
+
+    def test_constructor_is_new_only_if_the_game_has_neither_version(self):
+        [fitted] = self.fit([function("_ZN3HenC2Ev"), function("_ZN3HenC1Ev"), function("_ZN5ChickC1Ev")],
+                            one_object([[0x100, "_ZN3HenC1Ev", "global"]], (".text", 0x100, 0x108)))
+        self.assertEqual(self.names(fitted), ["_ZN3HenC1Ev", "_ZN5ChickC1Ev"])
+
     def test_first_data_of_a_file_goes_where_the_module_has_room(self):
         table = data("table", 4)
         [fitted] = self.fit([function("user", table), table],
