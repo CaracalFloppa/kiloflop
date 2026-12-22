@@ -20,6 +20,7 @@ SHOWN = 10                              # how many differences to list for a mod
 class Difference:
     symbol: DsdSymbol | None            # None when it is about the module as a whole
     text: str
+    to_diff: bool = False               # whether `kiloflop diff` has something to show about the symbol
 
 
 @dataclass(eq=False)
@@ -48,14 +49,22 @@ class ModuleComparison:
                 resized.append(symbol)              # an assembled function has no size in its object
         if resized:
             return [Difference(symbol, f"{symbol.size} bytes in the ROM, "
-                                       f"{min(self.built_symbols[symbol.name].values())} in yours")
+                                       f"{min(self.built_symbols[symbol.name].values())} in yours", to_diff=True)
                     for symbol in resized]
         moved = next((symbol for symbol in present if symbol.address not in self.built_symbols[symbol.name]), None)
         if moved is None or self.moved_as_a_whole():
             return []
         address = min(self.built_symbols[moved.name])
-        return [Difference(moved, f"is at 0x{address:08x} in yours. What comes before it has another size, or another "
-                                  "order")]
+        unknown = self.unknown_between(moved.address, address)
+        reason = (f"Before it comes {', '.join(map(readable, unknown))}, which symbols.txt doesn't have" if unknown else
+                  "What comes before it has another size, or another order")
+        return [Difference(moved, f"is at 0x{address:08x} in yours. {reason}")]
+
+    def unknown_between(self, start: int, end: int) -> list[str]:
+        """What the build has between two addresses and the game does not: a function you added, most likely."""
+        known = {symbol.name for symbol in self.symbols}
+        return [name for name, places in self.built_symbols.items() if name not in known
+                and any(size and start <= address < end for address, size in places.items())]
 
     def moved_as_a_whole(self) -> bool:
         """Whether nothing is wrong with the module but that another one before it in memory grew or shrank."""
@@ -66,7 +75,8 @@ class ModuleComparison:
     def content_differences(self) -> list[Difference]:
         if self.built == self.original:
             return []
-        found = [Difference(symbol, f"has other contents, from 0x{address:08x}") for symbol, address in self.changed()]
+        found = [Difference(symbol, f"has other contents, from 0x{address:08x}", to_diff=True)
+                 for symbol, address in self.changed()]
         return found or [Difference(None, f"It has {len(self.built)} bytes, and the ROM's has {len(self.original)}.")]
 
     def changed(self) -> list[tuple[DsdSymbol, int]]:
@@ -113,8 +123,8 @@ def readable(name: str) -> str:
 
 def original_binary(game: Game, module: Module) -> Path:
     if module.name in ("main", "itcm", "dtcm"):
-        return game.extracted_rom / "arm9" / f"{'arm9' if module.name == 'main' else module.name}.bin"
-    return game.extracted_rom / "arm9_overlays" / f"{module.name}.bin"
+        return game.unpacked_rom / "arm9" / f"{'arm9' if module.name == 'main' else module.name}.bin"
+    return game.unpacked_rom / "arm9_overlays" / f"{module.name}.bin"
 
 
 def load(game: Game) -> list[ModuleComparison]:
@@ -150,7 +160,7 @@ def report(comparisons: list[ModuleComparison]) -> str:
         messages.append("\n".join([f"{comparison.module.name} differs from the ROM:",
                                    *map(comparison.describe, found[:SHOWN]), *more]))
         commands += [f"See it: kiloflop diff {source} {readable(difference.symbol.name)}" for difference in found
-                     if difference.symbol and difference.symbol.is_function
+                     if difference.to_diff and difference.symbol.is_function
                      and (source := comparison.source_of(difference.symbol))]
     return "\n\n".join([*messages, *advice, *commands[:1]])
 
@@ -159,7 +169,7 @@ def arm7_difference(game: Game) -> str:
     if not game.arm7:
         return ""
     built, original = (path.read_bytes() for path in (game.build / "arm7" / "arm7.bin",
-                                                      game.extracted_rom / "arm7" / "arm7.bin"))
+                                                      game.unpacked_rom / "arm7" / "arm7.bin"))
     if built == original:
         return ""
     return (f"The ARM7 program differs from the ROM's: {len(built)} bytes, not {len(original)}, and the first "

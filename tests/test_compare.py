@@ -32,6 +32,11 @@ class CompareTest(unittest.TestCase):
     def test_functions_in_another_order(self):
         self.assertIn("is at 0x00000110 in yours", compare({"first": (0x110, 8), "second": (0x100, 16)}))
 
+    def test_an_added_function_is_blamed_and_not_the_one_after_it(self):
+        text = compare({"first": (0x100, 8), "added": (0x108, 4), "second": (0x10C, 16)}, bytes(28))
+        self.assertIn("Before it comes added, which symbols.txt doesn't have", text)
+        self.assertNotIn("kiloflop diff", text)
+
     def test_a_missing_function(self):
         text = compare({"second": (0x100, 16)}, bytes(16))
         self.assertIn("first", text)
