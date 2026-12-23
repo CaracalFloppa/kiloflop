@@ -177,8 +177,8 @@ src/lib/nitro/os/os_irq.c
 ```
 
 `=` takes lines from the library's file, by number, and `+` is a line of our own. A recipe with only the `from` line is
-an exact copy. A file can also have lines of a second library: `with` names that one's file, and `&` takes its lines. The
-start of `setup/sources.py` describes the rest.
+an exact copy. A file can also have lines of a second library: `with` names that one's file, and `&` takes its lines.
+The start of `setup/sources.py` describes the rest.
 
 Git doesn't show these files as new, because setup lists them in `.git/info/exclude`, the ignore file of your own clone.
 

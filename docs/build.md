@@ -91,9 +91,9 @@ for the ROM's header and to say whether the result is the original game.
 
 objdiff builds a source again each time you save it, and `kiloflop diff` whenever you ask. You may be running `ninja` at
 that moment. ninja keeps a record of what it has built, and two of them in one game's folder can damage that record. So
-neither objdiff nor `kiloflop diff` runs ninja. `one_source.py` takes the same steps, place, compile and fit, for the one source they
-want. It reads only the source and the config, and writes in a folder of its own, `build/objdiff/`. The object is the
-same as the one ninja makes in `build/link/`. That takes about half a second.
+neither objdiff nor `kiloflop diff` runs ninja. `one_source.py` takes the same steps, place, compile and fit, for the
+one source they want. It reads only the source and the config, and writes in a folder of its own, `build/objdiff/`. The
+object is the same as the one ninja makes in `build/link/`. That takes about half a second.
 
 `kiloflop diff` cuts the originals out of the ROM for itself, too. objdiff shows those that `ninja` made: run it after a
 change in `symbols.txt` or `delinks.txt`. While `ninja` cuts them again, about a second, objdiff may not find them.

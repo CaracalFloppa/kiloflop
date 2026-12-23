@@ -10,8 +10,9 @@ cache, no lock and no scheduler, and doing nothing takes no time.
 **A step never changes a file that another step made.** The compiler writes one object, and `fit.py` writes another
 beside it. Every file has one origin, so you can look at each stage by itself, and ninja can tell what is new.
 
-**Only you run ninja.** ninja keeps a record of what it built, and is not made for two at a time. What has to work beside
-it, such as objdiff at every save, builds its one source without ninja and keeps no record: `build/one_source.py`.
+**Only you run ninja.** ninja keeps a record of what it built, and is not made for two at a time. What has to work
+beside it, such as objdiff at every save, builds its one source without ninja and keeps no record:
+`build/one_source.py`.
 
 **The addresses decide what goes into the game.** `delinks.txt` and `symbols.txt` say what is at each address. Each part
 of a compiled object goes where they put it, takes the name they have, and is left out if they don't know it and nothing

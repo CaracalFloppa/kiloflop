@@ -42,9 +42,10 @@ check` runs every check that needs no ROM.
 ## Work on a game
 
 **See your change at once.** Open the game's folder as a project in [objdiff](https://github.com/encounter/objdiff) and
-choose a source. It shows the original beside yours, and a second after you save the file it shows the new
-difference, also while `ninja` is running in a terminal. `ninja` wrote its project file, `objdiff.json`. Its decomp.me button makes a scratch of a function, with the
-compiler, the flags and the headers filled in. `kiloflop diff` shows the same difference in the terminal.
+choose a source. It shows the original beside yours, and a second after you save the file it shows the new difference,
+also while `ninja` is running in a terminal. `ninja` wrote its project file, `objdiff.json`. Its decomp.me button makes
+a scratch of a function, with the compiler, the flags and the headers filled in. `kiloflop diff` shows the same
+difference in the terminal.
 
 **Find your way.** `ninja` also writes `compile_commands.json`. A code editor with an extension for
 [clangd](https://clangd.llvm.org), such as VSCodium, reads it, and then "Go to definition" and "Find all references"
