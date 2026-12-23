@@ -24,7 +24,8 @@ Each step is a file in kiloflop/build. More branches start from the same sources
 
 Nothing here runs ninja itself. objdiff and `kiloflop diff` build one source without it: build/one_source.py.
 
-All output goes to `build/`. Without a ROM, a game can't be linked, and the graph has only what works: most checks.
+All output goes to `build/`, but for the two files of `editor`, which those programs look for at the top of the game's
+folder. Without a ROM, a game can't be linked, and the graph has only what works: most checks.
 
 In ninja's terms, a step is a *rule*, which is its command, and one or more *edges*, each of which says what files the
 command reads and writes. Before you change a step, know this about ninja:

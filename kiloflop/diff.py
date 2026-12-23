@@ -1,19 +1,21 @@
-"""`kiloflop diff`: compare a source, or one function of it, with the original, in the terminal.
+"""`kiloflop diff`: compare a source, one function of it, or every source with the original, in the terminal.
 
-objdiff does the comparing, with the same two objects its window shows: yours as `fit.py` makes it, and the original as
-dsd cuts it from the ROM. Both are made for this alone, in a folder that goes away again. So it works while the game
-doesn't link, and while `ninja` is running.
+objdiff does the comparing, with the same two objects its window shows: yours as `one_source.py` makes it, and the
+original as `split.py` cuts it from the ROM. Both are made for this alone, in a folder that goes away again. So it works
+while the game doesn't link, and while `ninja` is running.
 """
 from __future__ import annotations
 
 import json
 import os
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from kiloflop.build.one_source import build_source
 from kiloflop.build.place import linked_files, write_link_config
-from kiloflop.build.split import cut
+from kiloflop.build.split import cut, put_functions_apart
 from kiloflop.errors import UserError
 from kiloflop.game import Game
 from kiloflop.tools import dsd_path, program_path, run_program
@@ -22,11 +24,12 @@ CONTEXT = 3                             # how many equal instructions to show ar
 WIDTH = 46                              # of the original's column
 
 
-def show_diff(game: Game, source: Path, function: str | None) -> None:
-    name = game.path_inside(source)
-    files = linked_files(game.modules)
-    parts = [file for file in files if file.entry.source == name]
-    if not parts:
+def show_diff(game: Game, source: Path | None, function: str | None) -> None:
+    name = source and game.path_inside(source)
+    parts = defaultdict(list)
+    for file in linked_files(game.modules):
+        parts[file.entry.source].append(file.object_path)
+    if name and name not in parts:
         raise UserError(f"{name} is not a source of the game: no delinks.txt lists it.")
     if not game.has_rom:
         raise UserError("There is no unpacked ROM to compare with.",
@@ -34,24 +37,58 @@ def show_diff(game: Game, source: Path, function: str | None) -> None:
 
     os.chdir(game.root)
     game.build.mkdir(exist_ok=True)
-    pairs, data = [], []
     with TemporaryDirectory(dir=game.build) as folder:
-        yours, config = Path(folder, "yours"), Path(folder, "config")
-        yours.mkdir()
-        build_source(game, name, yours)
-        write_link_config(game, files, config)
-        cut(dsd_path(game.toolchain), config / "config.yaml")
-        for file in parts:
-            result = json.loads(run_program(program_path(game.toolchain, "objdiff-cli"), "diff",
-                                            "-1", Path(folder, "delinks", file.object_path),
-                                            "-2", yours / file.object_path, "--format", "json", "--output", "-"))
-            pairs += function_pairs(result)
-            data += [f"{shown_percent(section):>7}  data in {section['name']}" for section in result["left"]["sections"]
-                     if section.get("kind") in ("SECTION_DATA", "SECTION_BSS") and percent(section) < 100]
+        write_link_config(game, linked_files(game.modules), Path(folder, "config"))
+        cut(dsd_path(game.toolchain), Path(folder, "config", "config.yaml"))
+        if name is None:
+            show_all(game, parts, Path(folder))
+            return
+        pairs, data = compare(game, name, parts[name], Path(folder))
     if function is None:
         print(summary(name, pairs, data))
     else:
         print("\n\n".join(function_listing(*pair) for pair in chosen(pairs, function, name)))
+
+
+def show_all(game: Game, parts: dict[str, list[str]], folder: Path) -> None:
+    """Only the sources that differ. It fails when there is one, for a program that asks."""
+    different = 0
+    with ProcessPoolExecutor() as pool:
+        results = {source: pool.submit(compare, game, source, objects, folder)
+                   for source, objects in sorted(parts.items())}
+        for source, result in results.items():
+            try:
+                pairs, data = result.result()
+            except UserError as error:                                  # it doesn't compile
+                text = f"{source}:\n{error}"
+            else:
+                if matches(pairs, data):
+                    continue
+                text = summary(source, pairs, data)
+            print(f"{text}\n", flush=True)
+            different += 1
+    if different:
+        raise UserError(f"{different} of {len(parts)} sources differ from the original.")
+    print(f"All {len(parts)} sources match.")
+
+
+def compare(game: Game, source: str, objects: list[str], folder: Path) -> tuple[list, list[str]]:
+    """The functions of a source, as `function_pairs` gives them, and a line for each kind of data that differs.
+    `folder` has the originals in delinks/."""
+    originals = folder / "delinks"
+    pairs, data = [], []
+    with TemporaryDirectory(dir=folder) as yours:
+        for path in objects:
+            put_functions_apart(originals / path)
+        build_source(game, source, Path(yours), originals)
+        for path in objects:
+            result = json.loads(run_program(program_path(game.toolchain, "objdiff-cli"), "diff",
+                                            "-1", originals / path, "-2", Path(yours, path),
+                                            "--format", "json", "--output", "-"))
+            pairs += function_pairs(result)
+            data += [f"{shown_percent(section):>7}  data in {section['name']}" for section in result["left"]["sections"]
+                     if section.get("kind") in ("SECTION_DATA", "SECTION_BSS") and percent(section) < 100]
+    return pairs, data
 
 
 def function_pairs(result: dict) -> list[tuple[dict | None, dict | None]]:
@@ -63,12 +100,21 @@ def function_pairs(result: dict) -> list[tuple[dict | None, dict | None]]:
 
 
 def is_function(symbol: dict) -> bool:
-    return symbol.get("kind") == "SYMBOL_FUNCTION" and int(symbol.get("size", 0)) > 0
+    """Not the marks such as `$a`, which objdiff counts too."""
+    return symbol.get("kind") == "SYMBOL_FUNCTION" and int(symbol.get("size", 0)) > 0 and symbol["name"][:1] != "$"
+
+
+def differing(pairs: list) -> list:
+    return [pair for pair in pairs if None in pair or percent(pair[0]) < 100]
+
+
+def matches(pairs: list, data: list[str]) -> bool:
+    return not differing(pairs) and not data
 
 
 def summary(name: str, pairs: list, data: list[str]) -> str:
-    different = [pair for pair in pairs if None in pair or percent(pair[0]) < 100]
-    if not different and not data:
+    different = differing(pairs)
+    if matches(pairs, data):
         return f"{name} matches: {len(pairs)} functions and all data."
     lines = [f"{name}: {len(pairs) - len(different)} of {len(pairs)} functions match."]
     for original, yours in different:

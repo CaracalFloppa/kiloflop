@@ -9,7 +9,7 @@ from __future__ import annotations
 import struct
 
 from kiloflop.build.compare import original_binary
-from kiloflop.checks import Report
+from kiloflop.checks import Report, Skipped
 from kiloflop.checks.tree import Tree, path_in
 from kiloflop.errors import UserError
 from kiloflop.formats.dsd import Module, Reference, read_delinks, read_references, read_symbols
@@ -19,6 +19,9 @@ from kiloflop.tools import dsd_path, run_program
 
 def check(tree: Tree) -> Report:
     link = tree.game.build / "link"
+    if any((link / "build" / module.binary.name).stat().st_size != original_binary(tree.game, module).stat().st_size
+           for module in tree.game.modules):
+        raise Skipped("the modules differ in size, so most names have moved. See `modules`")
     try:
         run_program(dsd_path(tree.game.toolchain), "check", "symbols", "--fail", "--config-path",
                     link / "config" / "config.yaml", "--elf-path", link / "game.elf", "--max-lines", "20")

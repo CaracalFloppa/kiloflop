@@ -191,7 +191,8 @@ file, if there is one, comes last.
 
 [dsd's documentation](https://github.com/AetiasHax/ds-decomp/tree/main/docs) describes them. Kiloflop relies on this:
 
-- `delinks.txt`: an entry marked `complete` is built from its source. Without that mark, its addresses are taken from
+- `delinks.txt`: an entry marked `complete` is built from its source. That is all the mark says: an assembly file can
+  still take bytes from the unpacked ROM with `.incbin`, and `ninja progress` counts only what it has as functions. Without that mark, its addresses are taken from
   the ROM, and the source is only compared: `kiloflop diff` and objdiff show how far it is. So give a function that
   doesn't match yet an entry of its own.
 - A source whose code is not in one piece has several entries, `chicken.cpp` with an address in each name:

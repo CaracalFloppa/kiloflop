@@ -48,6 +48,11 @@ SDK_ALIASES = {"SDK_OVERLAY_DIGEST_END": "SDK_OVERLAY_DIGEST", "BuildInfo": "_st
                "AutoloadCallback": "_start_AutoloadDoneCallback"}
 
 
+def names_of_script() -> frozenset[str]:
+    """The names that only the linker script defines."""
+    return frozenset({*SDK_LABELS.values(), *SDK_ALIASES, *re.findall(r"(\w+) = (?!ALIGN)", SDK_SYMBOLS)})
+
+
 def complete_script(script: str, game: Game) -> str:
     """Add to dsd's linker script what NitroSDK's own has."""
     script = make_room_to_grow(script, game)

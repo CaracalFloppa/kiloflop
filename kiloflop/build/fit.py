@@ -36,6 +36,12 @@ What things are called afterwards, for a source `coop.cpp`:
     something `static` that a second object of      eggs                 coop$eggs
       this source uses
     anything new                                    _ZN7Chicken4hopEv    _ZN7Chicken4hopEv
+
+An example, the string in `show("Cluck!")`. The compiler calls it `@1234`, and tomorrow, with one more string before it,
+`@1235`. `place_data` finds where it goes: the plan says that this source has 0x02101a40 to 0x02101a60 in .data, and the
+strings go there in their order, so the first one is at 0x02101a40. `final_name` then looks that address up in the
+plan. symbols.txt calls it `text_cluck`, and nobody else can know the name `@1234`, so the string becomes `text_cluck`.
+A variable that other files may use would keep its own name, or they wouldn't find it.
 """
 from __future__ import annotations
 
@@ -228,13 +234,17 @@ class Fitter:
 
     # ------------------------------------------------------------------------------------------- writing the objects
 
-    def write(self, folder: Path) -> None:
+    def write(self, folder: Path) -> dict[str, list[Place | None]]:
+        """Write the source's objects. For each, by its path in `folder`: where its sections go, in their order."""
         startup = [section for section in self.compiled.sections if section.name in self.plan["startup_sections"]]
+        written = {}
         for part in self.plan["objects"]:
             sections = [section for section, place in self.places.items() if place.range.object_path == part["object"]]
             sections.sort(key=self.compiled.sections.index)
             self.write_part(folder / part["object"], sections + startup)
+            written[part["object"]] = [self.places.get(section) for section in sections + startup]
             startup = []                                # script.py looks for them in the first object
+        return written
 
     def write_part(self, path: Path, sections: list[Section]) -> None:
         """Write some sections as an object. A reference to anything outside them becomes one by name."""
@@ -265,8 +275,8 @@ class Fitter:
 
     def new_section(self, section: Section) -> Section:
         place = self.places.get(section)
-        # The compiler marks data for the DTCM as code, and objdiff would show it as instructions.
-        flags = section.flags & ~SHF_EXECUTE if section.name.startswith(".dtcm") else section.flags
+        # The compiler marks data for the DTCM and the SDK's version texts as code, and objdiff would show instructions.
+        flags = section.flags & ~SHF_EXECUTE if section.name.startswith((".dtcm", ".version")) else section.flags
         return Section(place.range.linked_as if place else section.name, section.type, flags, section.size,
                        section.alignment, section.data)
 

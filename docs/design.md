@@ -26,7 +26,10 @@ needs is a setting that `docs/config.md` describes, or it is a sign that a rule 
 made once, here, and taking it is a change of that line, which anyone can review.
 
 **Every download is pinned.** Each has its SHA-256 or its commit in a file. The same checkout gives the same bytes on
-any computer, next year too.
+any computer, next year too, or stops with an error. A hash can't keep an address alive, though, and the compilers all
+come from a single one. `setup` never downloads again what it has, so keep a copy of `toolchain/`. If an address is
+gone, any other copy of the file will do, for the hash shows that it is the same: correct the `url` in
+`setup/downloads.toml`.
 
 **Checks only read.** They never repair what they look at, so running them is always safe, and a check that passes has
 said something about the files you have. `kiloflop fix` is the one command that repairs, and only the layout of the
@@ -36,7 +39,8 @@ code.
 broken. If it found nothing to look at, it was skipped. A check that quietly looks at nothing is worse than none.
 
 **An exception to a check stands in the code it is about, with its reason.** A list of exceptions in another file
-outlives them.
+outlives them. The `names` check is the one that has such lists, in the game's own settings: a word can be right in
+hundreds of places, or in a file that holds no code.
 
 **Nothing generated is committed.** What a program can write again is written to `build/`, and published from there if
 people should see it. A generated file in git conflicts in every merge, and tells nobody anything new.

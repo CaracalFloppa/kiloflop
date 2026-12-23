@@ -34,6 +34,7 @@ check` runs every check that needs no ROM.
 | `ninja gcc` | Builds the game with GCC: [docs/checks.md](docs/checks.md#the-gcc-build) |
 | `ninja progress` | Counts what matches, and writes the files to publish |
 | `kiloflop diff FILE [FUNCTION]` | Shows how a source, or one function of it, differs from the original |
+| `kiloflop diff` | Compares every source like this, and lists those that differ |
 | `kiloflop fix [FILE]` | Lays out the code as the `format` check wants it |
 | `kiloflop rename OLD NEW` | Renames a function, variable or class in the sources, `symbols.txt` and the file of names |
 | `kiloflop setup [ROM]` | Gets what is missing or out of date. Safe to run again at any time |
@@ -76,7 +77,7 @@ Start with [kiloflop/graph.py](kiloflop/graph.py): it names every step of the bu
 | 7 | `build/compare.py` | Compares each module with the ROM's |
 | | `build/arm7.py` | Rebuilds the program of the DS's second CPU |
 | | `build/rom.py` | Packs the ROM |
-| | `build/one_source.py` | Steps 1 to 3 for one source, without ninja: for objdiff and `kiloflop diff` |
+| | `build/one_source.py` | Steps 1 to 3 for one source, without ninja: for objdiff and `kiloflop diff`. `editor/alike.py` then gives the object the names that the original has |
 
 Three more folders are laid out the same way, each with its parts listed in its `__init__.py`: `checks/`, with a file
 for each check of `ninja check`, `gcc/`, the build with GCC, and `editor/`, the files for objdiff and code editors.

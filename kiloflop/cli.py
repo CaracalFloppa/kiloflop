@@ -25,7 +25,7 @@ def main() -> None:
     command.set_defaults(run=run_setup)
 
     command = commands.add_parser("diff", help="compare a source, or one function of it, with the original")
-    command.add_argument("source", type=Path)
+    command.add_argument("source", type=Path, nargs="?", help="only this one, and not every source of the game")
     command.add_argument("function", nargs="?", help="its name, or a part of it")
     command.set_defaults(run=lambda game, options: show_diff(game, options.source, options.function))
 

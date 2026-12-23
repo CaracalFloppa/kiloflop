@@ -64,8 +64,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
-      # With the commit's time in it, the same commit always makes the same package.
-      - run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) pip wheel --quiet --no-deps --wheel-dir dist .
+      # A package holds times. With a fixed one (1980, the first that a zip file can have), the same files always make
+      # the same package, whoever makes it and whatever became of the commits.
+      - run: SOURCE_DATE_EPOCH=315532800 pip wheel --quiet --no-deps --wheel-dir dist .
       - name: Publish the package
         env:
           GH_TOKEN: ${{ github.token }}

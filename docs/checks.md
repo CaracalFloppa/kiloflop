@@ -56,7 +56,8 @@ others look at every file, or at the built game. [config.md](config.md#what-the-
 ## Exceptions
 
 An exception to a check stands in the code it is about, at the end of the line or in the comment above it, with its
-reason. No file lists them. (The `[[exception]]` in `kiloflop.toml` is something else: other compiler flags for a
+reason. Only the `names` check has lists, for words: `skip` and `kept_names` in the file that `[names]` in
+`kiloflop.toml` names. (The `[[exception]]` in `kiloflop.toml` is something else: other compiler flags for a
 source.) Only a source that isn't in the game can't be excepted: give it an entry in `delinks.txt`, or delete it.
 
 | Check | How to write it |

@@ -68,14 +68,16 @@ that the game does not use.
 
 **4. Split.** What has no source yet still has to be in the game. dsd cuts it out of the ROM as objects, called gaps
 (`build/link/delinks/_dsd_gap@...`). In the same folder dsd puts the original of each source, to compare yours with in
-[objdiff](https://github.com/encounter/objdiff).
+[objdiff](https://github.com/encounter/objdiff). `split.py` gives each function in them a section of its own: objdiff
+would take a call to the next function for a jump within the caller.
 
 **5. Script.** dsd writes a linker script with every object in the order of its address. `script.py` adds the symbols
 that Nintendo's own script defined, and lets modules move when one grows.
 
 **6. Link.** The original linker writes each module to `build/link/build/` and the whole program, with its symbols, to
 `build/link/game.elf`. After a small change, most of the few
-seconds you wait are this step.
+seconds you wait are this step. The linker is slow with thousands of small files, so `link.py` first packs up to 200
+objects into one. The linker script names their sections accordingly, and the packs are in `build/link/packs/`.
 
 **7. Compare.** `compare.py` compares each module with the ROM's. When they differ, it uses the symbols to name the
 functions. It reports sizes and addresses first: one function that is 4 bytes longer changes thousands of addresses.
@@ -92,8 +94,13 @@ for the ROM's header and to say whether the result is the original game.
 objdiff builds a source again each time you save it, and `kiloflop diff` whenever you ask. You may be running `ninja` at
 that moment. ninja keeps a record of what it has built, and two of them in one game's folder can damage that record. So
 neither objdiff nor `kiloflop diff` runs ninja. `one_source.py` takes the same steps, place, compile and fit, for the
-one source they want. It reads only the source and the config, and writes in a folder of its own, `build/objdiff/`. The
-object is the same as the one ninja makes in `build/link/`. That takes about half a second.
+one source they want. It reads only the source and the config, and writes in a folder of its own, `build/objdiff/`. That
+takes about half a second.
+
+Its object is not quite the one that ninja makes in `build/link/`. objdiff compares references by their names, and two
+names can mean the same address: a vtable has one in the source and another in `symbols.txt`, and a constant of the
+linker script is a plain number in the ROM. So where a reference of yours and the original's lead to the same address,
+`editor/alike.py` gives yours the original's name or number. What objdiff still shows is a real difference.
 
 `kiloflop diff` cuts the originals out of the ROM for itself, too. objdiff shows those that `ninja` made: run it after a
 change in `symbols.txt` or `delinks.txt`. While `ninja` cuts them again, about a second, objdiff may not find them.
@@ -144,7 +151,7 @@ These outputs may be relied on:
 | --- | --- |
 | `build/plan/<source>.json` | Where each part of a source goes |
 | `build/obj/<source>.o` | The object as the compiler wrote it |
-| `build/link/<source>.o` | The object as it is linked. objdiff has the same one in `build/objdiff/`, and calls it "base" |
+| `build/link/<source>.o` | The object as it is linked. objdiff has it in `build/objdiff/`, with the original's names in its references, and calls it "base" |
 | `build/link/delinks/<source>.o` | The original of it, cut from the ROM, which objdiff calls "target" |
 | `build/link/config/config.yaml` | dsd's config for this link. Give this one to dsd, not the game's own |
 | `build/link/game.elf` | The linked game, with all symbols |
