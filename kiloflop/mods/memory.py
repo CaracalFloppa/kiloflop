@@ -26,11 +26,11 @@ from kiloflop.formats.elf import (
     SymbolKind,
 )
 from kiloflop.gcc.original import original_name
-from kiloflop.mods.description import Mod, Source
+from kiloflop.mods.description import Mod
 from kiloflop.mods.objects import Program, defined_in
 
 BLOCK = "mod"                                   # the block behind all modules
-CONSTRUCTORS = (".init", ".ctor")
+CONSTRUCTORS = (".init", ".ctor")               # functions that make variables, and the list of them
 FAST_CODE = ".text.new.itcm"
 FAST_MEMORY = 0x8000                            # the ITCM's size
 FAST_MEMORY_SPARE = 64                          # for alignment
@@ -40,23 +40,22 @@ FAST_MEMORY_SPARE = 64                          # for alignment
 CACHE_PART = 0x800
 
 
-def place_mods(program: Program, script: str, with_block: bool) -> dict[Source, str]:
-    """Give every section of the mods its place. Returns each source's module."""
-    modules = {}
+def place_mods(program: Program, script: str, blocked: list[str]) -> None:
+    """Give every section of the mods its place. What is for the modules in `blocked` goes to the block."""
     for source, made in program.mods.items():
-        module = modules[source] = BLOCK if with_block and f"*(.text.new.{source.module})" in script else source.module
+        module = BLOCK if source.module in blocked else source.module
         if f"*(.text.new.{module})" not in script:
             raise UserError(f"{source}: the game has no module {module} that code can go to.",
                             "The folder of a source is its module: arm9 for the main program, itcm, or an overlay.")
         for section in made.sections:
             if not section.is_loaded:
                 continue
-            if section.name.startswith(CONSTRUCTORS):
+            kind = next((each for each in CONSTRUCTORS if section.name.startswith(each)), original_name(section))
+            if kind in CONSTRUCTORS and f"*({kind}.new.{module})" not in script:
                 raise UserError(f"{source} has a variable with a constructor that has to run before the game starts. "
                                 "The game's list of those can't grow.",
                                 "Make the variable in the function that needs it first, as a `static` there.")
-            section.name = place_for(original_name(section), module, script)
-    return modules
+            section.name = place_for(kind, module, script)
 
 
 def place_for(kind: str, module: str, script: str) -> str:
@@ -160,23 +159,40 @@ def rounded(size: int, multiple: int = 4) -> int:
 
 # ---------------------------------------------------------------------------------------------------------- the cache
 
-def cache_padding(program: Program, modules: list[str]) -> ObjectFile:
-    """An object with nothing in it, that fills what the mods add to each module up to a multiple of CACHE_PART."""
-    ends: dict[str, int] = {}
+def cache_padding(program: Program, original: list[Symbol], modules: list[str]) -> ObjectFile:
+    """An object with nothing in it, that fills what the mods add to each module up to a multiple of CACHE_PART.
+    `original` are the symbols of the game without mods. The mods' sections start where its own end, and that decides
+    how much is lost between them to alignment."""
+    starts, ends = {}, {}
     for made in program.mods.values():
         for section in used_sections(made):
-            ends[section.name] = rounded(ends.get(section.name, 0), max(section.alignment, 4)) + section.size
+            _, kind, _, module = section.name.split(".")
+            if module in modules and kind != "rodata":
+                if section.name not in starts:
+                    starts[section.name] = ends[section.name] = end_of(original, module, kind)
+                ends[section.name] = rounded(ends[section.name], max(section.alignment, 4)) + section.size
     padding = []
     for name, end in ends.items():
         _, kind, _, module = name.split(".")
-        if module in modules and kind != "rodata" and end % CACHE_PART:
-            size = rounded(end, CACHE_PART) - rounded(end)
+        if size := -(rounded(end) - starts[name]) % CACHE_PART:
             in_rom = kind != "bss"
             flags = SHF_ALLOC | (SHF_EXECUTE if kind == "text" else SHF_WRITE)
             padding.append(Section(name, SHT_PROGBITS if in_rom else SHT_NOBITS, flags, size, 4, bytes(size * in_rom)))
     # The linker leaves out what has no name.
     return ObjectFile(0, padding, [Symbol(f"padding{section.name}", section, 0, section.size, SymbolKind.OBJECT)
                                    for section in padding])
+
+
+def end_of(original: list[Symbol], module: str, kind: str) -> int:
+    """Where the last variable or function of a module's section ends. The script's own mark for the end of .bss is
+    not used: it comes after an alignment."""
+    mark = f"{'ARM9' if module == 'main' else module.upper()}_{kind.upper()}"
+    marks = {symbol.name: symbol.offset for symbol in original}
+    if kind != "bss":
+        return marks[f"{mark}_END"]
+    first, last = marks[f"{mark}_START"], marks[f"{mark}_END"]
+    return rounded(max((symbol.offset + symbol.size for symbol in original
+                        if first <= symbol.offset < last and symbol.kind == SymbolKind.OBJECT), default=first))
 
 
 # ----------------------------------------------------------------------------------------------- the block for --hybrid

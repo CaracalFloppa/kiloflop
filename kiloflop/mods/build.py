@@ -23,6 +23,7 @@ from kiloflop.mods.declarations import read_declarations
 from kiloflop.mods.description import Mod, read_mods
 from kiloflop.mods.memory import add_block, cache_padding, check_memory, fill_fast_memory, have_block_loaded, place_mods
 from kiloflop.mods.objects import Program, add_mods, check_thumb_calls, write_changed
+from kiloflop.mods.overlays import add_overlays, add_to_table, check_room, overlay_before, overlay_count, own_overlays
 
 START_OF_FREE_MEMORY = "SDK_MAIN_ARENA_LO"       # as NitroSDK calls it: see build/script.py
 
@@ -54,7 +55,9 @@ def build_mods(game: Game, options: argparse.Namespace) -> None:
     os.chdir(game.root)                         # the flags of the compiler have paths from there
 
     sources = [source for mod in mods for source in mod.sources]
-    program = Program.read(game, compile_mods(game, mods, out, options.hybrid, overlay_macros(game, mods)))
+    overlays = own_overlays(game, mods)
+    macros = [f"MOD_OVERLAY_FIRST={overlay_count(game)}", f"MOD_OVERLAY_COUNT={len(overlays)}"]
+    program = Program.read(game, compile_mods(game, mods, out, options.hybrid, macros))
     for line in add_mods(program, read_declarations(sources), mods):
         print(line)
     if options.hybrid:
@@ -62,16 +65,20 @@ def build_mods(game: Game, options: argparse.Namespace) -> None:
 
     link_folder = out / "link"
     script = (game.build / "link" / "arm9.lcf").read_text(encoding="utf-8")
+    if overlays:
+        script = add_overlays(script, overlays, overlay_before(game, mods, overlays))
     if options.hybrid:
         script = add_block(script)
-    place_mods(program, script, options.hybrid)
+    place_mods(program, script, [module.name for module in game.modules] if options.hybrid else [])
+    original = addresses_in(game.build / "link" / "game.elf")
     if not options.hybrid:                      # there, the game's code stays where it is
-        used = next(module.binary for module in game.modules if module.name == "itcm").name
-        for line in fill_fast_memory(program, mods, (game.build / "link" / "build" / used).stat().st_size):
+        used = original["ITCM_TEXT_END"] - original["ITCM_TEXT_START"]
+        for line in fill_fast_memory(program, mods, used):
             print(line)
     objects = write_objects(program, game, out)
     if not options.hybrid:
-        padding = cache_padding(program, [module.name for module in game.modules if "tcm" not in module.name])
+        padding = cache_padding(program, ObjectFile.read(game.build / "link" / "game.elf").symbols,
+                                [module.name for module in game.modules if "tcm" not in module.name])
         write_object(link_folder / "padding.o", padding.sections, padding.symbols, padding.machine_flags)
         objects.append(link_folder / "padding.o")
     (link_folder / "objects.txt").write_text("".join(f"{path.as_posix()}\n" for path in objects), encoding="utf-8",
@@ -79,15 +86,16 @@ def build_mods(game: Game, options: argparse.Namespace) -> None:
     (link_folder / "arm9.lcf").write_text(script, encoding="utf-8", newline="\n")
     write_link_config(game, linked_files(game.modules), link_folder / "config")
     link(game, link_folder)
-    addresses, original = addresses_in(link_folder / "game.elf"), addresses_in(game.build / "link" / "game.elf")
+    addresses = addresses_in(link_folder / "game.elf")
     taken = addresses[START_OF_FREE_MEMORY] - original[START_OF_FREE_MEMORY]
-    for line in check_memory(program, taken, game.memory_for_mods):
+    for line in check_room(game, overlays, addresses) + check_memory(program, taken, game.memory_for_mods):
         print(line)
 
     arm7 = game.build / "arm7" / "arm7.bin"
     if any(mod.second_cpu for mod in mods):
         arm7 = build_arm7(game, mods, out / "arm7")
     write_rom_config(game, link_folder, arm7)
+    add_to_table(link_folder, overlays, addresses)
     if options.hybrid:
         have_block_loaded(link_folder, addresses)
     rom = out / f"{game.name}-{'-'.join(mod.name for mod in mods)}.nds"
@@ -97,12 +105,6 @@ def build_mods(game: Game, options: argparse.Namespace) -> None:
 
 def addresses_in(program: Path) -> dict[str, int]:
     return {symbol.name: symbol.offset for symbol in ObjectFile.read(program).symbols}
-
-
-def overlay_macros(game: Game, mods: list[Mod]) -> dict[str, list[str]]:
-    """What a mod needs to know to load its own overlays: the number of the first, and how many there are."""
-    first = sum(module.name.startswith("ov") for module in game.modules)
-    return {mod.name: [f"MOD_OVERLAY_FIRST={first}", "MOD_OVERLAY_COUNT=0"] for mod in mods}
 
 
 def check_patches(mods: list[Mod], options: argparse.Namespace) -> None:

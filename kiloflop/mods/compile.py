@@ -5,6 +5,7 @@ objects of `--hybrid`, which the original linker has to take: see gcc/original.p
 """
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -20,15 +21,16 @@ from kiloflop.mods.declarations import read_declarations
 from kiloflop.mods.description import Mod, Source
 from kiloflop.mods.headers import write_native_headers
 
+ASSEMBLY = re.compile(r"^\s*(?:static\s+)?asm\s+[\w:\s*]+\(", re.M)
 OWN_HEADERS = Path(__file__).parent / "include"         # mod.h
 # One section of each kind for a source, as the original compiler's objects have it in this link.
 FOR_THE_ORIGINAL_LINKER = ["-fno-function-sections", "-fno-data-sections", "-fno-merge-constants",
                            "-fno-reorder-functions"]
 
 
-def compile_mods(game: Game, mods: list[Mod], folder: Path, with_gcc: bool, macros: dict[str, list[str]]
+def compile_mods(game: Game, mods: list[Mod], folder: Path, with_gcc: bool, macros: list[str]
                  ) -> dict[Source, ObjectFile]:
-    """Compile every source into `folder`. `macros` has more definitions for each mod, by its name."""
+    """Compile every source into `folder`. `macros` are definitions for all of them."""
     flags = game.compile_settings("").flags
     game_headers = [game.root / each for each in include_folders(flags)]
     if with_gcc:
@@ -43,7 +45,7 @@ def compile_mods(game: Game, mods: list[Mod], folder: Path, with_gcc: bool, macr
     for mod in mods:
         others = [each.include for each in mods if each is not mod]
         headers = [path for path in (mod.include, *others, OWN_HEADERS) if path.is_dir()]
-        definitions = [f"-D{macro}" for macro in (*mod.macros, *macros.get(mod.name, ()))]
+        definitions = [f"-D{macro}" for macro in (*mod.macros, *macros)]
         for source in mod.sources:
             target = folder / "objects" / mod.name / Path(source.name).with_suffix(".o")
             settings = game.compile_settings(source.name)
@@ -54,10 +56,12 @@ def compile_mods(game: Game, mods: list[Mod], folder: Path, with_gcc: bool, macr
                 own_flags += [part for path in headers for part in ("-i", path.resolve().as_posix())]
             jobs.append((source, target, settings.compiler, own_flags))
 
+    for_gcc = {source for mod in mods for source in mod.sources if with_gcc and is_for_gcc(source)}
+
     def compile_one(job: tuple[Source, Path, str, list[str]]) -> str:
         source, target, compiler, own_flags = job
         target.parent.mkdir(parents=True, exist_ok=True)
-        if with_gcc and source.path.suffix == ".cpp":
+        if source in for_gcc:
             translated = gcc_flags(source.name, own_flags, (folder / "gcc-include").as_posix())
             natives = ["-I", (folder / "include").as_posix()]           # before all others
             return compile_with_gcc(source.path, target, [*natives, *translated, *FOR_THE_ORIGINAL_LINKER])
@@ -71,6 +75,10 @@ def compile_mods(game: Game, mods: list[Mod], folder: Path, with_gcc: bool, macr
         errors = [f"{job[0]}:\n{error}" for job, error in zip(jobs, pool.map(compile_one, jobs), strict=True) if error]
     if errors:
         raise UserError("\n\n".join(errors))
-    read = read_gcc_object if with_gcc else ObjectFile.read
-    return {source: read(target) if source.path.suffix == ".cpp" else ObjectFile.read(target)
+    return {source: read_gcc_object(target) if source in for_gcc else ObjectFile.read(target)
             for source, target, _, _ in jobs}
+
+
+def is_for_gcc(source: Source) -> bool:
+    """GCC can't read a function in the original compiler's assembly, `asm void wait() { ... }`."""
+    return source.path.suffix == ".cpp" and not ASSEMBLY.search(source.path.read_text(encoding="utf-8"))

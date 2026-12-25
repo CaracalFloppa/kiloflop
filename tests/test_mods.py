@@ -10,6 +10,7 @@ from kiloflop.errors import UserError
 from kiloflop.formats.elf import (
     SHF_ALLOC,
     SHF_EXECUTE,
+    SHT_NOBITS,
     SHT_PROGBITS,
     Binding,
     ObjectFile,
@@ -23,6 +24,7 @@ from kiloflop.mods.description import Mod, Source, read_mods
 from kiloflop.mods.memory import CACHE_PART, add_block, cache_padding, check_memory, fill_fast_memory, place_mods
 from kiloflop.mods.names import native_name
 from kiloflop.mods.objects import GameObject, Program, add_mods, defined_in
+from kiloflop.mods.overlays import add_overlays
 
 SCRIPT = "*(.text.new.main)\n*(.data.new.main)\n*(.bss.new.main)\n*(.text.new.itcm)\n"
 
@@ -32,7 +34,7 @@ def made(*functions: tuple, kind: str = ".text") -> ObjectFile:
     contents, symbols = ObjectFile(0, [], []), {}
     for name, uses, size, binding in ((*each, *((), 4, Binding.GLOBAL)[len(each) - 1:]) for each in functions):
         flags = SHF_ALLOC | (SHF_EXECUTE if kind == ".text" else 0)
-        section = Section(kind, SHT_PROGBITS, flags, size, 4, bytes(size))
+        section = Section(kind, SHT_NOBITS if kind == ".bss" else SHT_PROGBITS, flags, size, 4, bytes(size))
         symbol_kind = SymbolKind.FUNCTION if kind == ".text" else SymbolKind.OBJECT
         symbols[name] = Symbol(name, section, 0, size, symbol_kind, binding)
         section.relocations = [(4 * index, use) for index, use in enumerate(uses)]
@@ -185,7 +187,7 @@ class SubclassTest(ModTest):
 class MemoryTest(ModTest):
     def placed(self, contents: ObjectFile) -> Program:
         program = self.program({"src/Hen.cpp": made(("wake", (), 40))}, {self.source("hens", ""): contents})
-        place_mods(program, SCRIPT, with_block=False)
+        place_mods(program, SCRIPT, blocked=[])
         return program
 
     def with_list(self, *names: str) -> Mod:
@@ -204,9 +206,15 @@ class MemoryTest(ModTest):
             fill_fast_memory(program, [self.with_list("moo")], 0)
 
     def test_padding(self):
-        program = self.placed(made(("lay", (), 100), ("count", (), 20)))
-        section, = cache_padding(program, ["main"]).sections
-        self.assertEqual((section.name, section.size), (".text.new.main", CACHE_PART - 120))
+        """The game's own .bss ends at 0x100c, so aligning the second variable takes 16 bytes. That leaves
+        4 + 16 + 64 bytes to fill up."""
+        contents = made(("eggs", (), 4), ("nests", (), 64), kind=".bss")
+        contents.sections[1].alignment = 32
+        original = [Symbol("ARM9_BSS_START", None, 0x1000), Symbol("ARM9_BSS_END", None, 0x1020),
+                    Symbol("s_hens", None, 0x1008, 4, SymbolKind.OBJECT)]
+        padding = cache_padding(self.placed(contents), original, ["main"])
+        section, = padding.sections
+        self.assertEqual((section.name, 4 + 16 + 64 + section.size), (".bss.new.main", CACHE_PART))
 
     def test_read_only_data_goes_to_a_place_that_is_there(self):
         contents = made(("names",), kind=".rodata")
@@ -223,6 +231,14 @@ class MemoryTest(ModTest):
                          "The game has 2,048 bytes less memory to work with, of 4,096 that it can spare")
         with self.assertRaisesRegex(UserError, "hens: 100 bytes(.|\n)*1,024 bytes too much"):
             check_memory(program, 2048, 1024)
+
+    def test_own_overlay(self):
+        script = add_overlays("    OV009 : ORIGIN = 0 > ov009.bin\n"
+                              "    SPACE : ORIGIN = AFTER(OV009)\n    .ov009 : {\n    } > OV009\n",
+                              ["ov010", "ov011"], "ov009")
+        self.assertIn("OV011 : ORIGIN = AFTER(OV010)", script)
+        self.assertIn("SPACE : ORIGIN = AFTER(OV009, OV010, OV011)", script)
+        self.assertLess(script.index("} > OV010"), script.index("*(.ctor.new.ov011)"))
 
     def test_block(self):
         script = add_block("MEMORY {\n    ARM9 : ORIGIN = 0x2000000 > arm9.bin\n    SPACE : ORIGIN = AFTER(ARM9)\n"
