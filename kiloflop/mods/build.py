@@ -101,7 +101,9 @@ def build_mods(game: Game, options: argparse.Namespace) -> None:
     link_folder.mkdir(parents=True, exist_ok=True)
     write_link_config(game, linked_files(game.modules), link_folder / "config")
     if options.gcc:
-        gcc_game.link(program, write_mods(program, out, write_for_gnu_ld), script, overlays)
+        written = write_mods(program, out, write_for_gnu_ld)
+        modules = [source.module for source in program.mods]
+        gcc_game.link(program, dict(zip(written, modules, strict=True)), script, overlays)
     else:
         objects = write_changed(program, game.build / "link", link_folder / "game")
         objects += write_mods(program, out, write_for_original)

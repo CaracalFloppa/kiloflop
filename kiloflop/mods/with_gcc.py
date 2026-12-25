@@ -114,9 +114,9 @@ class GccGame:
                    if (Path(each.path).name, section.name) in listed and not each.by_gcc
                    or any(section.name == f"{kind}.{name}" for name in names.get(each.path, ()) for kind in LOADED))
 
-    def link(self, program: Program, mods: list[Path], script: str, overlays: list[str]) -> None:
+    def link(self, program: Program, mods: dict[Path, str], script: str, overlays: list[str]) -> None:
         """Write what changed, and link everything."""
-        objects, others, moved = [], {}, {}
+        objects, others, moved = {}, {}, {}
         for number, each in enumerate(program.game):
             if not each.by_gcc:
                 path = self.folder / "others" / each.path
@@ -128,10 +128,11 @@ class GccGame:
                 moved[each.path] = path.as_posix()
             else:
                 path = Path(each.path)
-            objects.append(path.as_posix())
+            objects[path.as_posix()] = in_script(each.module) if each.by_gcc else ""
         own = [replace(each, path=moved.get(each.path, each.path)) for each in self.own]
         with_thumb = "-mthumb" in (*self.options.flags, *self.options.fast_flags)
-        link_objects(self.folder, self.game, script, [*objects, *(path.as_posix() for path in mods)], others, own,
+        objects |= {path.as_posix(): in_script(module) for path, module in mods.items()}
+        link_objects(self.folder, self.game, script, objects, others, own,
                      ("runtime.s", "runtime_thumb.s") if with_thumb else ("runtime.s",))
         linked = ObjectFile.read(self.folder / "game.elf")
         end = next(symbol.offset for symbol in linked.symbols if symbol.name == "ITCM_TEXT_END")
@@ -142,6 +143,10 @@ class GccGame:
         write_modules(self.folder / "build", self.game.modules, linked)
         for name in overlays:
             write_module(linked, name, self.folder / "build" / f"arm9_{name}.bin")
+
+
+def in_script(module: str) -> str:
+    return "ARM9" if module == "main" else module.upper()
 
 
 def is_shared_from(shared: Shared, source: str, names: list[str]) -> bool:

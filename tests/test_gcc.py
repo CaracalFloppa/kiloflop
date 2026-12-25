@@ -5,7 +5,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kiloflop.formats.elf import SHF_ALLOC, SHF_EXECUTE, SHT_PROGBITS, Binding, ObjectFile, Relocation, Section, Symbol
+from kiloflop.errors import UserError
+from kiloflop.formats.elf import (
+    SHF_ALLOC,
+    SHF_EXECUTE,
+    SHT_PROGBITS,
+    Binding,
+    ObjectFile,
+    Relocation,
+    Section,
+    Symbol,
+    write_object,
+)
+from kiloflop.gcc.link import check_inline_functions
 from kiloflop.gcc.objects import ADDRESS, ARM_BRANCH, ARM_CALL, ARM_JUMP, put_addends_in_place, write_for_gnu
 from kiloflop.gcc.script import OwnObject, translate
 
@@ -61,6 +73,21 @@ class ScriptTest(unittest.TestCase):
         self.assertIn("__HEAP = MAX(end_of_ARM9, end_of_OV002);", lines)
         self.assertIn("PROVIDE(_Znwm = _Znwj);", lines)
         self.assertIn("PROVIDE(hen_eat = hen_feed);", lines)
+
+
+class InlineFunctionsTest(unittest.TestCase):
+    def test_overlays_must_not_share_a_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            objects = {}
+            for module in ("ARM9", "OV001", "OV002"):
+                code = Section(".text", SHT_PROGBITS, CODE, 4, 4, bytes(4))
+                path = Path(folder, f"{module}.o")
+                write_object(path, [code], [Symbol("hen_count", code, 0, binding=Binding.WEAK)], 0)
+                objects[path.as_posix()] = module
+            check_inline_functions(objects)
+            del objects[Path(folder, "ARM9.o").as_posix()]
+            with self.assertRaisesRegex(UserError, "hen_count in OV001 and OV002"):
+                check_inline_functions(objects)
 
 
 class ObjectTest(unittest.TestCase):

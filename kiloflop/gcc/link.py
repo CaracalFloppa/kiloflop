@@ -11,16 +11,17 @@ import json
 import re
 import shutil
 import subprocess
+from collections import defaultdict
 from pathlib import Path
 
 from kiloflop.build.place import linked_files, own_sources
 from kiloflop.errors import UserError, run
 from kiloflop.formats.dsd import Module, read_symbols
-from kiloflop.formats.elf import ObjectFile
+from kiloflop.formats.elf import Binding, ObjectFile
 from kiloflop.game import Game
 from kiloflop.gcc.compile import TARGET
 from kiloflop.gcc.objects import write_for_gnu
-from kiloflop.gcc.script import OwnObject, own_object, translate
+from kiloflop.gcc.script import FAST_MEMORIES, OwnObject, own_object, translate
 from kiloflop.gcc.version import GCC, LINKER, missing_gcc
 
 FLAGS = ["-nostdlib", "--gc-sections", "--use-blx", "--no-demangle",
@@ -35,15 +36,16 @@ def link(folder: Path, game: Game) -> None:
     if not game.has_rom:
         return                          # a part of what is linked comes out of the ROM
 
-    # The order stays the original's: when several files define an inline function, the linker keeps the first.
+    # The order stays the original's.
     own, replaced = own_objects(folder, game)
-    objects, others = [], {}
+    objects, others = {}, {}
     for name in (game.build / "link" / "objects.txt").read_text(encoding="utf-8").splitlines():
         if name not in replaced:
             copy = folder / "others" / name
             write_for_gnu(ObjectFile.read(game.build / "link" / name), copy)
             others[copy.name] = copy.as_posix()
-        objects.append(replaced[name].path if name in replaced else others[Path(name).name])
+        path = replaced[name].path if name in replaced else others[Path(name).name]
+        objects[path] = replaced[name].module if name in replaced else ""
     script = (game.build / "link" / "arm9.lcf").read_text(encoding="utf-8")
     link_objects(folder, game, script, objects, others, own)
     write_modules(folder / "build", game.modules, ObjectFile.read(folder / "game.elf"))
@@ -60,20 +62,52 @@ def own_objects(folder: Path, game: Game) -> tuple[list[OwnObject], dict[str, Ow
     return own, replaced
 
 
-def link_objects(folder: Path, game: Game, script: str, objects: list[str], others: dict[str, str],
+def link_objects(folder: Path, game: Game, script: str, objects: dict[str, str], others: dict[str, str],
                  own: list[OwnObject], runtimes: tuple[str, ...] = ("runtime.s",)) -> None:
-    """Link `folder`/game.elf. `script` is the original linker's, and `others` has the paths of the objects in it."""
+    """Link `folder`/game.elf. `script` is the original linker's, and `others` has the paths of the objects in it.
+    `objects` is all of them, each with the module it goes to, or "" for the original compiler's."""
     runtime = [OwnObject((folder / name).with_suffix(".o").as_posix(), "ARM9", {}) for name in runtimes]
     for name, each in zip(runtimes, runtime, strict=True):
         run_gnu([GCC, *TARGET, "-c", (Path(__file__).parent / name).as_posix(), "-o", each.path])
     names = {symbol.name for module in game.modules for symbol in read_symbols(module.symbols)}
     script = translate(script, others, [*own, *runtime], sorted(filter(re.compile("_Zn[wa]m").match, names)),
                        second_names(game.modules))
-    (folder / "game.ld").write_text(script, encoding="utf-8", newline="\n")
-    quoted = [f'"{path}"\n' for path in dict.fromkeys([*objects, *(each.path for each in runtime)])]
-    (folder / "objects.txt").write_text("".join(quoted), encoding="utf-8", newline="\n")
-    run_gnu([LINKER, *FLAGS, "-T", (folder / "game.ld").as_posix(), f"@{(folder / 'objects.txt').as_posix()}",
-             "-o", (folder / "game.elf").as_posix()])
+    # Several files can have a copy of an inline function, and GNU ld keeps the first it reads. That has to be the main
+    # program's, because an overlay is not in memory all the time. GCC's comes before a library's, which can throw
+    # exceptions. ld reads what the script names in the script's order, so the list has to be before everything else.
+    check_inline_functions(objects)
+    everything = objects | {each.path: "" for each in runtime}
+    ordered = sorted(everything, key=lambda path: reading_order(everything[path]))
+    inputs = "\n".join(["INPUT(", *(f'"{path}"' for path in ordered), ")"])
+    (folder / "game.ld").write_text(f"{inputs}\n{script}", encoding="utf-8", newline="\n")
+    run_gnu([LINKER, *FLAGS, "-T", (folder / "game.ld").as_posix(), "-o", (folder / "game.elf").as_posix()])
+
+
+def reading_order(module: str) -> int:
+    return 2 if is_overlay(module) else 0 if module else 1
+
+
+def is_overlay(module: str) -> bool:
+    return module not in ("", "ARM9", *FAST_MEMORIES)
+
+
+def check_inline_functions(objects: dict[str, str]) -> None:
+    """Stop if two overlays have a copy of an inline function and the main program has none. One overlay would call the
+    other's, which is not there."""
+    modules, elsewhere = defaultdict(set), set()
+    for path, module in objects.items():
+        names = {symbol.name: symbol.binding for symbol in ObjectFile.read(Path(path)).symbols if symbol.section}
+        for name, binding in names.items():
+            if binding == Binding.WEAK and is_overlay(module):
+                modules[name].add(module)
+            elif binding != Binding.LOCAL:
+                elsewhere.add(name)
+    shared = [f"  {name} in {' and '.join(sorted(found))}" for name, found in sorted(modules.items())
+              if len(found) > 1 and name not in elsewhere]
+    if shared:
+        raise UserError("GCC put copies of these inline functions into several overlays, not into the main program:"
+                        "\n" + "\n".join(shared),
+                        "Move their code out of the header, into a source of the main program.")
 
 
 def second_names(modules: list[Module]) -> dict[str, str]:
