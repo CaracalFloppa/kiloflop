@@ -1,0 +1,140 @@
+# Mods
+
+A mod is your own code in the finished game. It lives in a folder of its own, and says which functions of the game it
+replaces. `kiloflop mod` compiles it, links it into the game and writes a ROM. The game's folder is only read, but
+`ninja` has to have built it.
+
+```sh
+cd farm-decomp
+kiloflop mod ../loud-hens --out build/mod               # writes build/mod/farm-loud-hens.nds
+kiloflop mod ../loud-hens ../long-days --out build/mod  # both in one ROM
+```
+
+[design.md](design.md) says why mods are built this way.
+
+## The folder
+
+```
+loud-hens/
+    mod.json
+    code/src/arm9/hens.cpp      a source for the main program
+    code/src/ov002/coop.cpp     one for the overlay ov002
+    code/include/               headers of your own
+    code/patches/               changes to the game's own files: see below
+```
+
+The folder that a source is in says where its code goes. `arm9` is the main program, which is always there. Code in an
+overlay's folder is there while the game has that overlay loaded, and takes no memory at other times. `itcm` is the fast
+memory: 32 KB, most of which the game may have filled. `arm7` is the program of the second CPU, and its sources are C.
+
+`#include` finds the game's headers, your own, and `mod.h`, which has the three macros below. Sources are compiled with
+the compiler and flags of the game's own code.
+
+## Replace a function
+
+```cpp
+#include "farm/Chicken.hpp"
+#include "mod.h"
+
+MOD_REPLACES(_ZN7Chicken3layEi);
+void Chicken::lay(int eggs)
+{
+    lay_native(eggs * 2);
+}
+```
+
+The name in `MOD_REPLACES` is the one in the game's `symbols.txt`. Every caller now gets your function. `lay_native` is
+the game's own, and you don't have to declare it. For a plain function `feed` it is `feed_native`.
+
+## Replace the functions of one class
+
+```cpp
+class LoudChicken : public Chicken {
+public:
+    virtual void update();
+    ~LoudChicken();
+};
+MOD_SUBCLASS(LoudChicken, Chicken);
+
+void LoudChicken::update()
+{
+    Chicken::update();
+    cluck();
+}
+```
+
+Every `Chicken` that the game makes is now a `LoudChicken`. Use this when the game inherits `update` from a class that
+other animals share. The game has already decided how much memory a chicken gets, so your class can't add variables, and
+it can't add virtual functions. Declare the destructor last and without a body.
+
+## Use something `static`
+
+```cpp
+MOD_SHARES(s_egg_count);
+extern int s_egg_count;
+
+MOD_SHARES(Barn.cpp, s_doors);          // when several files have an s_doors
+namespace Barn_cpp { extern int s_doors[4]; }
+```
+
+## `mod.json`
+
+```json
+{
+  "id": "loud-hens",
+  "decomp": "4f1c2ab",
+  "fast_memory": "code/fast.txt",
+  "switches": {
+    "debug": {"sources": ["*/debug*"]},
+    "feathers": {"sources": ["arm9/feathers.cpp"], "needs": ["debug"], "macro": "FEATHERS"}
+  },
+  "build_switches": ["debug"]
+}
+```
+
+| Setting | What it does |
+| --- | --- |
+| `id` | The mod's short name. The only setting that has to be there |
+| `decomp` | The commit of the game's source that the mod was written for. Errors about names mention it |
+| `src`, `include` | Where the sources and headers are, if not in `code/src` and `code/include` |
+| `extra_flags` | Compiler flags on top of the game's |
+| `fast_memory` | A file with a function's name on each line, of the game or the mod. They go into the fast memory in this order, while they fit |
+| `switches` | Parts of the mod that can be off. `sources` are theirs alone, `needs` names switches that come on with them, `macro` is defined while they are on (`MOD_DEBUG` if you don't say), and `fast_memory` is one more list |
+| `build_switches` | The switches that are on without asking |
+| `leave_out` | Sources that never take part, or with `"with": "debug"`, not while that switch is on: `[{"sources": ["arm9/old*"], "reason": "..."}]` |
+| `arm7_block` | The block of the second CPU's memory that its sources go to. `WRAM` if you don't say |
+
+Other programs may keep their own settings here. Kiloflop leaves alone what it doesn't know.
+
+`--with feathers` and `--without debug` turn switches on and off for one build. `--only hens,coop` builds just the
+sources of these names, and turns every switch off that `--with` doesn't name.
+
+## Several mods
+
+Give their folders in the order you want them loaded. A mod can include the headers of the others. These are errors, and
+each names the mods, the files and the function:
+
+- two mods replace the same function, or define a function or class of the same name
+- two mods have a class that takes the place of the same class of the game
+
+`_native` is always the game's version, never another mod's.
+
+`code/patches/` holds changes to the game's own files, for what the macros can't do, such as one line in the middle of a
+large function. Kiloflop doesn't apply them, because two mods may change the same lines, and someone has to decide.
+Apply them to a copy of the game's folder, run `ninja` there, and then `kiloflop mod` with `--patches-applied`.
+
+## The memory it takes
+
+What a mod adds is gone from the memory that the game works with while it runs. `kiloflop mod` says how much that is.
+If the game's settings say how much it can spare, more than that is an error: see [config.md](config.md#mods).
+
+The game's code moves when something is added in front of it. On a console that alone can make a game slower, when two
+parts of it that run in turn come to share a place in the CPU's cache. So each part of the ROM that grows does so by a
+multiple of 2 KB, which leaves such places as they were.
+
+## `--hybrid`
+
+This keeps every address of the original game. The mods' code is in a block behind the game, and it is compiled with GCC,
+which has to be installed: see [checks.md](checks.md#the-gcc-build). Cheat codes for the original game keep working
+where the mods didn't replace anything. Code for overlays is in that block too, so it takes its memory all the time.
+Lists for the fast memory have no effect, and changes to the game's own files are an error.

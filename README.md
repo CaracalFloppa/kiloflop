@@ -35,6 +35,7 @@ check` runs every check that needs no ROM.
 | `ninja progress` | Counts what matches, and writes the files to publish |
 | `kiloflop diff FILE [FUNCTION]` | Shows how a source, or one function of it, differs from the original |
 | `kiloflop diff` | Compares every source like this, and lists those that differ |
+| `kiloflop mod FOLDER... --out BUILD` | Builds the game with your own changes, from folders of their own: [docs/mods.md](docs/mods.md) |
 | `kiloflop fix [FILE]` | Lays out the code as the `format` check wants it |
 | `kiloflop rename OLD NEW` | Renames a function, variable or class in the sources, `symbols.txt` and the file of names |
 | `kiloflop setup [ROM]` | Gets what is missing or out of date. Safe to run again at any time |
@@ -79,8 +80,9 @@ Start with [kiloflop/graph.py](kiloflop/graph.py): it names every step of the bu
 | | `build/rom.py` | Packs the ROM |
 | | `build/one_source.py` | Steps 1 to 3 for one source, without ninja: for objdiff and `kiloflop diff`. `editor/alike.py` then gives the object the names that the original has |
 
-Three more folders are laid out the same way, each with its parts listed in its `__init__.py`: `checks/`, with a file
-for each check of `ninja check`, `gcc/`, the build with GCC, and `editor/`, the files for objdiff and code editors.
+Four more folders are laid out the same way, each with its parts listed in its `__init__.py`: `checks/`, with a file for
+each check of `ninja check`, `gcc/`, the build with GCC, `mods/`, for `kiloflop mod`, and `editor/`, the files for
+objdiff and code editors.
 
 They use `game.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/` (dsd's text files and
 object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order, the way `graph.py`
@@ -91,6 +93,7 @@ reads and writes Nintendo's file formats, for a game's own data tools.
 - [docs/design.md](docs/design.md): the few rules that all of this follows, and why
 - [docs/checks.md](docs/checks.md): what each check asks, and how to write an exception
 - [docs/config.md](docs/config.md): every setting of a game
+- [docs/mods.md](docs/mods.md): how to write a mod, and to build several into one ROM
 
 `python -m unittest discover -s tests` runs the tests. They need ninja, but no compiler and no ROM.
 

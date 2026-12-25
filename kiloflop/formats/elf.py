@@ -22,7 +22,7 @@ SYMBOL = struct.Struct("<IIIBBH")
 RELOCATION = struct.Struct("<IIi")
 SHORT_RELOCATION = struct.Struct("<II")         # without the addend, which is in the place it is for
 
-SHT_PROGBITS, SHT_SYMTAB, SHT_STRTAB, SHT_RELA, SHT_NOBITS, SHT_REL = 1, 2, 3, 4, 8, 9
+SHT_PROGBITS, SHT_SYMTAB, SHT_STRTAB, SHT_RELA, SHT_NOBITS, SHT_REL, SHT_GROUP = 1, 2, 3, 4, 8, 9, 17
 SHF_WRITE, SHF_ALLOC, SHF_EXECUTE = 1, 2, 4
 SHN_UNDEFINED, SHN_FIRST_RESERVED = 0, 0xFF00
 
@@ -113,7 +113,7 @@ class ObjectFile:
 
         sections: dict[int, Section] = {}
         for index, (name, kind, flags, _address, offset, size, _link, _info, alignment, _entry) in enumerate(headers):
-            if index and kind not in (SHT_SYMTAB, SHT_STRTAB, SHT_RELA):
+            if index and kind not in (SHT_SYMTAB, SHT_STRTAB, SHT_RELA, SHT_REL, SHT_GROUP):
                 body = b"" if kind == SHT_NOBITS else contents[offset:offset + size]
                 sections[index] = Section(text_at(names_index, name), kind, flags, size, alignment, body)
 
@@ -131,6 +131,10 @@ class ObjectFile:
                 sections[target].relocations = [
                     Relocation(place, info & 0xFF, symbols[info >> 8], addend)
                     for place, info, addend in RELOCATION.iter_unpack(contents[offset:offset + size])]
+            if kind == SHT_REL and target in sections:
+                sections[target].relocations = [            # what each adds is in its place: see gcc/original.py
+                    Relocation(place, info & 0xFF, symbols[info >> 8], 0)
+                    for place, info in SHORT_RELOCATION.iter_unpack(contents[offset:offset + size])]
         return cls(machine_flags, list(sections.values()), symbols[1:])
 
 

@@ -131,6 +131,7 @@ class Game:
     exceptions: tuple[CompileRule, ...]     # those of compile_rules that are for certain files of this game
     libraries: tuple[Library, ...]          # those with a public source
     checks: CheckSettings
+    memory_for_mods: int | None             # how much of the memory it takes from while it runs the game can spare
 
     @classmethod
     def find(cls) -> Game:
@@ -184,7 +185,8 @@ class Game:
                 checks=CheckSettings(tuple(checks.get("own_code", ("src/*",))),
                                      *(root / checks[key] if key in checks else None
                                        for key in ("names", "words", "data_formats")),
-                                     count_only=tuple(checks.get("count_only", ()))))
+                                     count_only=tuple(checks.get("count_only", ()))),
+                memory_for_mods=settings.get("mods", {}).get("memory_to_spare"))
         except KeyError as missing:
             raise UserError(f"{GAME_FILE} or {LIBRARIES_FILE} lacks the setting {missing}.",
                             "Kiloflop's docs/config.md describes every setting.") from None

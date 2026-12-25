@@ -31,10 +31,10 @@ GCC_ONLY = [
 GCC_ONLY_CPP = ["-Wno-template-body", "-fpermissive", "-fno-threadsafe-statics", "-fno-use-cxa-atexit"]
 
 
-def language_flags(source: str, flags: list[str]) -> list[str]:
+def language_flags(source: str, flags: list[str], headers: str = "build/gcc/include") -> list[str]:
     """The include folders and definitions of the original compiler's flags, in the way that GCC and clang take them.
-    Its other flags are about the code it makes."""
-    translated = [*(C if source.endswith(".c") else CPP), *SAME_LANGUAGE, "-I", "build/gcc/include"]
+    Its other flags are about the code it makes. `headers` is the folder headers.py wrote."""
+    translated = [*(C if source.endswith(".c") else CPP), *SAME_LANGUAGE, "-I", headers]
     for flag, value in zip(flags, [*flags[1:], ""], strict=True):
         if flag in ("-i", "-ir"):
             translated += ["-I", value]
@@ -45,8 +45,9 @@ def language_flags(source: str, flags: list[str]) -> list[str]:
     return translated
 
 
-def gcc_flags(source: str, flags: list[str]) -> list[str]:
-    return [*TARGET, *language_flags(source, flags), *GCC_ONLY, *([] if source.endswith(".c") else GCC_ONLY_CPP)]
+def gcc_flags(source: str, flags: list[str], headers: str = "build/gcc/include") -> list[str]:
+    language = language_flags(source, flags, headers)
+    return [*TARGET, *language, *GCC_ONLY, *([] if source.endswith(".c") else GCC_ONLY_CPP)]
 
 
 def compile_with_gcc(source: Path, target: Path, flags: list[str]) -> str:

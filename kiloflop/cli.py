@@ -9,6 +9,7 @@ from kiloflop.diff import show_diff
 from kiloflop.errors import run
 from kiloflop.fix import fix
 from kiloflop.game import Game
+from kiloflop.mods.build import add_arguments, build_mods
 from kiloflop.rename import rename
 from kiloflop.setup.run import next_step, setup
 from kiloflop.setup.sources import record_library_file
@@ -28,6 +29,10 @@ def main() -> None:
     command.add_argument("source", type=Path, nargs="?", help="only this one, and not every source of the game")
     command.add_argument("function", nargs="?", help="its name, or a part of it")
     command.set_defaults(run=lambda game, options: show_diff(game, options.source, options.function))
+
+    command = commands.add_parser("mod", help="build the game with your own changes, from a folder of its own")
+    add_arguments(command)
+    command.set_defaults(run=build_mods)
 
     command = commands.add_parser("fix", help="lay out the code as the `format` check wants it")
     command.add_argument("file", type=Path, nargs="?", help="one file, and not all of the project's own code")

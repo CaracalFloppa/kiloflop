@@ -67,11 +67,8 @@ def include_folders(flags: list[str]) -> list[str]:
     return [flags[index + 1] for index, flag in enumerate(flags) if flag in ("-i", "-ir")]
 
 
-def main() -> None:
-    arguments = argparse.ArgumentParser(description=__doc__)
-    arguments.add_argument("stamp", type=Path, help="a file to rewrite when a header changed")
-    stamp = arguments.parse_args().stamp
-    game = Game.load(Path.cwd())
+def write_headers(game: Game, target: Path) -> tuple[str, list[str]]:
+    """Write the copies into a folder. Returns a hash of them all, and the edits that found nothing to change."""
     unused, digest = set(range(len(EDITS))), hashlib.sha256()
     for name, path in headers_to_copy(game):
         is_msl = (path.parent / MSL_MARKER).is_file()
@@ -81,11 +78,22 @@ def main() -> None:
                 text, count = re.subn(wrong, right, text)
                 if count:
                     unused.discard(index)
-        write_if_changed(game.build / "gcc" / "include" / name, text.encode(ENCODING))
+        write_if_changed(target / name, text.encode(ENCODING))
         digest.update(text.encode(ENCODING))
-    if unused and unused != set(range(len(EDITS))):
-        print("\n".join(f"Nothing in {EDITS[index][0]} needs this edit: {EDITS[index][1]}" for index in sorted(unused)))
-    write_if_changed(stamp, digest.hexdigest())
+    if unused == set(range(len(EDITS))):        # none of these libraries
+        unused = set()
+    return digest.hexdigest(), [f"{EDITS[index][0]} needs this edit: {EDITS[index][1]}" for index in sorted(unused)]
+
+
+def main() -> None:
+    arguments = argparse.ArgumentParser(description=__doc__)
+    arguments.add_argument("stamp", type=Path, help="a file to rewrite when a header changed")
+    stamp = arguments.parse_args().stamp
+    game = Game.load(Path.cwd())
+    digest, unused = write_headers(game, game.build / "gcc" / "include")
+    for edit in unused:
+        print(f"Nothing in {edit}")
+    write_if_changed(stamp, digest)
 
 
 if __name__ == "__main__":

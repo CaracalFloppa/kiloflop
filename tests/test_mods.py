@@ -1,0 +1,238 @@
+"""How a mod takes its place in the game's objects. No compiler is needed: the objects are made here."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from kiloflop.errors import UserError
+from kiloflop.formats.elf import (
+    SHF_ALLOC,
+    SHF_EXECUTE,
+    SHT_PROGBITS,
+    Binding,
+    ObjectFile,
+    Relocation,
+    Section,
+    Symbol,
+    SymbolKind,
+)
+from kiloflop.mods.declarations import read_declarations
+from kiloflop.mods.description import Mod, Source, read_mods
+from kiloflop.mods.memory import CACHE_PART, add_block, cache_padding, check_memory, fill_fast_memory, place_mods
+from kiloflop.mods.names import native_name
+from kiloflop.mods.objects import GameObject, Program, add_mods, defined_in
+
+SCRIPT = "*(.text.new.main)\n*(.data.new.main)\n*(.bss.new.main)\n*(.text.new.itcm)\n"
+
+
+def made(*functions: tuple, kind: str = ".text") -> ObjectFile:
+    """An object. Each function is (name, what it uses, size, binding), and all but the name can be left out."""
+    contents, symbols = ObjectFile(0, [], []), {}
+    for name, uses, size, binding in ((*each, *((), 4, Binding.GLOBAL)[len(each) - 1:]) for each in functions):
+        flags = SHF_ALLOC | (SHF_EXECUTE if kind == ".text" else 0)
+        section = Section(kind, SHT_PROGBITS, flags, size, 4, bytes(size))
+        symbol_kind = SymbolKind.FUNCTION if kind == ".text" else SymbolKind.OBJECT
+        symbols[name] = Symbol(name, section, 0, size, symbol_kind, binding)
+        section.relocations = [(4 * index, use) for index, use in enumerate(uses)]
+        contents.sections.append(section)
+    for section in contents.sections:
+        section.relocations = [
+            Relocation(offset, 2, symbols.setdefault(use, Symbol(use, binding=Binding.GLOBAL)), 0)
+            for offset, use in section.relocations]
+    contents.symbols = list(symbols.values())
+    return contents
+
+
+def uses(contents: ObjectFile) -> list[str]:
+    return [relocation.symbol.name for section in contents.sections for relocation in section.relocations]
+
+
+class ModTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        self.sources: list[Source] = []
+
+    def mod(self, name: str, sources: dict[str, str], **settings) -> Path:
+        folder = self.folder / name
+        for path, text in sources.items():
+            (folder / "code/src" / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / "code/src" / path).write_text(text)
+        folder.mkdir(exist_ok=True)
+        (folder / "mod.json").write_text(json.dumps({"id": name, **settings}))
+        return folder
+
+    def source(self, mod: str, text: str) -> Source:
+        return read_mods([self.mod(mod, {"arm9/hens.cpp": text})], set(), set(), None)[0].sources[0]
+
+    def program(self, game: dict[str, ObjectFile], mods: dict[Source, ObjectFile]) -> Program:
+        objects = [GameObject(f"{Path(source).stem}.o", contents, source, "main") for source, contents in game.items()]
+        program = Program(objects, mods)
+        for each in objects:
+            for symbol in defined_in(each.contents):
+                program.owners[symbol.name] = (each, symbol)
+        return program
+
+    def add(self, program: Program) -> list[str]:
+        return add_mods(program, read_declarations(list(program.mods)), [])
+
+
+class DescriptionTest(ModTest):
+    def setUp(self):
+        super().setUp()
+        self.hens = self.mod(
+            "hens", {"arm9/hens.cpp": "", "arm9/debug_box.cpp": "", "arm9/feathers.cpp": "", "arm9/old.cpp": ""},
+            switches={"debug": {"sources": ["*/debug*"]},
+                      "feathers": {"sources": ["*/feathers*"], "needs": ["debug"], "macro": "FEATHERS"}},
+            leave_out=[{"sources": ["*/old*"]}], unknown="to Kiloflop")
+
+    def read(self, extra=(), without=(), only=None) -> tuple[list[str], tuple[str, ...]]:
+        mod, = read_mods([self.hens], set(extra), set(without), only)
+        return [source.path.stem for source in mod.sources], mod.macros
+
+    def test_switches(self):
+        self.assertEqual(self.read(), (["hens"], ()))
+        self.assertEqual(self.read(extra=["feathers"]), (["debug_box", "feathers", "hens"], ("MOD_DEBUG", "FEATHERS")))
+        self.assertEqual(self.read(only={"feathers"}), (["feathers"], ()))
+
+    def test_errors(self):
+        for arguments, message in (({"extra": ["egg"]}, 'no mod has a switch "egg"'),
+                                   ({"extra": ["feathers"], "without": ["debug"]}, "another switch needs it"),
+                                   ({"only": {"cow"}}, "source called cow")):
+            with self.subTest(message), self.assertRaisesRegex(UserError, f"(?i){message}"):
+                self.read(**arguments)
+        with self.assertRaisesRegex(UserError, "Two mods have the id hens"):
+            read_mods([self.hens, self.hens], set(), set(), None)
+
+
+class ReplaceTest(ModTest):
+    def test_names(self):
+        for name, native in (("_ZN7Chicken3layEi", "_ZN7Chicken10lay_nativeEi"), ("_Z4feedv", "_Z11feed_nativev"),
+                             ("OS_SetAlarm", "OS_SetAlarm_native"),
+                             ("_ZN7ChickennwEj", "_ZN7Chicken19operator_new_nativeEj")):
+            self.assertEqual(native_name(name), native)
+
+    def test_replace(self):
+        source = self.source("hens", "MOD_REPLACES(lay);\n// MOD_REPLACES(feed);\n")
+        game = {"src/Hen.cpp": made(("lay",), ("wake", ["lay"])), "src/Farm.cpp": made(("day", ["lay"]))}
+        program = self.program(game, {source: made(("lay", ["lay_native"]))})
+        self.assertEqual(self.add(program), ["hens: arm9/hens.cpp replaces lay"])
+        hen, farm = program.game
+        self.assertEqual([symbol.name for symbol in defined_in(hen.contents)], ["lay_native", "wake"])
+        self.assertEqual(uses(hen.contents), ["lay"])
+        self.assertTrue(hen.changed)
+        self.assertFalse(farm.changed)
+
+    def test_the_games_copy_of_an_inline_function_is_used(self):
+        source = self.source("hens", "")
+        program = self.program({"src/Hen.cpp": made(("size",))},
+                               {source: made(("cluck", ["size"]), ("size", (), 4, Binding.WEAK))})
+        self.add(program)
+        self.assertEqual([symbol.name for symbol in defined_in(program.mods[source])], ["cluck"])
+        self.assertEqual(len(program.mods[source].sections), 1)
+        self.assertEqual(uses(program.mods[source]), ["size"])
+
+    def test_share(self):
+        source = self.source("hens", "MOD_SHARES(Hen.cpp, s_eggs);")
+        game = {f"src/{name}.cpp": made(("s_eggs", (), 4, Binding.LOCAL), kind=".data") for name in ("Hen", "Barn")}
+        program = self.program(game, {source: made(("count",))})
+        self.add(program)
+        hen, barn = program.game
+        self.assertEqual([symbol.name for symbol in defined_in(hen.contents)], ["_ZN7Hen_cpp6s_eggsE"])
+        self.assertFalse(barn.changed)
+        unclear = self.source("eggs", "MOD_SHARES(s_eggs);")
+        with self.assertRaisesRegex(UserError, "2 files of the game have a static of that name"):
+            self.add(self.program(game, {unclear: made(("count",))}))
+
+    def test_errors(self):
+        first, second = self.source("hens", "MOD_REPLACES(lay);"), self.source("eggs", "MOD_REPLACES(lay);")
+        game = {"src/Hen.cpp": made(("lay",))}
+        with self.assertRaisesRegex(UserError, "hens: arm9/hens.cpp and eggs: arm9/hens.cpp both define:\n  lay"):
+            self.add(self.program(game, {first: made(("lay",)), second: made(("lay",))}))
+        with self.assertRaisesRegex(UserError, "the game has nothing of that name"):
+            self.add(self.program({"src/Hen.cpp": made(("lay_egg",))}, {first: made(("lay",))}))
+        with self.assertRaisesRegex(UserError, r"To replace the game's, write MOD_REPLACES\(lay\)"):
+            self.add(self.program(game, {self.source("cows", ""): made(("lay",))}))
+
+
+class SubclassTest(ModTest):
+    def table(self, name: str, *functions: str) -> ObjectFile:
+        return made((f"_ZTV{len(name)}{name}", ("info", "top", *functions), 8 + 4 * len(functions)), kind=".rodata")
+
+    def test_subclass(self):
+        source = self.source("hens", "MOD_SUBCLASS(LoudHen, Hen);")
+        game = {"src/Hen.cpp": self.table("Hen", "_ZN3Hen6updateEv"), "src/Farm.cpp": made(("make", ["_ZTV3Hen"]))}
+        program = self.program(game, {source: self.table("LoudHen", "_ZN7LoudHen6updateEv")})
+        self.assertEqual(self.add(program),
+                         ["hens: arm9/hens.cpp makes every Hen a LoudHen, which has its own update"])
+        self.assertIn("_ZTV3Hen", [symbol.name for symbol in defined_in(program.mods[source])])
+
+    def test_errors(self):
+        game = {"src/Hen.cpp": self.table("Hen", "_ZN3Hen6updateEv")}
+        first, second = (self.source(name, f"MOD_SUBCLASS({name}, Hen);") for name in ("Loud", "Calm"))
+        with self.assertRaisesRegex(UserError, "Several classes take the place of Hen:\n  Loud of Loud: .*\n  Calm of"):
+            self.add(self.program(game, {first: self.table("Loud", "a"), second: self.table("Calm", "b")}))
+        with self.assertRaisesRegex(UserError, "Loud has 2 virtual functions, and Hen has 1"):
+            self.add(self.program(game, {first: self.table("Loud", "a", "b")}))
+        game["src/Farm.cpp"] = made(("day", ["_ZN3Hen6updateEv"]))
+        with self.assertRaisesRegex(UserError, "day calls _ZN3Hen6updateEv"):
+            self.add(self.program(game, {first: self.table("Loud", "_ZN4Loud6updateEv")}))
+
+
+class MemoryTest(ModTest):
+    def placed(self, contents: ObjectFile) -> Program:
+        program = self.program({"src/Hen.cpp": made(("wake", (), 40))}, {self.source("hens", ""): contents})
+        place_mods(program, SCRIPT, with_block=False)
+        return program
+
+    def with_list(self, *names: str) -> Mod:
+        return Mod("hens", self.folder, "", (), (), "WRAM", self.folder, (), (), names, None, ())
+
+    def test_fast_memory(self):
+        contents = made(("lay", ["count"], 100), ("count", (), 20, Binding.LOCAL), ("walk", (), 400))
+        program = self.placed(contents)
+        report = fill_fast_memory(program, [self.with_list("walk", "lay", "wake")], 0x8000 - 64 - 200)
+        self.assertEqual([section.name for section in contents.sections],
+                         [".text.new.itcm", ".text.new.itcm", ".text.new.main"])
+        self.assertEqual(program.game[0].contents.sections[0].name, ".text.new.itcm")
+        self.assertEqual(report, ["hens: 2 of 3 listed functions are in the fast memory, 160 bytes. These did not fit: "
+                                  "walk (400)", "40 bytes of the fast memory are left"])
+        with self.assertRaisesRegex(UserError, "neither the game nor a mod has such a function"):
+            fill_fast_memory(program, [self.with_list("moo")], 0)
+
+    def test_padding(self):
+        program = self.placed(made(("lay", (), 100), ("count", (), 20)))
+        section, = cache_padding(program, ["main"]).sections
+        self.assertEqual((section.name, section.size), (".text.new.main", CACHE_PART - 120))
+
+    def test_read_only_data_goes_to_a_place_that_is_there(self):
+        contents = made(("names",), kind=".rodata")
+        self.placed(contents)
+        self.assertEqual(contents.sections[0].name, ".data.new.main")
+
+    def test_a_constructor_is_an_error(self):
+        with self.assertRaisesRegex(UserError, "variable with a constructor"):
+            self.placed(made(("start",), kind=".ctor"))
+
+    def test_too_much(self):
+        program = self.placed(made(("lay", (), 100)))
+        self.assertEqual(check_memory(program, 2048, 4096)[-1],
+                         "The game has 2,048 bytes less memory to work with, of 4,096 that it can spare")
+        with self.assertRaisesRegex(UserError, "hens: 100 bytes(.|\n)*1,024 bytes too much"):
+            check_memory(program, 2048, 1024)
+
+    def test_block(self):
+        script = add_block("MEMORY {\n    ARM9 : ORIGIN = 0x2000000 > arm9.bin\n    SPACE : ORIGIN = AFTER(ARM9)\n"
+                           "    arena.MAIN : ORIGIN = AFTER(ARM9)\n}\nSECTIONS {\n    .arena.MAIN : {\n"
+                           "    } > arena.MAIN\n}")
+        self.assertIn("MOD : ORIGIN = AFTER(ARM9) > build/mod.bin\n", script)
+        self.assertEqual(script.count("AFTER(ARM9, MOD)"), 2)
+        self.assertLess(script.index("*(.text.new.mod)"), script.index("*(.bss.new.mod)"))
+        self.assertLess(script.index("} > MOD"), script.index(".arena.MAIN : {"))
+
+
+if __name__ == "__main__":
+    unittest.main()

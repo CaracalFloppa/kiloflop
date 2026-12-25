@@ -6,6 +6,7 @@ comparison.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 from pathlib import Path
 
@@ -44,15 +45,24 @@ def crc16(contents: bytes) -> int:
 
 def pack(game: Game, link: Path, rom: Path) -> bool:
     """Pack what was linked in the folder `link`. Returns False when the header's checksums can't be made."""
-    dsd = dsd_path(game.toolchain)
-    run_program(dsd, "rom", "config", "--elf", link / "game.elf", "--config", link / "config" / "config.yaml")
-    config = link / "build" / "rom_config.yaml"
-    if game.arm7:
-        text = re.sub(r"^arm7_bin: .*$", "arm7_bin: ../../arm7/arm7.bin", config.read_text(encoding="utf-8"),
-                      flags=re.M)
-        config.write_text(text, encoding="utf-8", newline="\n")
-    run_program(dsd, "rom", "build", "--config", config, "--rom", rom)
+    write_rom_config(game, link, game.build / "arm7" / "arm7.bin")
+    return write_rom(game, link, rom)
 
+
+def write_rom_config(game: Game, link: Path, arm7: Path) -> None:
+    """Have dsd list what goes into the ROM, in the folder's build/rom_config.yaml. `arm7` is our own program for the
+    second CPU. Without an [arm7] table in the game's settings, the original's is used."""
+    run_program(dsd_path(game.toolchain), "rom", "config", "--elf", link / "game.elf", "--config",
+                link / "config" / "config.yaml")
+    if game.arm7:
+        config = link / "build" / "rom_config.yaml"
+        path = Path(os.path.relpath(arm7, config.parent)).as_posix()
+        text = re.sub(r"^arm7_bin: .*$", f"arm7_bin: {path}", config.read_text(encoding="utf-8"), flags=re.M)
+        config.write_text(text, encoding="utf-8", newline="\n")
+
+
+def write_rom(game: Game, link: Path, rom: Path) -> bool:
+    run_program(dsd_path(game.toolchain), "rom", "build", "--config", link / "build" / "rom_config.yaml", "--rom", rom)
     contents = bytearray(rom.read_bytes())
     has_checksums = fill_in_checksums(contents, game.read_rom())
     rom.write_bytes(contents)

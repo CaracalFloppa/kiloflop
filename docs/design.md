@@ -47,3 +47,22 @@ people should see it. A generated file in git conflicts in every merge, and tell
 
 **An error says what is wrong, where, and what to do next.** The person who reads it has often never seen Kiloflop's
 code. `UserError` takes these as its two arguments: the problem and the fix.
+
+**A mod is linked into the finished game, and never built into its folder.** `kiloflop mod` starts from the objects that
+`ninja` left, changes copies of a few of them, adds the mod's own, and links once more in a folder of its own. There
+were three other ways:
+
+- *Edit the game's source.* That works today, with `ninja rom`. But two mods that edit one file have to be merged, and
+  every change of that file in the decompilation has to be merged, too. A mod that replaces a function by its name only
+  depends on that name.
+- *Patch the finished ROM.* A new function has to be as small as the old one, or somebody has to find free memory and
+  write jumps by hand. The linker does both, and it knows every place that calls a function.
+- *Hooks in the game's source.* They would have to be there before anybody needs them, and the original has none.
+
+So a mod says what it replaces, and the linker does the rest. To replace a function is to rename it in a copy of its
+object: `lay` becomes `lay_native`. The mod defines a new `lay`, every caller reaches that one, and the mod can still
+call `lay_native`. The game's folder stays a checkout that matches, for the next mod and for the decompilation. And as
+the link takes seconds, nothing has to be kept from one build of a mod to the next: each starts from nothing.
+
+This code is here, and not in each mod, because it reads the files between the build's steps. When those change, it
+changes with them.

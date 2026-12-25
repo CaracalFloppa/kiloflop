@@ -100,17 +100,22 @@ def explain(output: str) -> str:
     return output
 
 
-def main() -> None:
-    argparse.ArgumentParser(description="Link the game.").parse_args()
-    game = Game.load(Path.cwd())
-    packs = game.build / "link" / "packs"
-    pack(packs.parent, packs)
+def link(game: Game, folder: Path) -> None:
+    """Link what the objects.txt and arm9.lcf of a folder say into its game.elf, and the modules into its build/."""
+    pack(folder, folder / "packs")
+    (folder / "build").mkdir(exist_ok=True)
     try:
         run_metrowerks(game.toolchain / "mwccarm" / game.linker / "mwldarm.exe",
                        [*game.link_flags, "-map", "closure,unused", "@packs/objects.txt", "packs/arm9.lcf",
-                        "-o", "game.elf"], game.build / "link")
+                        "-o", "game.elf"], folder)
     except UserError as failure:
         raise UserError(explain(str(failure))) from None
+
+
+def main() -> None:
+    argparse.ArgumentParser(description="Link the game.").parse_args()
+    game = Game.load(Path.cwd())
+    link(game, game.build / "link")
 
 
 if __name__ == "__main__":

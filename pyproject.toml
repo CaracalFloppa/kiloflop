@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kiloflop"
-version = "2.0.0"
+version = "2.1.0"
 description = "Builds and checks matching decompilations of Nintendo DS games"
 readme = "README.md"
 license = "MIT"
@@ -22,6 +22,7 @@ include = ["kiloflop*"]
 [tool.setuptools.package-data]
 "kiloflop.setup" = ["downloads.toml"]
 "kiloflop.gcc" = ["prefix.hpp", "runtime.s"]
+"kiloflop.mods" = ["include/mod.h"]
 
 [tool.ruff]
 line-length = 120

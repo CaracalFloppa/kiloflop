@@ -121,6 +121,17 @@ count_only = ["gcc", "lint"]                    # checks that say how many probl
 A check with nothing to go by is skipped: `format` without a `.clang-format`, `lint` without a `.clang-tidy`, `data`
 without `data_formats`, `names` without `names` and `words`.
 
+### Mods
+
+```toml
+[mods]
+memory_to_spare = 214712                # bytes
+```
+
+How much of the memory that the game works with it can do without. [Mods](mods.md) that take more are an error. To find
+out, play the parts of the game that use the most, look for the largest free block at the worst moment, and take off
+what you want as a margin. Without this setting, `kiloflop mod` only says how much the mods take.
+
 ## `requirements.txt`
 
 One line names the version of Kiloflop the game uses, by the address and the SHA-256 of its package:

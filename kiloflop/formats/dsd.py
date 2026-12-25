@@ -55,6 +55,7 @@ class DsdSymbol:
     is_function: bool
     is_label: bool                      # a second name, or one for a place inside something else
     scope: str                          # "global", "local" (private to its file) or "weak" (several files have it)
+    is_thumb: bool = False
 
 
 def read_lines(path: Path, expected: re.Pattern[str]) -> str:
@@ -110,7 +111,8 @@ def read_symbols(path: Path) -> list[DsdSymbol]:
         scope = "local" if " local" in flags else "weak" if " weak" in flags else "global"
         # A label among data has `kind:data(byte[0])`: data of no size.
         symbols.append(DsdSymbol(name, int(address, 16), int(size[1], 16) if size else None, kind == "function",
-                                 kind == "label" or details == "byte[0]", scope))
+                                 kind == "label" or details == "byte[0]", scope,
+                                 kind == "function" and "thumb" in details))
     return symbols
 
 
