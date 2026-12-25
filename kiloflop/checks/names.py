@@ -11,10 +11,10 @@ where to look. A line of the first three has what was replaced, and what to writ
     colour = "color"
 
     [names]                             # wrong as a name, exactly like this
-    NPC_LILY = "NPC_LANNA"
+    NPC_SMITH = "NPC_BLACKSMITH"
 
-    [parts]                             # wrong as a part of a name, in any case: LilyHouse, lily_state. The word alone
-    LILY = "LANNA"                      # is right, where a comment or a file's name quotes it. So is a name that has
+    [parts]                             # wrong as a part of a name, in any case: HenHouse, hen_state. The word alone
+    HEN = "CHICKEN"                     # is right, where a comment or a file's name quotes it. So is a name that has
     WITCH = "WITCH_PRINCESS"            # the replacement already
 
     [look]                              # patterns
@@ -142,5 +142,5 @@ def replaced_words(tree: Tree) -> tuple[int, list[str]]:
 
 
 def words_of(name: str) -> list[str]:
-    """The words of a name, in capitals: LilyHouse, lily_house and LILY_HOUSE all have the same. A number is a word."""
+    """The words of a name, in capitals: HenHouse, hen_house and HEN_HOUSE all have the same. A number is a word."""
     return [word.upper() for word in re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+", name)]

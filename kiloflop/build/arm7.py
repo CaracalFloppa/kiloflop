@@ -93,7 +93,8 @@ def object_stem(source: str) -> str:
 
 
 def linker_script(layout: Layout, irq_stack: int, system_stack: int) -> str:
-    """NitroSDK's linker script for this CPU, with the layout filled in.
+    """The linker script of this program. It follows the layout of NitroSDK's own template for this CPU: the order of
+    the sections and the names are NitroSDK's, because its start-up code reads them.
 
     The file starts with the static block, then holds each autoload, then a table of their addresses and sizes. The
     names that start with SDK_ are the ones NitroSDK's code reads.

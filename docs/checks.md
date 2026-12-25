@@ -11,13 +11,13 @@ lint       failed   369 sources, 1 problem
 source     passed   808 sources and headers
 names      passed   18204 names are the same in names.yaml, no replaced word in 2131 files
 libraries  passed   574 files from 12 libraries
-data       skipped  needs your ROM
+data       skipped  the game has no formats for its data
 docs       passed   2165 links, 2192 files
 
 lint failed. When it passes: clang-tidy has nothing to say about the game's own code.
 src/farm/chicken.cpp:41: variable name 'n' is too short, expected at least 3 characters [readability-identifier-length]
 
-Skipped, so nobody looked: data (needs your ROM).
+Skipped, so nobody looked: data (the game has no formats for its data).
 ```
 
 Run it before you share a change, in a git clone: the checks ask git which files are the project's. The first run takes
@@ -56,7 +56,7 @@ others look at every file, or at the built game. [config.md](config.md#what-the-
 ## Exceptions
 
 An exception to a check stands in the code it is about, at the end of the line or in the comment above it, with its
-reason. Only the `names` check has lists, for words: `skip` and `kept_names` in the file that `[names]` in
+reason. Only the `names` check has lists, for words: `skip` and `kept_names` under `[look]` in the file that `words` in
 `kiloflop.toml` names. (The `[[exception]]` in `kiloflop.toml` is something else: other compiler flags for a
 source.) Only a source that isn't in the game can't be excepted: give it an entry in `delinks.txt`, or delete it.
 
