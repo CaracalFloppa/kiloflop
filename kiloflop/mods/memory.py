@@ -80,6 +80,8 @@ def check_memory(program: Program, taken: int, to_spare: int | None) -> list[str
         sizes[source.mod] = sizes.get(source.mod, 0) + sum(rounded(section.size) for section in used_sections(made)
                                                            if section.name != FAST_CODE)
     report = [f"{mod}: {size:,} bytes of code and data" for mod, size in sizes.items()]
+    if taken < 0:                           # GCC's code can be smaller than the original compiler's
+        return [*report, f"The game has {-taken:,} bytes more memory to work with"]
     report.append(f"The game has {taken:,} bytes less memory to work with"
                   + (f", of {to_spare:,} that it can spare" if to_spare is not None else ""))
     if to_spare is not None and taken > to_spare:
@@ -128,7 +130,7 @@ def find_function(program: Program, name: str, mod: Mod) -> tuple[ObjectFile, Sy
         return program.mods[own[0]], own[1]
     for each in program.game:
         for symbol in defined_in(each.contents):
-            if symbol.name == name and symbol.section.name == ".text":
+            if symbol.name == name and symbol.section.name.startswith(".text"):
                 if each.module not in ("main", "itcm"):
                     raise UserError(f"{mod.name} lists {name} for the fast memory, but it is in the overlay "
                                     f"{each.module}.", "Only functions of the main program can go there.")

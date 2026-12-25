@@ -31,39 +31,49 @@ FLAGS = ["-nostdlib", "--gc-sections", "--use-blx", "--no-demangle",
 
 
 def link(folder: Path, game: Game) -> None:
-    sources = own_sources(game, linked_files(game.modules))
-    stop_on_errors(folder, sources)
+    stop_on_errors(folder, own_sources(game, linked_files(game.modules)))
     if not game.has_rom:
         return                          # a part of what is linked comes out of the ROM
 
-    own, replaced = [], {}                              # the original compiler's object -> GCC's
-    for source in sources:
-        plan = json.loads((game.build / "plan" / f"{source}.json").read_text(encoding="utf-8"))
-        own.append(own_object((folder / "obj" / f"{source}.o").as_posix(), plan))
-        replaced.update({part["object"]: own[-1].path for part in plan["objects"]})
-
     # The order stays the original's: when several files define an inline function, the linker keeps the first.
+    own, replaced = own_objects(folder, game)
     objects, others = [], {}
     for name in (game.build / "link" / "objects.txt").read_text(encoding="utf-8").splitlines():
         if name not in replaced:
             copy = folder / "others" / name
             write_for_gnu(ObjectFile.read(game.build / "link" / name), copy)
             others[copy.name] = copy.as_posix()
-        objects.append(replaced.get(name) or others[Path(name).name])
-    runtime = OwnObject((folder / "runtime.o").as_posix(), "ARM9", {})
-    run_gnu([GCC, *TARGET, "-c", (Path(__file__).parent / "runtime.s").as_posix(), "-o", runtime.path])
-
-    names = {symbol.name for module in game.modules for symbol in read_symbols(module.symbols)}
+        objects.append(replaced[name].path if name in replaced else others[Path(name).name])
     script = (game.build / "link" / "arm9.lcf").read_text(encoding="utf-8")
-    script = translate(script, others, [*own, runtime], sorted(filter(re.compile("_Zn[wa]m").match, names)),
+    link_objects(folder, game, script, objects, others, own)
+    write_modules(folder / "build", game.modules, ObjectFile.read(folder / "game.elf"))
+    shutil.copytree(game.build / "link" / "config", folder / "config", dirs_exist_ok=True)      # rom.py reads it
+
+
+def own_objects(folder: Path, game: Game) -> tuple[list[OwnObject], dict[str, OwnObject]]:
+    """What GCC made of the game's own sources, and which objects of the original compiler that takes the place of."""
+    own, replaced = [], {}
+    for source in own_sources(game, linked_files(game.modules)):
+        plan = json.loads((game.build / "plan" / f"{source}.json").read_text(encoding="utf-8"))
+        own.append(own_object((folder / "obj" / f"{source}.o").as_posix(), plan))
+        replaced.update({part["object"]: own[-1] for part in plan["objects"]})
+    return own, replaced
+
+
+def link_objects(folder: Path, game: Game, script: str, objects: list[str], others: dict[str, str],
+                 own: list[OwnObject], runtimes: tuple[str, ...] = ("runtime.s",)) -> None:
+    """Link `folder`/game.elf. `script` is the original linker's, and `others` has the paths of the objects in it."""
+    runtime = [OwnObject((folder / name).with_suffix(".o").as_posix(), "ARM9", {}) for name in runtimes]
+    for name, each in zip(runtimes, runtime, strict=True):
+        run_gnu([GCC, *TARGET, "-c", (Path(__file__).parent / name).as_posix(), "-o", each.path])
+    names = {symbol.name for module in game.modules for symbol in read_symbols(module.symbols)}
+    script = translate(script, others, [*own, *runtime], sorted(filter(re.compile("_Zn[wa]m").match, names)),
                        second_names(game.modules))
     (folder / "game.ld").write_text(script, encoding="utf-8", newline="\n")
-    quoted = [f'"{path}"\n' for path in dict.fromkeys([*objects, runtime.path])]
+    quoted = [f'"{path}"\n' for path in dict.fromkeys([*objects, *(each.path for each in runtime)])]
     (folder / "objects.txt").write_text("".join(quoted), encoding="utf-8", newline="\n")
     run_gnu([LINKER, *FLAGS, "-T", (folder / "game.ld").as_posix(), f"@{(folder / 'objects.txt').as_posix()}",
              "-o", (folder / "game.elf").as_posix()])
-    write_modules(folder / "build", game.modules, ObjectFile.read(folder / "game.elf"))
-    shutil.copytree(game.build / "link" / "config", folder / "config", dirs_exist_ok=True)      # rom.py reads it
 
 
 def second_names(modules: list[Module]) -> dict[str, str]:
@@ -95,11 +105,13 @@ def run_gnu(command: list[str]) -> None:
 
 
 def write_modules(folder: Path, modules: list[Module], program: ObjectFile) -> None:
-    contents = {section.name: section.data for section in program.sections}
     folder.mkdir(exist_ok=True)
     for module in modules:
-        name = "ARM9" if module.name == "main" else module.name.upper()
-        (folder / module.binary.name).write_bytes(contents[name])
+        write_module(program, "ARM9" if module.name == "main" else module.name, folder / module.binary.name)
+
+
+def write_module(program: ObjectFile, name: str, path: Path) -> None:
+    path.write_bytes(next(section.data for section in program.sections if section.name == name.upper()))
 
 
 def main() -> None:

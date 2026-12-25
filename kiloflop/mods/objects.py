@@ -26,7 +26,7 @@ from kiloflop.gcc.original import rename_for_original, used_from_elsewhere
 from kiloflop.gcc.script import ARITHMETIC
 from kiloflop.mods.declarations import Declarations, Shared
 from kiloflop.mods.description import Mod, Source
-from kiloflop.mods.names import NATIVE, native_name, read_name, vtable_name
+from kiloflop.mods.names import NATIVE, native_name, plain_name, read_name, thunk_target, vtable_name
 
 
 @dataclass(eq=False)
@@ -36,6 +36,7 @@ class GameObject:
     source: str                         # the file it was made from, or "" for a part cut from the ROM
     module: str
     changed: bool = False
+    by_gcc: bool = False
 
 
 @dataclass
@@ -56,11 +57,13 @@ class Program:
             file = files.get(path) or files.get(path.removeprefix("delinks/"))
             objects.append(GameObject(path, ObjectFile.read(folder / path), file.entry.source if file else "",
                                       file.module.name if file else ""))
-        program = cls(objects, mods)
-        for each in objects:
+        return cls(objects, mods).with_owners()
+
+    def with_owners(self) -> Program:
+        for each in self.game:
             for symbol in defined_in(each.contents):
-                program.owners.setdefault(symbol.name, (each, symbol))
-        return program
+                self.owners.setdefault(symbol.name, (each, symbol))
+        return self
 
     def owner_of(self, name: str) -> tuple[Source, Symbol] | None:
         """The mod's definition of a name."""
@@ -76,8 +79,9 @@ def defined_in(made: ObjectFile) -> Iterator[Symbol]:
 
 def add_mods(program: Program, declared: Declarations, mods: list[Mod]) -> list[str]:
     """Do all that the mods declare. Returns a line about each thing done."""
-    use_the_games_names(program)
+    use_the_games_names(program, declared)
     leave_out_copies(program)
+    replace_second_entries(program, declared)
     check_names(program, declared, mods)
     report = [replace(program, name) for name in declared.replaced if program.owner_of(name)]
     report += [subclass(program, patch, base, sources) for (patch, base), sources in declared.subclasses.items()
@@ -90,16 +94,27 @@ def add_mods(program: Program, declared: Declarations, mods: list[Mod]) -> list[
 
 # ------------------------------------------------------------------------------------------------ what the mods define
 
-def use_the_games_names(program: Program) -> None:
-    """GCC's name for a function that takes a size differs from the original compiler's. The game's wins."""
+def use_the_games_names(program: Program, declared: Declarations) -> None:
+    """GCC's name for a function that takes a size differs from the original compiler's. The game's objects decide."""
     def key(name: str) -> tuple:
-        return read_name(name), name.replace("m", "j")
+        return read_name(name).prefix, read_name(name).function, name.replace("m", "j")
 
     alike = {key(name): name for name in program.owners if name.startswith("_Z")}
     for made in program.mods.values():
         for symbol in defined_in(made):
             if symbol.name.startswith("_Z") and symbol.name not in program.owners:
                 symbol.name = alike.get(key(symbol.name), symbol.name)
+    declared.replaced = {name if name in program.owners else alike.get(key(name), name): sources
+                         for name, sources in declared.replaced.items()}
+
+
+def replace_second_entries(program: Program, declared: Declarations) -> None:
+    """Replacing a function replaces its second entries: see names.py. The compiler makes them with it."""
+    for made in program.mods.values():
+        for symbol in defined_in(made):
+            target = thunk_target(symbol.name)
+            if target in declared.replaced and symbol.name in program.owners:
+                declared.replaced.setdefault(symbol.name, declared.replaced[target])
 
 
 def leave_out_copies(program: Program) -> None:
@@ -182,6 +197,8 @@ def replace(program: Program, name: str) -> str:
     source, symbol = program.owner_of(name)
     each, definition = program.owners[name]
     names = rename_definition(each, definition)
+    if name not in names:                   # it is only a second name in symbols.txt, which the object doesn't have
+        add_names(each.contents, definition, [native_name(name)])
     add_names(program.mods[source], symbol, [other for other in names if other != name])
     return f"{source} replaces {name}"
 
@@ -222,6 +239,7 @@ def share(program: Program, shared: Shared, source: Source) -> str:
 
 def static_name(name: str, file: str | None) -> str:
     """A static that is not alone in its module with its name has its file's before it: see build/fit.py."""
+    name = plain_name(name)
     return name.removeprefix(f"{file}$") if file else name
 
 

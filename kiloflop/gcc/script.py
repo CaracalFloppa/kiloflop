@@ -104,6 +104,8 @@ def module_lines(module: str, contents: str, origin: str, objects: dict[str, str
             if listed[1] in objects:
                 section = f'"{objects[listed[1]]}"({listed[2]})'
                 yield f"KEEP({section})" if listed[2] in (".ctor", ".init") else section
+        elif re.fullmatch(r"\*\(\.(init|ctor)\.\S+\)", line):         # of a mod: see mods/overlays.py
+            yield f"KEEP({line})"
         elif line == "EXCEPTION":
             yield "*(.exceptix)"
         elif line and not line.startswith("ALIGNALL"):

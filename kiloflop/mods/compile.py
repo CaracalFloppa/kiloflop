@@ -20,6 +20,7 @@ from kiloflop.gcc.version import missing_version
 from kiloflop.mods.declarations import read_declarations
 from kiloflop.mods.description import Mod, Source
 from kiloflop.mods.headers import write_native_headers
+from kiloflop.mods.names import read_name
 
 ASSEMBLY = re.compile(r"^\s*(?:static\s+)?asm\s+[\w:\s*]+\(", re.M)
 OWN_HEADERS = Path(__file__).parent / "include"         # mod.h
@@ -28,14 +29,15 @@ FOR_THE_ORIGINAL_LINKER = ["-fno-function-sections", "-fno-data-sections", "-fno
                            "-fno-reorder-functions"]
 
 
-def compile_mods(game: Game, mods: list[Mod], folder: Path, with_gcc: bool, macros: list[str]
-                 ) -> dict[Source, ObjectFile]:
-    """Compile every source into `folder`. `macros` are definitions for all of them."""
+def compile_mods(game: Game, mods: list[Mod], folder: Path, macros: list[str], with_gcc: bool,
+                 gcc_only: list[str] | None = None) -> dict[Source, ObjectFile]:
+    """Compile every source into `folder`. `macros` are definitions for all of them. `gcc_only` are GCC's flags for
+    sources with functions for the fast memory, when GNU ld links them and not the original linker."""
     flags = game.compile_settings("").flags
     game_headers = [game.root / each for each in include_folders(flags)]
     if with_gcc:
         if missing := missing_version():
-            raise UserError(f"--hybrid {missing}.", "Arm's website and most Linux distributions have it.")
+            raise UserError(f"A build with GCC {missing}.", "Arm's website and most Linux distributions have it.")
         write_headers(game, folder / "gcc-include")
         game_headers.insert(0, folder / "gcc-include")
     replaced = read_declarations([source for mod in mods for source in mod.sources]).replaced
@@ -56,6 +58,7 @@ def compile_mods(game: Game, mods: list[Mod], folder: Path, with_gcc: bool, macr
                 own_flags += [part for path in headers for part in ("-i", path.resolve().as_posix())]
             jobs.append((source, target, settings.compiler, own_flags))
 
+    fast_mods = {mod.name: mod.fast_memory for mod in mods}
     for_gcc = {source for mod in mods for source in mod.sources if with_gcc and is_for_gcc(source)}
 
     def compile_one(job: tuple[Source, Path, str, list[str]]) -> str:
@@ -64,7 +67,11 @@ def compile_mods(game: Game, mods: list[Mod], folder: Path, with_gcc: bool, macr
         if source in for_gcc:
             translated = gcc_flags(source.name, own_flags, (folder / "gcc-include").as_posix())
             natives = ["-I", (folder / "include").as_posix()]           # before all others
-            return compile_with_gcc(source.path, target, [*natives, *translated, *FOR_THE_ORIGINAL_LINKER])
+            if gcc_only is None:
+                more = FOR_THE_ORIGINAL_LINKER
+            else:
+                more = gcc_only if source.mod in fast_mods and has_one_of(source, fast_mods[source.mod]) else []
+            return compile_with_gcc(source.path, target, [*natives, *translated, *more])
         try:
             compile_source(game.toolchain / "mwccarm" / compiler, source.path, target, own_flags, game.root)
         except UserError as error:
@@ -75,8 +82,14 @@ def compile_mods(game: Game, mods: list[Mod], folder: Path, with_gcc: bool, macr
         errors = [f"{job[0]}:\n{error}" for job, error in zip(jobs, pool.map(compile_one, jobs), strict=True) if error]
     if errors:
         raise UserError("\n\n".join(errors))
-    return {source: read_gcc_object(target) if source in for_gcc else ObjectFile.read(target)
-            for source, target, _, _ in jobs}
+    read = read_gcc_object if gcc_only is None else ObjectFile.read
+    return {source: read(target) if source in for_gcc else ObjectFile.read(target) for source, target, _, _ in jobs}
+
+
+def has_one_of(source: Source, functions: tuple[str, ...]) -> bool:
+    """Whether a source seems to define one of these. It is only about speed, so its text is enough to go by."""
+    text = source.path.read_text(encoding="utf-8")
+    return any(re.search(rf"\b{re.escape(read_name(name).function)}\(", text) for name in functions)
 
 
 def is_for_gcc(source: Source) -> bool:

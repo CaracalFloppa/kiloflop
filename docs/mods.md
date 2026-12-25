@@ -102,6 +102,7 @@ namespace Barn_cpp { extern int s_doors[4]; }
 | `switches` | Parts of the mod that can be off. `sources` are theirs alone, `needs` names switches that come on with them, `macro` is defined while they are on (`MOD_DEBUG` if you don't say), and `fast_memory` is one more list |
 | `build_switches` | The switches that are on without asking |
 | `leave_out` | Sources that never take part, or with `"with": "debug"`, not while that switch is on: `[{"sources": ["arm9/old*"], "reason": "..."}]` |
+| `overlays_after` | The game's overlay that the mod's own overlays lie behind |
 | `arm7_block` | The block of the second CPU's memory that its sources go to. `WRAM` if you don't say |
 
 Other programs may keep their own settings here. Kiloflop leaves alone what it doesn't know.
@@ -137,4 +138,44 @@ multiple of 2 KB, which leaves such places as they were.
 This keeps every address of the original game. The mods' code is in a block behind the game, and it is compiled with GCC,
 which has to be installed: see [checks.md](checks.md#the-gcc-build). Cheat codes for the original game keep working
 where the mods didn't replace anything. Code for overlays is in that block too, so it takes its memory all the time.
-Lists for the fast memory have no effect, and changes to the game's own files are an error.
+Lists for the fast memory have no effect, and changes to the game's own files are an error. A source with functions in
+the original compiler's assembly, `asm void wait() { ... }`, still goes to that compiler.
+
+## `--gcc`
+
+This compiles the game's own code with GCC as well, as `ninja gcc` does. Every address of the game changes. In return
+you choose how it is compiled:
+
+```sh
+kiloflop mod ../loud-hens --out build/mod --gcc --gcc-flags="-mthumb -Os" --gcc-fast-flags=-O3
+```
+
+`--gcc-flags` are for the game's code: these make it as small as possible, which leaves the game more memory.
+`--gcc-fast-flags` are for the sources that have code in the fast memory. Without any, GCC optimizes for speed.
+
+GCC may work out at build time what a `static const` table says, and then not keep the table. A mod can read such a table
+with `MOD_SHARES`, or get the error that it isn't there, but it should not write to one in any kind of build. Replace the
+function that uses it.
+
+## Overlays of your own
+
+If the game's overlays are ov000 to ov009, then the folder `ov010` is a new one. It lies behind an overlay of the game
+that `overlays_after` in `mod.json` names, up to where the longest of the game's overlays ends. That memory is free
+whenever the game has only shorter ones loaded, so code there takes nothing from the game.
+
+The game doesn't know your overlay, so your code has to load it, for example whenever the game loads the one before it:
+
+```cpp
+MOD_REPLACES(FS_LoadOverlay);
+extern "C" BOOL FS_LoadOverlay(MIProcessor target, FSOverlayID id)
+{
+    BOOL loaded = FS_LoadOverlay_native(target, id);
+    if (id == 9) {
+        FS_LoadOverlay_native(target, MOD_OVERLAY_FIRST);
+    }
+    return loaded;
+}
+```
+
+Every source of a mod has `MOD_OVERLAY_FIRST`, the number of the first new overlay, and `MOD_OVERLAY_COUNT`. Variables
+with constructors work there: they are made when the overlay is loaded.

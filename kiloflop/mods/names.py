@@ -65,6 +65,20 @@ def native_name(name: str) -> str:
     return read_name(name).native
 
 
+def plain_name(name: str) -> str:
+    """What the source calls a `static`. GCC writes `count` as _ZL5count, or as _ZZ4feedvE5count inside feed()."""
+    found = re.fullmatch(r"_ZL(\d+.*)|_ZZ.*?E(\d+[A-Za-z_]\w*?)(?:_\d+)?", name)
+    if found:
+        return read_part(found[1] or found[2], 0) or name
+    return re.sub(r"\.\d+$", "", name)
+
+
+def thunk_target(name: str) -> str | None:
+    """A class with two base classes has a second entry for some functions, which moves `this` and jumps to them."""
+    found = re.match(r"_ZThn?\d+_", name)
+    return f"_Z{name[found.end():]}" if found else None
+
+
 def vtable_name(class_name: str) -> str:
     """A class's table of virtual functions, which every object of the class points to."""
     return f"_ZTV{len(class_name)}{class_name}"

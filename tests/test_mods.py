@@ -22,7 +22,7 @@ from kiloflop.formats.elf import (
 from kiloflop.mods.declarations import read_declarations
 from kiloflop.mods.description import Mod, Source, read_mods
 from kiloflop.mods.memory import CACHE_PART, add_block, cache_padding, check_memory, fill_fast_memory, place_mods
-from kiloflop.mods.names import native_name
+from kiloflop.mods.names import native_name, plain_name
 from kiloflop.mods.objects import GameObject, Program, add_mods, defined_in
 from kiloflop.mods.overlays import add_overlays
 
@@ -136,6 +136,31 @@ class ReplaceTest(ModTest):
         self.assertEqual([symbol.name for symbol in defined_in(program.mods[source])], ["cluck"])
         self.assertEqual(len(program.mods[source].sections), 1)
         self.assertEqual(uses(program.mods[source]), ["size"])
+
+    def test_second_names(self):
+        """symbols.txt can have two names for a function, and a class with two bases has a second entry for one."""
+        source = self.source("hens", "MOD_REPLACES(peck);\nMOD_REPLACES(_ZN3Hen4walkEv);")
+        entry = "_ZThn4_N3Hen4walkEv"
+        program = self.program({"src/Hen.cpp": made(("eat",), ("_ZN3Hen4walkEv",), (entry, ["_ZN3Hen4walkEv"]))},
+                               {source: made(("peck",), ("_ZN3Hen4walkEv",), (entry, ["_ZN3Hen4walkEv"]))})
+        program.owners["peck"] = program.owners["eat"]
+        self.add(program)
+        hen = {symbol.name for symbol in defined_in(program.game[0].contents)}
+        self.assertEqual(hen, {"eat_native", "peck_native", "_ZN3Hen11walk_nativeEv", native_name(entry)})
+        self.assertEqual({symbol.name for symbol in defined_in(program.mods[source])},
+                         {"eat", "peck", "_ZN3Hen4walkEv", entry})
+
+    def test_the_two_names_of_a_size(self):
+        """The original compiler writes size_t as `m`, and GCC as `j`."""
+        source = self.source("hens", "MOD_REPLACES(_ZN3HennwEm);")
+        for game, mod in (("_ZN3HennwEj", "_ZN3HennwEj"), ("_ZN3HennwEm", "_ZN3HennwEj")):
+            program = self.program({"src/Hen.cpp": made((game,))}, {source: made((mod,))})
+            self.assertEqual(self.add(program), [f"hens: arm9/hens.cpp replaces {game}"])
+
+    def test_names_of_statics(self):
+        for name, plain in (("_ZL6s_eggs", "s_eggs"), ("_ZZN3Hen4walkEvE5steps_0", "steps"), ("count.12", "count"),
+                            ("s_eggs", "s_eggs")):
+            self.assertEqual(plain_name(name), plain)
 
     def test_share(self):
         source = self.source("hens", "MOD_SHARES(Hen.cpp, s_eggs);")
