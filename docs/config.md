@@ -137,7 +137,7 @@ what you want as a margin. Without this setting, `kiloflop mod` only says how mu
 One line names the version of Kiloflop the game uses, by the address and the SHA-256 of its package:
 
 ```
-kiloflop @ https://github.com/CaracalFloppa/kiloflop/releases/download/v2.0.0/kiloflop-2.0.0-py3-none-any.whl#sha256=...
+kiloflop @ https://github.com/CaracalFloppa/kiloflop/releases/download/v2.1.0/kiloflop-2.1.0-py3-none-any.whl#sha256=...
 ```
 
 To take a new version, change that line. Every command stops with a message when another version is installed.
