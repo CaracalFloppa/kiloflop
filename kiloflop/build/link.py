@@ -19,7 +19,7 @@ from pathlib import Path
 from kiloflop.errors import UserError, run
 from kiloflop.formats.elf import Binding, ObjectFile, Section, Symbol, write_object
 from kiloflop.game import Game
-from kiloflop.tools import run_metrowerks
+from kiloflop.tools import run_metrowerks, write_object_list
 
 PACK = 200                              # objects in one
 PLACED = (".text", ".rodata", ".data", ".bss")      # the script places these object by object
@@ -54,8 +54,7 @@ def pack(folder: Path, packs: Path) -> None:
     script = (folder / "arm9.lcf").read_text(encoding="utf-8")
     script = re.sub(r"(\S+\.o)\((\S+)\)", lambda place: new_places.get(place[0], place[0]), script)
     (packs / "arm9.lcf").write_text(script, encoding="utf-8", newline="\n")
-    (packs / "objects.txt").write_text("".join(f"{name}\n" for name in [*names, *alone]), encoding="utf-8",
-                                       newline="\n")
+    write_object_list(packs / "objects.txt", [*names, *alone])
 
 
 def can_be_packed(each: ObjectFile) -> bool:

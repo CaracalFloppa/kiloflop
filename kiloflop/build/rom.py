@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 from pathlib import Path
 
 from kiloflop.errors import run
+from kiloflop.formats.yamlfile import read_yaml, write_yaml
 from kiloflop.game import Game
 from kiloflop.tools import dsd_path, run_program
 
@@ -57,8 +57,7 @@ def write_rom_config(game: Game, link: Path, arm7: Path) -> None:
     if game.arm7:
         config = link / "build" / "rom_config.yaml"
         path = Path(os.path.relpath(arm7, config.parent)).as_posix()
-        text = re.sub(r"^arm7_bin: .*$", f"arm7_bin: {path}", config.read_text(encoding="utf-8"), flags=re.M)
-        config.write_text(text, encoding="utf-8", newline="\n")
+        write_yaml(config, read_yaml(config) | {"arm7_bin": path})
 
 
 def write_rom(game: Game, link: Path, rom: Path) -> bool:

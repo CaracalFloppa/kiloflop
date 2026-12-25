@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kiloflop.errors import UserError
+from kiloflop.formats.yamlfile import read_yaml
 
 
 @dataclass(frozen=True)
@@ -70,15 +71,14 @@ def read_lines(path: Path, expected: re.Pattern[str]) -> str:
 
 def read_modules(config: Path) -> list[Module]:
     """The modules config.yaml lists, in the order the linker places them."""
-    modules, fields = [], {}
-    text = config.read_text(encoding="utf-8")
-    for key, value in re.findall(r"^[\s-]*(name|object|delinks|symbols|relocations): (\S+)$", text, re.M):
-        fields[key] = value
-        if len(fields) == 5:
-            modules.append(Module(fields["name"], *(config.parent / fields[key]
-                                                    for key in ("object", "delinks", "symbols", "relocations"))))
-            fields = {}
-    return modules
+    files = ("object", "delinks", "symbols", "relocations")
+    return [Module(entry["name"], *(config.parent / entry[key] for key in files))
+            for entry in module_entries(read_yaml(config))]
+
+
+def module_entries(config: dict) -> list[dict]:
+    """The parts of a config.yaml that are about one module each."""
+    return [config["main_module"], *config["autoloads"], *config["overlays"]]
 
 
 RANGE = re.compile(r"^\s+(\.\S+)\s+start:0x([0-9a-fA-F]+)\s+end:0x([0-9a-fA-F]+)", re.M)

@@ -153,6 +153,7 @@ These outputs may be relied on:
 | `build/obj/<source>.o` | The object as the compiler wrote it |
 | `build/link/<source>.o` | The object as it is linked. objdiff has it in `build/objdiff/`, with the original's names in its references, and calls it "base" |
 | `build/link/delinks/<source>.o` | The original of it, cut from the ROM, which objdiff calls "target" |
+| `build/dsd.log` | All that dsd printed when it last crashed in a step of the build |
 | `build/link/config/config.yaml` | dsd's config for this link. Give this one to dsd, not the game's own |
 | `build/link/game.elf` | The linked game, with all symbols |
 | `build/link/game.elf.xMAP` | The linker's map: what each object gave to the game, and what was left out. `.text.chicken` is the `.text` of `chicken.o` |

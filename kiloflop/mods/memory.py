@@ -25,6 +25,7 @@ from kiloflop.formats.elf import (
     Symbol,
     SymbolKind,
 )
+from kiloflop.formats.yamlfile import Tagged, read_yaml, write_yaml
 from kiloflop.gcc.original import original_name
 from kiloflop.mods.description import Mod
 from kiloflop.mods.objects import Program, defined_in
@@ -222,10 +223,8 @@ def have_block_loaded(link: Path, addresses: dict[str, int]) -> None:
     name, folder = BLOCK.upper(), link / "build"
     start, bss, end = (addresses[f"{name}_{place}"] for place in ("TEXT_START", "BSS_START", "BSS_END"))
     after_fast_memories = 2
-    (folder / f"{BLOCK}.yaml").write_text(f"base_address: {start}\ncode_size: {bss - start}\nbss_size: {end - bss}\n"
-                                          f"kind: !Unknown {after_fast_memories}\n", encoding="utf-8", newline="\n")
+    write_yaml(folder / f"{BLOCK}.yaml", {"base_address": start, "code_size": bss - start, "bss_size": end - bss,
+                                          "kind": Tagged("!Unknown", str(after_fast_memories))})
     config = folder / "rom_config.yaml"
-    text = config.read_text(encoding="utf-8").replace("unknown_autoloads: []\n", "")
-    entry = f"unknown_autoloads:\n- index: {after_fast_memories}\n  bin: {BLOCK}.bin\n  config: {BLOCK}.yaml\n"
-    text = re.sub(r"^(?=arm9_overlays:)", entry, text, count=1, flags=re.M)
-    config.write_text(text, encoding="utf-8", newline="\n")
+    entry = {"index": after_fast_memories, "bin": f"{BLOCK}.bin", "config": f"{BLOCK}.yaml"}
+    write_yaml(config, read_yaml(config) | {"unknown_autoloads": [entry]})

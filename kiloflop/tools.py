@@ -11,6 +11,7 @@ from kiloflop.errors import UserError
 
 # The Metrowerks programs warn when these are not set.
 METROWERKS_VARIABLES = {"MWCIncludes": ".", "MWLibraries": "."}
+LONG_PATH = 150                         # a folder's, that may leave too little for the files in it
 
 
 def program_path(toolchain: Path, name: str) -> Path:
@@ -23,12 +24,37 @@ def dsd_path(toolchain: Path) -> Path:
 
 def run_program(program: Path, *arguments: str | Path, folder: Path | None = None) -> str:
     """Run dsd or objdiff, and return what it printed as its result."""
-    return run([installed(program)], [str(argument) for argument in arguments], folder)[0]
+    words = [str(argument) for argument in arguments]
+    try:
+        return run([installed(program)], words, folder)[0]
+    except UserError as error:
+        if not re.search(r"^ +0: ", str(error), re.M):
+            raise
+        log = program.parent.with_name("build") / f"{program.stem}.log"
+        log.parent.mkdir(exist_ok=True)
+        log.write_text(f"{error}\n", encoding="utf-8")
+        reason = re.search(r"^Error: (.*?):?$", str(error), re.M)
+        raise UserError(f"`{program.stem} {words[0]} {words[1]}` failed: {reason[1] if reason else 'it crashed.'}",
+                        f"All that it printed is in {log}.") from None
+
+
+def write_object_list(path: Path, objects: list[str]) -> None:
+    """Write a list of files for the original linker, which takes a space as the end of a name."""
+    lines = [f'"{name}"\n' if " " in name else f"{name}\n" for name in objects]
+    path.write_text("".join(lines), encoding="utf-8", newline="\n")
 
 
 def run_metrowerks(program: Path, arguments: list[str], folder: Path | None = None) -> str:
     """Run the compiler, assembler or linker, and return all it printed."""
-    return "".join(run([installed(each) for each in metrowerks_command(program)], arguments, folder)).strip()
+    try:
+        return "".join(run([installed(each) for each in metrowerks_command(program)], arguments, folder)).strip()
+    except UserError as error:
+        longest = max([str(folder or Path.cwd()), *arguments], key=len)
+        if len(longest) < LONG_PATH:
+            raise
+        raise UserError(f"{error}\n", f"The cause may be this path of {len(longest)} characters:\n{longest}\n"
+                        f"{program.name} can't open a file whose whole path has more than 259. If so, build in a "
+                        "folder with a shorter one.") from None
 
 
 def metrowerks_command(program: Path) -> list[Path]:

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
@@ -33,7 +32,8 @@ from pathlib import Path, PurePosixPath
 
 from kiloflop.errors import run
 from kiloflop.files import write_if_changed
-from kiloflop.formats.dsd import AUTOMATIC_NAME, DelinkedFile, Module, Range, read_delinks, read_symbols
+from kiloflop.formats.dsd import AUTOMATIC_NAME, DelinkedFile, Module, Range, module_entries, read_delinks, read_symbols
+from kiloflop.formats.yamlfile import read_yaml, yaml_text
 from kiloflop.game import Game
 
 # The compiler puts data meant for the DTCM (the CPU's fast data memory) in sections of its own.
@@ -132,28 +132,17 @@ def write_link_config(game: Game, files: list[LinkedFile], folder: Path) -> None
         lines = [f"{link_paths[module.name, line.rstrip()[:-1]]}:" if line[:1].strip() else line for line in lines]
         write_if_changed(folder / f"{module.name}.delinks.txt", "\n".join(lines) + "\n")
 
-    module_name = ""
+    def from_here(path: str) -> str:
+        return Path(os.path.relpath(game.dsd_config.parent / path, folder)).as_posix()
 
-    def new_value(line: re.Match) -> str:
-        nonlocal module_name
-        before, key, value = line.groups()
-        if key == "name":
-            module_name = value
-        elif key == "build_path":
-            value = ".."
-        elif key == "delinks_path":
-            value = "../delinks"
-        elif key == "object":
-            value = f"../build/{PurePosixPath(value).name}"
-        elif key == "delinks":
-            value = f"{module_name}.delinks.txt"
-        else:
-            value = Path(os.path.relpath(game.dsd_config.parent / value, folder)).as_posix()
-        return f"{before}{key}: {value}"
-
-    keys = "name|rom_config|build_path|delinks_path|object|delinks|symbols|relocations"
-    config = re.sub(rf"^([\s-]*)({keys}): (\S+)$", new_value, game.dsd_config.read_text(encoding="utf-8"), flags=re.M)
-    write_if_changed(folder / "config.yaml", config)
+    config = read_yaml(game.dsd_config)
+    config |= {"rom_config": from_here(config["rom_config"]), "build_path": "..", "delinks_path": "../delinks"}
+    for module in module_entries(config):
+        module["object"] = f"../build/{PurePosixPath(module['object']).name}"
+        module["delinks"] = f"{module['name']}.delinks.txt"
+        module["symbols"] = from_here(module["symbols"])
+        module["relocations"] = from_here(module["relocations"])
+    write_if_changed(folder / "config.yaml", yaml_text(config))
 
 
 def main() -> None:

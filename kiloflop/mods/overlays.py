@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 from kiloflop.errors import UserError
+from kiloflop.formats.yamlfile import read_yaml, write_yaml
 from kiloflop.game import Game
 from kiloflop.mods.description import Mod
 
@@ -77,13 +78,14 @@ def check_room(game: Game, own: list[str], addresses: dict[str, int]) -> list[st
 def add_to_table(link: Path, own: list[str], addresses: dict[str, int]) -> None:
     """Add them to the ROM's table of overlays, which dsd writes for those that the game has."""
     table = link / "build" / "arm9_overlays.yaml"
-    text = table.read_text(encoding="utf-8").rstrip("\n") + "\n"
+    contents = read_yaml(table)
     for name in own:
         start, bss, end, constructors, constructors_end = (
             addresses[f"{name.upper()}_{place}"]
             for place in ("TEXT_START", "BSS_START", "BSS_END", "CTOR_START", "CTOR_END"))
         number = int(name[2:])
-        text += (f"  - id: {number}\n    base_address: {start}\n    code_size: {bss - start}\n"
-                 f"    bss_size: {end - bss}\n    ctor_start: {constructors}\n    ctor_end: {constructors_end}\n"
-                 f"    file_id: {number}\n    compressed: false\n    signed: false\n    file_name: arm9_{name}.bin\n")
-    table.write_text(text, encoding="utf-8", newline="\n")
+        contents["overlays"].append({
+            "id": number, "base_address": start, "code_size": bss - start, "bss_size": end - bss,
+            "ctor_start": constructors, "ctor_end": constructors_end, "file_id": number, "compressed": False,
+            "signed": False, "file_name": f"arm9_{name}.bin"})
+    write_yaml(table, contents)

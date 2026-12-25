@@ -13,7 +13,7 @@ from kiloflop.game import Game, settings_for
 from kiloflop.mods.declarations import read_declarations
 from kiloflop.mods.description import Mod
 from kiloflop.mods.objects import GameObject, defined_in, rename_definition
-from kiloflop.tools import run_metrowerks
+from kiloflop.tools import run_metrowerks, write_object_list
 
 
 def build_arm7(game: Game, mods: list[Mod], folder: Path) -> Path:
@@ -56,7 +56,7 @@ def build_arm7(game: Game, mods: list[Mod], folder: Path) -> Path:
                            [*settings.flags, *definitions, *headers], game.root)
             objects.append(target.name)
     objects += [relative(game.root / library, folder) for library in layout.libraries]
-    (folder / "objects.txt").write_text("\n".join(objects) + "\n", encoding="utf-8", newline="\n")
+    write_object_list(folder / "objects.txt", objects)
     (folder / "arm7.lcf").write_text(linker_script(layout, game.arm7.irq_stack_size, game.arm7.system_stack_size),
                                      encoding="utf-8", newline="\n")
     run_metrowerks(game.toolchain / "mwccarm" / game.arm7.linker / "mwldarm.exe",

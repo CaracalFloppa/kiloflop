@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 
 from kiloflop.errors import UserError, run
 from kiloflop.game import Game
-from kiloflop.tools import run_metrowerks
+from kiloflop.tools import run_metrowerks, write_object_list
 
 # The sections of a block, in the order NitroSDK's own linker script puts them.
 STATIC_SECTIONS = (".text", ".init", ".rodata", ".ctor", ".wram", ".sdata", ".data")
@@ -146,7 +146,7 @@ def main() -> None:
     (folder / "arm7.lcf").write_text(script, encoding="utf-8", newline="\n")
     objects = [f"{object_stem(source)}.o" for source in layout.sources]
     objects += [f"../../{library}" for library in layout.libraries]
-    (folder / "objects.txt").write_text("\n".join(objects) + "\n", encoding="utf-8", newline="\n")
+    write_object_list(folder / "objects.txt", objects)
     run_metrowerks(game.toolchain / "mwccarm" / game.arm7.linker / "mwldarm.exe",
                    [*game.arm7.link_flags, "@objects.txt", "arm7.lcf", "-o", "arm7.elf"], folder)
 

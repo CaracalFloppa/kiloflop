@@ -40,7 +40,8 @@ names = "names.yaml"
 """,
     ".clang-format": "BasedOnStyle: LLVM\n",
     "config/config.yaml": "rom_config: ../rom/config.yaml\nmain_module:\n  name: main\n  object: main.bin\n"
-                          "  delinks: delinks.txt\n  symbols: symbols.txt\n  relocations: relocs.txt\n",
+                          "  delinks: delinks.txt\n  symbols: symbols.txt\n  relocations: relocs.txt\n"
+                          "autoloads: []\noverlays: []\n",
     "config/delinks.txt": "    .text start:0x02000000 end:0x02000040 kind:code align:4\n\n"
                           "src/farm/hen.cpp:\n    complete\n    .text start:0x02000000 end:0x02000030\n\n"
                           "src/lib/tick.c:\n    complete\n    .text start:0x02000030 end:0x02000040\n",
