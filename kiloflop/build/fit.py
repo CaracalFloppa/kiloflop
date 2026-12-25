@@ -114,6 +114,12 @@ class Fitter:
         # If the config names our copy, that is the one the game uses. But a `local` name marks a copy that nobody uses:
         # it is only in the game because it came with something else in its section.
         self.names_elsewhere = names_elsewhere - {name.source_name for name in names if name.binding != Binding.LOCAL}
+        # Where C1 and C2 are the same code, the config can have one of them as a label of the other. The compiler still
+        # writes both, and the game has only one.
+        addresses = {(name.source_name, name.address) for name in names}
+        self.names_elsewhere |= {
+            label for area in self.ranges for label, address in area.labels.items()
+            if other_constructor(label) != label and (other_constructor(label), address) in addresses}
         self.symbols_in: dict[Section, list[Symbol]] = {section: [] for section in compiled.sections}
         for symbol in compiled.symbols:
             if symbol.section:

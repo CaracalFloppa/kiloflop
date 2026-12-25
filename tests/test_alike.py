@@ -6,7 +6,7 @@ import unittest
 
 from kiloflop.build.fit import Place, PlannedRange
 from kiloflop.build.split import functions_apart
-from kiloflop.editor.alike import ABSOLUTE, Names, make_alike
+from kiloflop.editor.alike import ABSOLUTE, Names, filled_up, make_alike
 from kiloflop.formats.elf import (
     SHF_ALLOC,
     SHF_EXECUTE,
@@ -61,6 +61,19 @@ class AlikeTest(unittest.TestCase):
     def test_an_address_that_dsd_took_for_a_number(self):
         self.assertEqual(self.reference(one_function(Symbol("table"), 4), one_function(word=0x204)), 0x204)
         self.assertEqual(self.reference(one_function(Symbol("table"), 4), one_function(word=0x208)), ("table", 4))
+
+    def test_zeros_after_the_last_string(self):
+        def one_string(contents: bytes) -> ObjectFile:
+            data = Section(".data", SHT_PROGBITS, SHF_ALLOC, len(contents), 4, contents)
+            return ObjectFile(0, [data], [Symbol("string", data, size=len(contents), kind=SymbolKind.OBJECT)])
+
+        original = one_string(b"weed\0\0\0\0")
+        for yours, filled in ((b"weed\0", b"weed\0\0\0\0"),            # the linker does the same
+                              (b"wee\0", b"wee\0"), (b"weeds\0", b"weeds\0\0\0")):  # these are other strings
+            with self.subTest(yours):
+                made = filled_up(one_string(yours), original)
+                self.assertEqual((made.sections[0].data, made.symbols[0].size), (filled, len(filled)))
+        self.assertEqual(filled_up(one_string(b"we"), one_string(b"wee\0")).sections[0].data, b"we")
 
     def test_each_function_gets_its_section(self):
         code = Section(".text", SHT_PROGBITS, CODE, 0x18, 4, bytes(range(0x18)))

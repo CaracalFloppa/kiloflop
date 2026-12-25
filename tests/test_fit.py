@@ -91,6 +91,15 @@ class FitTest(unittest.TestCase):
                             one_object([[0x100, "_ZN3HenC1Ev", "global"]], (".text", 0x100, 0x108)))
         self.assertEqual(self.names(fitted), ["_ZN3HenC1Ev", "_ZN5ChickC1Ev"])
 
+    def test_second_version_of_a_constructor_is_a_label_of_the_first(self):
+        second = function("_ZN1AC2Ev")
+        [fitted] = self.fit([function("_ZN1AC1Ev"), second, function("caller", second)],
+                            one_object([[0x100, "_ZN1AC1Ev", "global"], [0x100, "_ZN1AC2Ev", "label"],
+                                        [0x108, "caller", "global"]], (".text", 0x100, 0x110)))
+        self.assertEqual([section.size for section in fitted.sections if section.size], [8, 8])
+        places = {symbol.name: (symbol.section, symbol.offset) for symbol in fitted.symbols}
+        self.assertEqual(places["_ZN1AC2Ev"], places["_ZN1AC1Ev"])
+
     def test_function_the_config_has_elsewhere_stays_the_one_from_the_rom(self):
         named, by_address = function("_ZN3HenD0Ev"), function("func_02000200")
         [fitted] = self.fit([named, by_address, function("caller", named, by_address)],

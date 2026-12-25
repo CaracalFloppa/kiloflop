@@ -7,6 +7,7 @@ An object holds more than bytes, so the objects of a source that matches can sti
 - NitroSDK's sources use names that only the linker script defines, such as SDK_IRQ_STACKSIZE. The ROM has a number.
   Yours gets what the ROM has at that place. Only the comparison of the linked game can say whether it is the right one.
 - The compiler puts each variable in a section of its own, where the original has one section for all of a kind.
+- The linker fills up to the next multiple of 4 with zeros. The original has those in its last piece of data, too.
 - The assembler doesn't say which of its names are functions, or how long they are. The original does.
 
 What still differs after this is the code. It is done to a copy that one_source.py makes for the comparison. The objects
@@ -72,7 +73,7 @@ def make_alike(yours: ObjectFile, places: list[Place | None], original: ObjectFi
     for symbol in assembled:
         symbol.kind, symbol.size = SymbolKind.FUNCTION, functions[symbol.name].size
         copy_marks(functions[symbol.name], original, symbol, yours)
-    return functions_apart(data_together(yours))
+    return functions_apart(filled_up(data_together(yours), original))
 
 
 def copy_marks(function: Symbol, original: ObjectFile, your_function: Symbol, yours: ObjectFile) -> None:
@@ -160,3 +161,21 @@ def data_together(object_file: ObjectFile) -> ObjectFile:
             symbol.section, offset = moved[symbol.section]
             symbol.offset += offset
     return ObjectFile(object_file.machine_flags, joined, object_file.symbols)
+
+
+def filled_up(yours: ObjectFile, original: ObjectFile) -> ObjectFile:
+    """Give your data the zeros that the original has after it, up to the next multiple of 4. For dsd they are part of
+    the last string or variable, unless symbols.txt has its size."""
+    originals = {section.name: section for section in original.sections if not section.flags & SHF_EXECUTE}
+    sizes = {symbol.name: symbol.size for symbol in original.symbols if symbol.section}
+    for section in yours.sections:
+        same = originals.get(section.name)
+        if section.flags & SHF_EXECUTE or not section.data or not same or not same.data:
+            continue
+        zeros = same.data[section.size:]
+        if zeros and same.size == align(section.size, 4) and not any(zeros):
+            for symbol in yours.symbols:
+                if symbol.section is section and symbol.offset + symbol.size == section.size:
+                    symbol.size = sizes.get(symbol.name, symbol.size)
+            section.data, section.size = section.data + zeros, same.size
+    return yours
