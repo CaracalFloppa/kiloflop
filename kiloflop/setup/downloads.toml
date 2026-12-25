@@ -18,7 +18,7 @@ version = "1.3.0"
 url = "https://github.com/decompals/wibo/releases/download/1.3.0/wibo-x86_64"
 sha256 = "450e321223362a4c09ddc8606f9d6a5722965c290661be20012a4933740dd3c3"
 
-[[program]]                 # compares two objects, for `kiloflop diff`
+[[program]]                 # compares objects, for `kiloflop diff` and `ninja progress`
 name = "objdiff-cli"
 version = "3.8.3"
 [program.linux]

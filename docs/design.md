@@ -35,8 +35,10 @@ gone, any other copy of the file will do, for the hash shows that it is the same
 said something about the files you have. `kiloflop fix` is the one command that repairs, and only the layout of the
 code.
 
-**A check has four results, and none of them is silence.** It passed, failed, was skipped for a reason, or is itself
-broken. If it found nothing to look at, it was skipped. A check that quietly looks at nothing is worse than none.
+**A check has five results, and none of them is silence.** It passed, failed, was counted, was skipped for a reason, or
+is itself broken. Counted means that it found problems which the game's config only wants to know the number of, so
+`ninja check` doesn't fail. If it found nothing to look at, it was skipped. A check that
+quietly looks at nothing is worse than none.
 
 **An exception to a check stands in the code it is about, with its reason.** A list of exceptions in another file
 outlives them. The `names` check is the one that has such lists, in the game's own settings: a word can be right in

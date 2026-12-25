@@ -48,6 +48,10 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install --quiet ./kiloflop
+      # The game asks for the version that it uses. Here it gets this one, which may not be released yet.
+      - run: rm requirements.txt
+        shell: bash
+        working-directory: game
       - run: kiloflop setup --without-rom
         working-directory: game
       - run: ninja check

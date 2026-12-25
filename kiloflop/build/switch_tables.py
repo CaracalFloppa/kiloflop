@@ -8,7 +8,7 @@ The code before such a table is always the same, but for the register that holds
 
     cmp  r0, #last case
     bhi  default                or, if that is too far for it:   bls the next line but one;  b default
-    add  r0, r0, r0             a row of the table is a u16: how far to jump
+    add  r0, r0, r0             a row of the table is an s16: how far to jump
     add  r0, pc
     ldrh r0, [r0, #6]
     lsl  r0, r0, #16

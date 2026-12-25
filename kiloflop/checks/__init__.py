@@ -1,10 +1,11 @@
 """`ninja check`: ten questions about the game. CHECKS lists them, and each one is answered in the file of its name.
 
 A check only reads. It gets a `Tree` (tree.py), which gives it the files of the game and keeps a list of those it asked
-for: ninja runs the check again when one of them changes. It returns a `Report`, and there are four results:
+for: ninja runs the check again when one of them changes. It returns a `Report`, and there are five results:
 
     passed      it found nothing
     failed      it found these problems
+    counted     it found problems, but the game's config has it under `count_only`, so it doesn't fail
     skipped     it can't be answered here, for this reason. A check that found nothing to look at is one of these
     broken      the check itself stopped with an error. That counts as failed
 

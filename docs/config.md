@@ -171,7 +171,7 @@ gets `-i vendor/nitro-system/libraries/g2d`, and so finds the headers that are b
 | `generate` | A Python script of the library, with its arguments, that writes a header the library's sources need |
 | `sources` | The recipes for the files that come from this library: see below |
 
-`kiloflop setup` uses these. The build itself does not read them, only the `files` and `[[library.build]]` of a library.
+`kiloflop setup` uses these. The build itself does not read them, only its `[[library.build]]` tables.
 
 ### Library files that are not in the repository
 
