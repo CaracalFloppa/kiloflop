@@ -168,6 +168,9 @@ def record_library_file(game: Game, file: Path, original: Path | None = None, se
     """Write the recipe for a file of the game as it is now. `original` is the file in vendor/ it was made from, which
     a file with a recipe doesn't need. `second` is another one that it has lines of."""
     path = game.path_inside(file)
+    if not (game.root / path).is_file():
+        raise UserError(f"{path} does not exist, so there is nothing to record.", "Correct the path. If the file has a "
+                        "recipe already, `kiloflop setup` makes it.")
     recipes = {recipe.path: (library, recipe) for library, recipe in all_recipes(game)}
     if original:
         name, _, inside = game.path_inside(original).removeprefix("vendor/").partition("/")
@@ -184,8 +187,12 @@ def record_library_file(game: Game, file: Path, original: Path | None = None, se
         other = game.path_inside(second).removeprefix("vendor/")
     else:
         other = recipes[path][1].second if path in recipes else None
-    steps = recipe_steps(read_original(game, f"{library.name}/{inside}"), (game.root / path).read_bytes(),
-                         read_original(game, other) if other else b"")
+    library_file, contents = read_original(game, f"{library.name}/{inside}"), (game.root / path).read_bytes()
+    if contents != library_file and b"\r\n" in contents:
+        contents = contents.replace(b"\r\n", b"\n")     # what the recipe is going to make
+        (game.root / path).write_bytes(contents)
+        print(f"{path} has LF line ends now, as every file that a recipe makes")
+    steps = recipe_steps(library_file, contents, read_original(game, other) if other else b"")
     recipe = Recipe(path, inside, steps, other)
     others = [other for other in read_recipes(library.sources) if other.path != path]
     texts = [other.text() for other in sorted([*others, recipe], key=lambda other: other.path)]

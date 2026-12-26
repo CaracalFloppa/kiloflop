@@ -1,15 +1,24 @@
 """What setup does with downloads, with folders that are there already, and with a library's files."""
 from __future__ import annotations
 
+import contextlib
+import io
+import subprocess
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
+from kiloflop.checks import libraries
+from kiloflop.checks.tree import Tree
 from kiloflop.errors import UserError
+from kiloflop.game import Game, Library
 from kiloflop.setup.folders import is_current, new_folder
-from kiloflop.setup.programs import install_archive, install_file, sha256
-from kiloflop.setup.sources import Recipe, read_recipes, recipe_steps
+from kiloflop.setup.libraries import fetch
+from kiloflop.setup.programs import install_archive, install_file, install_programs, sha256
+from kiloflop.setup.run import setup
+from kiloflop.setup.sources import Recipe, read_recipes, recipe_steps, record_library_file
 
 PROGRAM = {"name": "tool", "version": "1.0"}
 
@@ -44,6 +53,112 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual((self.folder / "tool/2.0/tool.exe").read_text(), "program")
         self.assertTrue(is_current(self.folder / "tool", digest))
         self.assertEqual(sorted(path.name for path in (self.folder / "tool").iterdir()), [".kiloflop", "2.0"])
+
+    def test_windows_without_downloads(self):
+        """On Windows on ARM people get the programs themselves, but not wibo: Windows runs the compilers."""
+        (self.folder / "objdiff-cli.exe").touch()
+        with (patch("platform.system", return_value="Windows"), patch("platform.machine", return_value="ARM64"),
+              patch("kiloflop.setup.programs.install_archive")):
+            with self.assertRaisesRegex(UserError, "can't download dsd for Windows on ARM64"):
+                install_programs(self.folder)
+            (self.folder / "dsd.exe").touch()
+            install_programs(self.folder)
+
+
+GAME_FILES = {
+    "kiloflop.toml": """
+[game]
+name = "farm"
+title = "Farm"
+rom = "farm.nds"
+rom_sha1 = ""
+dsd_config = "config/config.yaml"
+[compile]
+[link]
+linker = "2.0/sp1p5"
+flags = []
+irq_stack_size = 0
+system_stack_size = 0
+""",
+    "libraries.toml": """
+[[library]]
+name = "sdk"
+repository = "https://example.com/sdk"
+commit = "1234"
+sources = "recipes.txt"
+""",
+    "vendor/sdk/.kiloflop": "1234\n",
+    "vendor/sdk/tick.c": "one();\ntwo();\nthree();\n",
+}
+
+
+class GameTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        for path, text in GAME_FILES.items():
+            (self.folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.folder / path).write_text(text, encoding="utf-8", newline="\n")
+        self.game = Game.load(self.folder)
+
+    def record(self, path: str) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            record_library_file(self.game, self.folder / path, self.folder / "vendor/sdk/tick.c")
+
+    def test_a_file_with_the_line_ends_of_windows(self):
+        file = self.folder / "tick.c"
+        for contents, steps in ((b"one();\r\ntwo();\r\nours();\r\n", ["= 1-2", "+ ours();"]),
+                                (b"one();\r\ntwo();\r\nthree();\r\n", [])):
+            file.write_bytes(contents)
+            self.record("tick.c")
+            self.assertEqual(file.read_bytes(), contents.replace(b"\r\n", b"\n"))
+            self.assertEqual(read_recipes(self.folder / "recipes.txt"), [Recipe("tick.c", "tick.c", steps)])
+            self.assertEqual(libraries.check(Tree(self.game)).problems, [])
+
+    def test_an_exact_copy_keeps_its_line_ends(self):
+        for path in ("tick.c", "vendor/sdk/tick.c"):
+            (self.folder / path).write_bytes(b"one();\r\n")
+        self.record("tick.c")
+        self.assertEqual((self.folder / "tick.c").read_bytes(), b"one();\r\n")
+
+    def test_a_library_file_that_is_not_there(self):
+        with self.assertRaisesRegex(UserError, "^typo.c does not exist"):
+            self.record("typo.c")
+
+    def test_a_rom_and_without_rom(self):
+        with self.assertRaisesRegex(UserError, "--without-rom makes no use of a ROM, and you named my.nds"):
+            setup(self.game, Path("my.nds"), without_rom=True)
+
+
+class FetchTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        self.repository = self.folder / "repository"
+        self.repository.mkdir()
+        (self.repository / "header.py").write_text("import sys\nsys.exit('no such version')\n")
+        self.git("init", "--quiet")
+        self.git("add", ".")
+        self.git("-c", "user.name=farm", "-c", "user.email=farm@example.com", "commit", "--quiet", "-m", "one")
+
+    def git(self, *arguments: str) -> str:
+        return subprocess.run(["git", *arguments], cwd=self.repository, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def fetch(self, repository: str, *generate: str) -> None:
+        library = Library("sdk", repository, self.git("rev-parse", "HEAD"), "", (), generate, None)
+        with contextlib.redirect_stdout(io.StringIO()):
+            fetch(library, self.folder / "sdk")
+
+    def test_what_failed(self):
+        with self.assertRaisesRegex(UserError, "(?s)Could not fetch sdk from .*gone:.*Check your connection"):
+            self.fetch(self.folder.as_uri() + "/gone")
+        with self.assertRaises(UserError) as failure:
+            self.fetch(self.repository.as_uri(), "header.py")
+        self.assertRegex(str(failure.exception), "^The script of sdk that writes a header failed:\nno such version\n"
+                                                 "`generate` in libraries.toml")
 
 
 class FolderTest(unittest.TestCase):

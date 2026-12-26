@@ -8,9 +8,9 @@ A game's repository holds its source and its config. Kiloflop holds everything t
 
 ## Build a game
 
-You need Python 3.11 or later, git, and your own dump of the game. It works on Windows and on Linux, from Ubuntu 24.04,
-Debian 13 or Fedora 40 on. A new Ubuntu or Debian needs two packages first: `sudo apt install python3-venv git`. In the
-game's repository:
+You need Python 3.11 or later, git, and your own dump of the game. It works on PCs with an Intel or AMD processor
+(x86-64), on Windows and on Linux, from Ubuntu 24.04, Debian 13 or Fedora 40 on. A new Ubuntu or Debian needs two
+packages first: `sudo apt install python3-venv git`. In the game's repository:
 
 ```
 python3 -m venv .venv && . .venv/bin/activate       # Windows: python -m venv .venv, then .venv\Scripts\activate

@@ -24,12 +24,14 @@ def install_programs(toolchain: Path) -> None:
     waiting = []
     for program in tomllib.loads(DOWNLOADS.read_text(encoding="utf-8"))["program"]:
         source = program.get("any") or program.get(system)
+        if system == "windows" and not source:
+            continue                                    # wibo, which does what Windows does by itself
         path = toolchain / (program["name"] + (".exe" if system == "windows" and not program.get("archive") else ""))
         if program.get("archive"):
             if not is_current(path, source["sha256"]):
                 waiting.append((install_archive, program, source, path))
         elif supported:
-            if source and not (path.is_file() and sha256(path) == source["sha256"]):
+            if not (path.is_file() and sha256(path) == source["sha256"]):
                 waiting.append((install_file, program, source, path))
         elif not path.is_file():
             raise UserError(f"Setup can't download {program['name']} for {platform.system()} on {platform.machine()}: "

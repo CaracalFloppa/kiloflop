@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from kiloflop.errors import CONNECTION_ADVICE, UserError
-from kiloflop.game import Game, Library
+from kiloflop.game import LIBRARIES_FILE, Game, Library
 from kiloflop.setup.folders import delete_folder, is_current, new_folder
 
 # Whatever the user's own settings are: the files as they were committed, and never a question for a password.
@@ -42,25 +42,28 @@ def fetch(library: Library, folder: Path) -> None:
     patterns = library.sparse or ([f"/{library.folder}/"] if library.folder else [])
     with new_folder(folder, version(library)) as new:
         checkout = new / ".checkout"
-        run([*GIT, "init", "--quiet", str(checkout)], new, library)
-        run([*GIT, "remote", "add", "origin", library.repository], checkout, library)
+        git(library, new, "init", "--quiet", str(checkout))
+        git(library, checkout, "remote", "add", "origin", library.repository)
         if patterns:
-            run([*GIT, "sparse-checkout", "set", "--no-cone", *patterns], checkout, library)
-        run([*GIT, "fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", library.commit], checkout,
-            library)
-        run([*GIT, "checkout", "--quiet", "FETCH_HEAD"], checkout, library)
+            git(library, checkout, "sparse-checkout", "set", "--no-cone", *patterns)
+        git(library, checkout, "fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", library.commit)
+        git(library, checkout, "checkout", "--quiet", "FETCH_HEAD")
         for path in (checkout / library.folder).iterdir():
             if path.name != ".git":
                 path.rename(new / path.name)
         delete_folder(checkout)
         if library.generate:
-            run([sys.executable, *library.generate], new, library)
+            run([sys.executable, *library.generate], new, f"The script of {library.name} that writes a header failed",
+                f"`generate` in {LIBRARIES_FILE} has the script and its arguments. Correct them if they are wrong, and "
+                "run `kiloflop setup` again.")
 
 
-def run(command: list[str], folder: Path, library: Library) -> None:
+def git(library: Library, folder: Path, *arguments: str) -> None:
+    run([*GIT, *arguments], folder, f"Could not fetch {library.name} from {library.repository}", CONNECTION_ADVICE)
+
+
+def run(command: list[str], folder: Path, problem: str, fix: str) -> None:
     result = subprocess.run(command, cwd=folder, env={**os.environ, **GIT_ENVIRONMENT}, capture_output=True, text=True,
                             errors="replace")
     if result.returncode:
-        raise UserError(f"Could not fetch {library.name} from {library.repository}:\n"
-                        f"{(result.stderr or result.stdout).strip()}",
-                        CONNECTION_ADVICE)
+        raise UserError(f"{problem}:\n{(result.stderr or result.stdout).strip()}", fix)

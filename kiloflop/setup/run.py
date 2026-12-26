@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from kiloflop.errors import run
+from kiloflop.errors import UserError, run
 from kiloflop.game import Game
 from kiloflop.graph import write_graph
 from kiloflop.setup.folders import is_current, new_folder
@@ -15,6 +15,8 @@ from kiloflop.tools import dsd_path, run_program
 
 
 def setup(game: Game, dump: Path | None, without_rom: bool = False) -> None:
+    if dump and without_rom:
+        raise UserError(f"--without-rom makes no use of a ROM, and you named {dump}.", "Leave out one of the two.")
     if not without_rom and (dump or game.rom.exists()):
         copy_rom(game, dump)                            # first, because a wrong ROM is worth knowing at once
     fetch_libraries(game)
