@@ -5,7 +5,9 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from kiloflop.build.compile import assemble
 from kiloflop.errors import UserError
 from kiloflop.tools import run_metrowerks, run_program, write_object_list
 
@@ -51,6 +53,21 @@ class ToolsTest(unittest.TestCase):
             run_metrowerks(compiler, ["-c", "hen.cpp"], self.folder)
         with self.assertRaisesRegex(UserError, "^hen.h cannot be opened\n\nThe cause may be this path of 200 char"):
             run_metrowerks(compiler, ["-c", "o" * 200], self.folder)
+
+    def test_bytes_from_the_rom_in_assembly(self):
+        (self.folder / "rom.bin").write_bytes(bytes(range(8)))
+        source, target = self.folder / "hen.s", self.folder / "build.o"
+        target.with_suffix(".d").touch()                # what the assembler would write
+        for line, expected in (('\t.incbin "rom.bin", 2, 0x2', "\t.byte 0x02, 0x03"),
+                               ('eggs: .incbin "rom.bin", 2, 0x2', "eggs:\t.byte 0x02, 0x03")):
+            source.write_text(line)
+            with patch("kiloflop.build.compile.run_metrowerks"):
+                assemble(self.folder, source, target, [], self.folder)
+            self.assertEqual(target.with_suffix(".s").read_text(), expected)
+        for line in ('\t.incbin "rom.bin"', 'eggs: .incbin "rom.bin"'):
+            source.write_text(line)
+            with self.assertRaisesRegex(UserError, "does not say which bytes to take: " + line.strip()):
+                assemble(self.folder, source, target, [], self.folder)
 
 
 if __name__ == "__main__":

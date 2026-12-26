@@ -14,6 +14,7 @@ from pathlib import Path
 from kiloflop.errors import UserError, run
 from kiloflop.tools import run_metrowerks
 
+INCBIN = r"^[ \t]*((?:[\w.$@]+:)?)[ \t]*\.incbin\b"      # a label can be in front, on the same line
 LIST_HEADERS = ["-MD", "-gccdep"]       # the compiler and the assembler write them to a .d file beside the object
 
 
@@ -40,15 +41,15 @@ def assemble(compiler: Path, source: Path, target: Path, flags: list[str], data_
     included = []
 
     def bytes_of(line: re.Match) -> str:
-        path, start, size = data_folder / line[1], int(line[2], 0), int(line[3], 0)
+        path, start, size = data_folder / line[2], int(line[3], 0), int(line[4], 0)
         included.append(path.as_posix())
         contents = path.read_bytes()[start:start + size]
         rows = [contents[index:index + 16] for index in range(0, len(contents), 16)]
-        return "\n".join("\t.byte " + ", ".join(f"0x{byte:02x}" for byte in row) for row in rows)
+        return line[1] + "\n".join("\t.byte " + ", ".join(f"0x{byte:02x}" for byte in row) for row in rows)
 
-    text = re.sub(r'^\s*\.incbin\s+"([^"]+)",\s*(\w+),\s*(\w+)', bytes_of, source.read_text(encoding="utf-8"),
+    text = re.sub(INCBIN + r'\s+"([^"]+)",\s*(\w+),\s*(\w+)', bytes_of, source.read_text(encoding="utf-8"),
                   flags=re.M)
-    if other := re.search(r"^\s*\.incbin.*", text, re.M):
+    if other := re.search(INCBIN + ".*", text, re.M):
         raise UserError(f"{source}: this line does not say which bytes to take: {other[0].strip()}",
                         'Write `.incbin "file", start, size`.')
     copy = target.with_suffix(".s")
