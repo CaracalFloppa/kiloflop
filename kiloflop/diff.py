@@ -93,7 +93,7 @@ def compare(game: Game, source: str, objects: list[str], folder: Path) -> tuple[
 
 def function_pairs(result: dict) -> list[tuple[dict | None, dict | None]]:
     """The original's functions, each with yours, and then those that only yours has."""
-    original, yours = (result[side]["symbols"] for side in ("left", "right"))
+    original, yours = (result[side].get("symbols", []) for side in ("left", "right"))
     pairs = [(symbol, yours[symbol["target_symbol"]] if "target_symbol" in symbol else None)
              for symbol in original if is_function(symbol)]
     return pairs + [(None, symbol) for symbol in yours if is_function(symbol) and "target_symbol" not in symbol]
