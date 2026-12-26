@@ -15,8 +15,9 @@ from kiloflop.errors import UserError
 
 DESCRIPTION = "mod.json"
 MAIN_PROGRAM = "arm9"                           # the folder for it. The others are called like their module
-MODULE_FOLDER = re.compile(rf"{MAIN_PROGRAM}|itcm|ov\d{{3}}")
 SECOND_CPU = "arm7"
+MODULE_FOLDER = re.compile(rf"{MAIN_PROGRAM}|itcm|ov\d{{3}}|{SECOND_CPU}")
+SOURCES = (".c", ".cpp", ".s")
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ class Switch:
 class Source:
     mod: str
     path: Path
-    module: str                                 # as dsd names it: main, itcm, ov002, or arm7
+    module: str                                 # as dsd names it: main, itcm, ov002, or arm7. "" for a wrong folder
     name: str                                   # its path among the mod's sources: arm9/menus.cpp
 
     def __str__(self) -> str:
@@ -73,7 +74,7 @@ def read_mods(folders: list[Path], extra: set[str], without: set[str], only: set
     names = [mod.name for mod in mods]
     if twice := {name for name in names if names.count(name) > 1}:
         raise UserError(f"Two mods have the id {', '.join(twice)}.", f"Change one in its {DESCRIPTION}.")
-    missing = (only or set()) - {source.path.stem for mod in mods for source in mod.sources}
+    missing = (only or set()) - {source.path.stem for mod in mods for source in (*mod.sources, *mod.second_cpu)}
     if missing:
         raise UserError(f"No mod has a source called {', '.join(sorted(missing))}.", "Correct --only.")
     return mods
@@ -127,6 +128,10 @@ def read_mod(folder: Path, settings: dict, on: set[str], macros: tuple[str, ...]
         return all(switch.name in on for switch in own.values() if matches(source, switch.sources))
 
     found = [source for source in find_sources(name, source_folder) if takes_part(source)]
+    if misplaced := [str(source) for source in found if not source.module]:
+        raise UserError("These sources are not in the folder of a module, so their code has no place in the ROM:\n  "
+                        + "\n  ".join(misplaced), f"Put them in {MAIN_PROGRAM}/, itcm/, {SECOND_CPU}/ or an overlay's "
+                        "folder such as ov002/, and not in a folder inside those.")
     lists = [settings.get("fast_memory"), *(switch.fast_memory for switch in own.values() if switch.name in on)]
     patches = folder / "code/patches"
     return Mod(name, folder, settings.get("decomp", ""),
@@ -140,15 +145,24 @@ def read_mod(folder: Path, settings: dict, on: set[str], macros: tuple[str, ...]
 
 
 def find_sources(mod: str, folder: Path) -> list[Source]:
+    """All sources, also those that are in the wrong folder. When `folder` is the whole mod (`"src": "."`), what is
+    outside the modules' folders is something else."""
+    is_whole_mod = (folder / DESCRIPTION).is_file()
     found = []
-    for path in sorted(folder.glob("*/*")):
-        module, name = path.parent.name, path.relative_to(folder).as_posix()
-        if module == SECOND_CPU and path.suffix in (".c", ".s"):
-            found.append(Source(mod, path.resolve(), SECOND_CPU, name))
-        elif MODULE_FOLDER.fullmatch(module) and path.suffix in (".cpp", ".s"):
-            found.append(Source(mod, path.resolve(), "main" if module == MAIN_PROGRAM else module, name))
-        elif MODULE_FOLDER.fullmatch(module) and path.suffix == ".c":
+    for path in sorted([*folder.glob("*"), *folder.glob("*/**/*")]):
+        if path.suffix not in SOURCES or not path.is_file():
+            continue
+        name = path.relative_to(folder).as_posix()
+        module = name.rpartition("/")[0]
+        if not MODULE_FOLDER.fullmatch(module):
+            if is_whole_mod and not MODULE_FOLDER.fullmatch(name.split("/")[0]):
+                continue
+            module = ""
+        elif module == SECOND_CPU and path.suffix == ".cpp":
+            raise UserError(f"{path} is C++, and the second CPU's sources are C.", "Call it .c.")
+        elif module != SECOND_CPU and path.suffix == ".c":
             raise UserError(f"{path} is C, and a mod's sources are C++.", "Call it .cpp.")
+        found.append(Source(mod, path.resolve(), "main" if module == MAIN_PROGRAM else module, name))
     return found
 
 

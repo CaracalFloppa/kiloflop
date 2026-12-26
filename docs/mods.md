@@ -26,6 +26,7 @@ loud-hens/
 The folder that a source is in says where its code goes. `arm9` is the main program, which is always there. Code in an
 overlay's folder is there while the game has that overlay loaded, and takes no memory at other times. `itcm` is the fast
 memory: 32 KB, most of which the game may have filled. `arm7` is the program of the second CPU, and its sources are C.
+A source anywhere else in `code/src/`, also in a folder inside one of these, is an error, unless `leave_out` names it.
 
 `#include` finds the game's headers, your own, and `mod.h`, which has the three macros below. Sources are compiled with
 the compiler and flags of the game's own code.
@@ -96,11 +97,11 @@ namespace Barn_cpp { extern int s_doors[4]; }
 | --- | --- |
 | `id` | The mod's short name. The only setting that has to be there |
 | `decomp` | The commit of the game's source that the mod was written for. Errors about names mention it |
-| `src`, `include` | Where the sources and headers are, if not in `code/src` and `code/include` |
+| `src`, `include` | Where the sources and headers are, if not in `code/src` and `code/include`. `src` can be `.`, the mod's folder itself. What is outside the folders of modules is then not looked at |
 | `extra_flags` | Compiler flags on top of the game's |
 | `fast_memory` | A file with a function's name on each line, of the game or the mod. They go into the fast memory in this order, while they fit |
 | `switches` | Parts of the mod that can be off. `sources` are theirs alone, `needs` names switches that come on with them, `macro` is defined while they are on (`MOD_DEBUG` if you don't say), and `fast_memory` is one more list |
-| `build_switches` | The switches that are on without asking |
+| `build_switches` | The switches that are on without asking. A name that `switches` doesn't have only defines its macro |
 | `leave_out` | Sources that never take part, or with `"with": "debug"`, not while that switch is on: `[{"sources": ["arm9/old*"], "reason": "..."}]` |
 | `overlays_after` | The game's overlay that the mod's own overlays lie behind |
 | `arm7_block` | The block of the second CPU's memory that its sources go to. `WRAM` if you don't say |

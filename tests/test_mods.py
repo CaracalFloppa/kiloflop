@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -108,6 +109,43 @@ class DescriptionTest(ModTest):
                 self.read(**arguments)
         with self.assertRaisesRegex(UserError, "Two mods have the id hens"):
             read_mods([self.hens, self.hens], set(), set(), None)
+
+
+    def test_a_switch_that_is_only_a_macro(self):
+        mod, = read_mods([self.mod("hens", {}, build_switches=["loud"])], set(), set(), None)
+        self.assertEqual(mod.macros, ("MOD_LOUD",))
+
+    def test_only_a_source_of_the_second_cpu(self):
+        mod, = read_mods([self.mod("hens", {"arm9/hens.cpp": "", "arm7/sound.c": ""})], set(), set(), {"sound"})
+        self.assertEqual((mod.sources, [source.name for source in mod.second_cpu]), ((), ["arm7/sound.c"]))
+
+    def test_a_source_in_the_wrong_folder(self):
+        self.mod("coop", {"arm9/ui/menu.cpp": "", "main/box.cpp": "", "egg.s": "", "arm9/notes.txt": ""})
+        with self.assertRaisesRegex(UserError, "no place in the ROM:\n  coop: arm9/ui/menu.cpp\n  coop: egg.s\n"
+                                               "  coop: main/box.cpp\nPut them in arm9/"):
+            read_mods([self.folder / "coop"], set(), set(), None)
+        self.mod("coop", {}, leave_out=[{"sources": ["*/ui/*", "main/*", "egg.s"]}])
+        mod, = read_mods([self.folder / "coop"], set(), set(), None)
+        self.assertEqual(mod.sources, ())
+
+    def test_sources_beside_the_mods_other_files(self):
+        """With `"src": "."`, only the folders of modules are for sources."""
+        folder = self.mod("hens", {}, src=".")
+        for path in ("arm9/hens.cpp", "host/test.cpp", "build/objects/arm9/hens.s"):
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).touch()
+        mod, = read_mods([folder], set(), set(), None)
+        self.assertEqual([source.name for source in mod.sources], ["arm9/hens.cpp"])
+        (folder / "arm9/ui").mkdir()
+        (folder / "arm9/ui/menu.cpp").touch()
+        with self.assertRaisesRegex(UserError, "hens: arm9/ui/menu.cpp"):
+            read_mods([folder], set(), set(), None)
+
+    def test_a_source_in_the_wrong_language(self):
+        for path, message in (("arm9/hens.c", "is C, and a mod's sources are C++"),
+                              ("arm7/sound.cpp", "is C++, and the second CPU's sources are C")):
+            with self.subTest(path), self.assertRaisesRegex(UserError, re.escape(message)):
+                read_mods([self.mod(path.replace("/", "-"), {path: ""})], set(), set(), None)
 
 
 class ReplaceTest(ModTest):
