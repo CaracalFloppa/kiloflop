@@ -4,6 +4,9 @@ The project's file of names holds what is known about each function and variable
 in symbols.txt has to be the one there, unless it is still one that dsd made up from the address. And a function of the
 game's own code that has a name has to be there, with what the name is based on: otherwise somebody made it up.
 
+In a game with several versions an entry is about the first of them. What only another version has gets an entry with
+`version: rev1` and the address there. The other names are checked by the first version alone.
+
 The other half is `words` in the config, a file with three tables of words, and one that says
 where to look. A line of the first three has what was replaced, and what to write:
 
@@ -36,7 +39,7 @@ from kiloflop.checks import Report, Skipped
 from kiloflop.checks.text import is_excepted
 from kiloflop.checks.tree import Tree, path_in
 from kiloflop.formats.dsd import AUTOMATIC_NAME, read_delinks, read_symbols
-from kiloflop.game import read_toml
+from kiloflop.game import Game, read_toml
 
 MADE_BY_THE_COMPILER = re.compile(r"^_Z.*[CD]\dE|^_ZT|^__sinit_")     # constructors, thunks, what runs at the start
 
@@ -48,8 +51,14 @@ def check(tree: Tree) -> Report:
     problems, summary, looked_at = [], [], []
     if settings.names:
         entries = read_entries(tree)
-        count, found = disagreements(tree, entries)
-        problems += found + names_without_an_entry(tree, entries)
+        count, known = 0, set()
+        for version, game in zip(("", *tree.game.other_versions), tree.game.versions, strict=True):
+            same, found = disagreements(tree, game, entries.get(version, {}))
+            problems += found + names_without_an_entry(tree, game, entries.get(version, {}), known)
+            count += same
+            known |= {symbol.name for module in game.modules for symbol in read_symbols(module.symbols)}
+        problems += [f"{settings.names.name} has entries for {version}, and kiloflop.toml no such version"
+                     for version in entries if version not in ("", *tree.game.other_versions)]
         looked_at.append(count)
         summary.append(f"{count} names are the same in {settings.names.name}")
     if settings.words:
@@ -60,18 +69,21 @@ def check(tree: Tree) -> Report:
     return Report(min(looked_at), ", ".join(summary) if not problems else "", problems)
 
 
-def read_entries(tree: Tree) -> dict[tuple[str, int], str]:
-    """The file of names: the name of what is at an address of a module."""
-    entries = yaml.load(tree.read(tree.configured("names")), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
-    return {(entry.get("program", "arm9").replace("arm9", "main"), entry["addr"]): entry["name"]
-            for entry in [*(entries.get("functions") or ()), *(entries.get("data") or ())]}
+def read_entries(tree: Tree) -> dict[str, dict[tuple[str, int], str]]:
+    """The file of names: for each version, "" for the first, the name of what is at an address of a module."""
+    contents = yaml.load(tree.read(tree.configured("names")), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    entries: dict[str, dict[tuple[str, int], str]] = {}
+    for entry in [*(contents.get("functions") or ()), *(contents.get("data") or ())]:
+        place = entry.get("program", "arm9").replace("arm9", "main"), entry["addr"]
+        entries.setdefault(entry.get("version", ""), {})[place] = entry["name"]
+    return entries
 
 
-def disagreements(tree: Tree, entries: dict[tuple[str, int], str]) -> tuple[int, list[str]]:
+def disagreements(tree: Tree, game: Game, entries: dict[tuple[str, int], str]) -> tuple[int, list[str]]:
     """How many addresses have a name in symbols.txt and in the file of names, and those where the two differ."""
     in_symbols: dict[tuple[str, int], list[str]] = {}
-    for module in tree.game.modules:
-        tree.seen.add(path_in(tree.game, module.symbols))
+    for module in game.modules:
+        tree.seen.add(path_in(game, module.symbols))
         for symbol in read_symbols(module.symbols):
             in_symbols.setdefault((module.name, symbol.address), []).append(symbol.name)
     count, problems = 0, []
@@ -80,23 +92,25 @@ def disagreements(tree: Tree, entries: dict[tuple[str, int], str]) -> tuple[int,
         count += bool(names)
         if names and name not in names and not all(map(AUTOMATIC_NAME.fullmatch, names)):
             problems.append(f"{module} 0x{address:08x}: symbols.txt has {names[0]}, and "
-                            f"{tree.game.checks.names.name} has {name}. Correct the wrong one")
+                            f"{game.checks.names.name} has {name}. Correct the wrong one")
     return count, problems
 
 
-def names_without_an_entry(tree: Tree, entries: dict[tuple[str, int], str]) -> list[str]:
-    """The functions of the game's own sources that have a name in symbols.txt, but no entry in the file of names. What
-    the compiler makes by itself, such as a constructor, has the name of its class."""
+def names_without_an_entry(tree: Tree, game: Game, entries: dict[tuple[str, int], str], known: set[str]) -> list[str]:
+    """The functions of the game's own sources that have a name in symbols.txt, but no entry in the file of names, and
+    are not `known` from an earlier version. What the compiler makes by itself, such as a constructor, has the name of
+    its class."""
     problems = []
-    for module in tree.game.modules:
-        tree.seen.add(path_in(tree.game, module.delinks))
-        ranges = [area for file in read_delinks(module.delinks)[1] if tree.game.is_own_code(file.source)
+    for module in game.modules:
+        tree.seen.add(path_in(game, module.delinks))
+        ranges = [area for file in read_delinks(module.delinks)[1] if game.is_own_code(file.source)
                   for area in file.ranges]
         for symbol in read_symbols(module.symbols):
             if (symbol.is_function and not symbol.is_label and (module.name, symbol.address) not in entries
+                    and symbol.name not in known
                     and not AUTOMATIC_NAME.search(symbol.name) and not MADE_BY_THE_COMPILER.search(symbol.name)
                     and any(area.start <= symbol.address < area.end for area in ranges)):
-                problems.append(f"{module.name} 0x{symbol.address:08x}: {tree.game.checks.names.name} has no entry for "
+                problems.append(f"{module.name} 0x{symbol.address:08x}: {game.checks.names.name} has no entry for "
                                 f"{symbol.name}. Add one that says how you know the name, or take the name out")
     return problems
 

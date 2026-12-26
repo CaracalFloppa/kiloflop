@@ -113,7 +113,7 @@ count_only = ["gcc", "lint"]                    # checks that say how many probl
 | Setting | What it does |
 | --- | --- |
 | `own_code` | The code that `gcc`, `format`, `lint` and `source` look at. Without it, all of `src/` |
-| `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. Anything else in it, such as a comment with the evidence, is for people. `kiloflop rename` keeps the old name as `aka` |
+| `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. What only another [version](#versions) has also has a `version`. Anything else in it, such as a comment with the evidence, is for people. `kiloflop rename` keeps the old name as `aka` |
 | `words` | A TOML file: words, names and parts of names with their replacements, and where to look for them. `checks/names.py` describes its tables |
 | `data_formats` | A package with the functions that `checks/data.py` describes |
 | `count_only` | Checks to work towards, while there is much left to do. Leave out `modules`, `symbols`, `source` and `names`, which say whether the code is the game's |
@@ -158,9 +158,9 @@ only one version has is in the `delinks.txt` of that one.
 
 Nobody needs the ROM of every version. Without one, `ninja rev1` says that it is missing, and all else works.
 
-The other checks, the GCC build, objdiff's window, clangd and `kiloflop mod` are about the first version. So `names`
-doesn't ask about a name that only the `symbols.txt` of another version has. `kiloflop rename` changes a name in all
-versions.
+The other checks, the GCC build, objdiff's window, clangd and `kiloflop mod` are about the first version. Only `source`
+and `names` read the config of each: a function that the first version doesn't have needs an entry with
+`version: rev1` in the file of names. `kiloflop rename` changes a name in all versions.
 
 ### Mods
 

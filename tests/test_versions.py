@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from kiloflop.checks import CHECKS, source
+from kiloflop.checks import CHECKS, names, source
 from kiloflop.checks.tree import Tree
 from kiloflop.errors import UserError
 from kiloflop.game import Game
@@ -203,6 +203,22 @@ class VersionsTest(unittest.TestCase):
             self.assertIn("hen_eat kind", (self.folder / folder / "config/symbols.txt").read_text())
         self.assertIn("name: hen_eat\n    aka: [hen_feed]", (self.folder / "names.yaml").read_text())
         self.assertIn("void hen_eat()", (self.folder / "src/hen.cpp").read_text())
+
+    def test_a_name_that_only_one_version_has(self):
+        """The two functions at 0x02000000 are not mixed up."""
+        entry = "  - addr: 0x02000000\n    name: {}\n    version: rev1\n"
+        for name, problem in (("", "has no entry for cow_feed"), ("cow_eat", "symbols.txt has cow_feed.* has cow_eat"),
+                              ("cow_feed", "")):
+            self.write("names.yaml", FILES["names.yaml"] + (entry.format(name) if name else ""))
+            problems = names.check(Tree(Game.load(self.folder))).problems
+            with self.subTest(name):
+                self.assertEqual(len(problems), 1 if problem else 0)
+                self.assertRegex("".join(problems), problem or "^$")
+        with contextlib.redirect_stdout(io.StringIO()):
+            rename(Game.load(self.folder), "cow_feed", "cow_eat")
+        self.assertIn("name: cow_eat\n    aka: [cow_feed]\n    version: rev1", (self.folder / "names.yaml").read_text())
+        self.write("names.yaml", FILES["names.yaml"] + entry.format("cow_eat").replace("rev1", "rev2"))
+        self.assertIn("entries for rev2", "".join(names.check(Tree(Game.load(self.folder))).problems))
 
     def test_a_source_of_the_second_version_is_in_the_game(self):
         tree = Tree(Game.load(self.folder))

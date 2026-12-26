@@ -59,9 +59,9 @@ def rename(game: Game, old_text: str, new_text: str, symbols_only: bool = False)
     if new.scope not in ("", old.scope):
         raise UserError(f"{old_text} would move to {new.scope}, and this only gives it another name.",
                         "Change the class in the source first.")
-    # One source defines the name in every version of the game. The file of names is about the first one.
-    first = game.modules
-    symbols = {module: read_symbols(module.symbols) for each in game.versions for module in each.modules}
+    # One source defines the name in every version of the game.
+    version_of = {module: each.version for each in game.versions for module in each.modules}
+    symbols = {module: read_symbols(module.symbols) for module in version_of}
     check_scope(old, symbols, symbols_only)
     changes = [Change(module, symbol, new_name) for module, rows in symbols.items() for symbol in rows
                if (new_name := renamed(symbol.name, old, new.word)) != symbol.name]
@@ -71,8 +71,7 @@ def rename(game: Game, old_text: str, new_text: str, symbols_only: bool = False)
     texts = {path_in(game, module.symbols): with_new_symbols(module, changes) for module in symbols}
     names = game.checks.names
     if names and names.is_file():
-        texts[path_in(game, names)] = with_new_entries(names.read_text(encoding="utf-8"),
-                                                         [change for change in changes if change.module in first])
+        texts[path_in(game, names)] = with_new_entries(names.read_text(encoding="utf-8"), changes, version_of)
     uncertain: list[str] = []
     if not symbols_only:
         sources, uncertain = with_new_words(game, old.word, new.word, set(texts))
@@ -161,16 +160,18 @@ def with_new_symbols(module: Module, changes: list[Change]) -> str:
                   flags=re.M)
 
 
-def with_new_entries(text: str, changes: list[Change]) -> str:
+def with_new_entries(text: str, changes: list[Change], version_of: dict[Module, str]) -> str:
     """The project's file of names, with the old name kept in `aka`. It is written by hand, so all else stays as it is:
     the comments, the order, the spaces."""
-    new_names = {(change.module.name, change.symbol.address, change.symbol.name): change.new_name for change in changes}
+    new_names = {(version_of[change.module], change.module.name, change.symbol.address, change.symbol.name):
+                 change.new_name for change in changes}
 
     def new_entry(entry: re.Match) -> str:
         program = re.search(r"^    program: (\S+)", entry[0], re.M)
         module = program[1].replace("arm9", "main") if program else "main"
+        version = re.search(r"^    version: (\S+)", entry[0], re.M)
         name = re.search(r"^    name: (\S+)$", entry[0], re.M)
-        new_name = name and new_names.get((module, int(entry[1], 16), name[1]))
+        new_name = name and new_names.get((version[1] if version else "", module, int(entry[1], 16), name[1]))
         if not new_name:
             return entry[0]
         old_name, rest = name[1], entry[0][name.end():]
