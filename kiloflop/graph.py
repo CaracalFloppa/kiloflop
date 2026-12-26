@@ -380,11 +380,13 @@ def add_checks(ninja: NinjaFile, game: Game, config: list[str], made_by: dict[st
 
 
 def check_exceptions(game: Game) -> None:
-    files = [file for version in game.versions for file in linked_files(version.modules)]
-    for rule in game.exceptions:
+    versions = game.versions
+    files = [file for version in versions for file in linked_files(version.modules)]
+    for rule in (rule for version in versions for rule in version.exceptions):
         if not any(rule.matching_pattern(file.entry.source) for file in files):
-            raise UserError(f"An [[exception]] in {GAME_FILE} is for {', '.join(rule.files)}, but the game has no such "
-                            "source.", "Correct the path, or take the exception out.")
+            table = "An [[exception]]" if rule in game.exceptions else "A [[version.build]]"
+            raise UserError(f"{table} in {GAME_FILE} is for {', '.join(rule.files)}, but the game has no such source.",
+                            "Correct the path, or take the rule out.")
 
 
 def compile_edge(ninja: NinjaFile, game: Game, source: str, stem: str, settings: CompileSettings) -> None:

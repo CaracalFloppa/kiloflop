@@ -31,7 +31,7 @@ class CompileRule:
     """How the sources that match a pattern are compiled.
 
     Rules are tried in order and later ones win: `flags` replaces the flags so far, `extra_flags` adds to them, and a
-    missing `compiler` keeps the one so far.
+    missing `compiler` or `original` keeps the one so far.
     """
     files: tuple[str, ...]              # patterns such as "src/lib/msl/*.c", where * also matches folders
     compiler: str | None = None         # a folder of the compiler package, "2.0/sp1p5"
@@ -58,14 +58,16 @@ class CompileSettings:
 
 
 def settings_for(source: str, rules: tuple[CompileRule, ...]) -> CompileSettings:
-    compiler, flags, drop_unused = "", [], False
+    compiler, flags, drop_unused, original = "", [], False, None
     for rule in rules:
         pattern = rule.matching_pattern(source)
         if pattern is None:
             continue
         added = [*(rule.flags or ()), *rule.extra_flags]
         if rule.original:
-            added = [flag.replace("{original}", rule.original_folder(source, pattern)) for flag in added]
+            original = rule.original_folder(source, pattern)
+        if original:
+            added = [flag.replace("{original}", original) for flag in added]
         flags = added if rule.flags is not None else flags + added
         compiler = rule.compiler or compiler
         drop_unused = drop_unused if rule.drop_unused is None else rule.drop_unused
@@ -132,7 +134,7 @@ class Game:
     startup: tuple[StartupSection, ...]
     arm7: Arm7 | None
     compile_rules: tuple[CompileRule, ...]
-    exceptions: tuple[CompileRule, ...]     # those of compile_rules that are for certain files of this game
+    exceptions: tuple[CompileRule, ...]     # those of compile_rules from [[exception]] and [[version.build]]
     libraries: tuple[Library, ...]          # those with a public source
     checks: CheckSettings
     memory_for_mods: int | None             # how much of the memory it takes from while it runs the game can spare
@@ -153,7 +155,9 @@ class Game:
     def load(cls, root: Path, version: str = "") -> Game:
         settings = read_toml(root / GAME_FILE)
         other_versions = version_names(settings)
+        version_rules = []
         if version:
+            version_rules = table_of_version(settings, version).get("build", [])
             settings = settings_of_version(settings, version)
         libraries = read_toml(root / LIBRARIES_FILE) if (root / LIBRARIES_FILE).is_file() else {}
         flag_sets = settings.get("flags", {})
@@ -173,7 +177,7 @@ class Game:
             rules = [rule({"files": ["*"], **settings["compile"]})]
             rules += [rule(table, drop_unused=True) for library in libraries.get("library", ())
                       for table in library.get("build", ())]
-            exceptions = [rule(table) for table in settings.get("exception", ())]
+            exceptions = [rule(table) for table in (*settings.get("exception", ()), *version_rules)]
             arm7 = settings.get("arm7")
             checks = settings.get("checks", {})
             return cls(
@@ -276,11 +280,16 @@ def version_names(settings: dict) -> tuple[str, ...]:
     return names
 
 
-def settings_of_version(settings: dict, name: str) -> dict:
-    """The settings of kiloflop.toml, with those of a [[version]] in the place of the ones it replaces."""
+def table_of_version(settings: dict, name: str) -> dict:
     table = next((table for table in settings.get("version", ()) if table["name"] == name), None)
     if table is None:
         raise UserError(f"The game has no version {name}.", f"A [[version]] table in {GAME_FILE} makes one.")
+    return table
+
+
+def settings_of_version(settings: dict, name: str) -> dict:
+    """The settings of kiloflop.toml, with those of a [[version]] in the place of the ones it replaces."""
+    table = table_of_version(settings, name)
     flag_sets = settings.get("flags", {})
     if unknown := [key for key in table.get("flags", {}) if key not in flag_sets]:
         raise UserError(f'The version {name} replaces the flags "{unknown[0]}", but [flags] in {GAME_FILE} does not '

@@ -17,7 +17,7 @@ from unittest.mock import patch
 from kiloflop.checks import CHECKS, names, source
 from kiloflop.checks.tree import Tree
 from kiloflop.errors import UserError
-from kiloflop.game import Game
+from kiloflop.game import CompileSettings, Game
 from kiloflop.graph import write_graph
 from kiloflop.rename import rename
 from kiloflop.setup.run import next_step, setup, version_of
@@ -112,6 +112,22 @@ class VersionsTest(unittest.TestCase):
         self.assertEqual([game.compile_settings("src/hen.cpp").compiler for game in (first, second)],
                          ["2.0/sp1p5", "2.0/sp2"])
         self.assertEqual(second.compile_settings("src/cow.cpp").compiler, "1.2/sp3")
+
+    def test_a_version_compiles_some_sources_in_another_way(self):
+        self.write("libraries.toml", '[[library]]\nname = "feed"\n[[library.build]]\nfiles = ["src/c*"]\n'
+                                     'original = "vendor/feed/"\ncompiler = "1.2/sp2p3"\n'
+                                     'flags = ["-old", "@common", "-i", "{original}"]\n')
+        rule = '[[version.build]]\nfiles = ["src/cow.*"]\ncompiler = "1.2/sp4"\nflags = ["@common", "-i", "{original}"]\n'
+        self.write("kiloflop.toml", GAME + VERSION + rule)
+        first, second = Game.load(self.folder).versions
+        self.assertEqual(first.compile_settings("src/cow.cpp"),
+                         CompileSettings("1.2/sp2p3", ["-old", "-O4,p", "-DREVISION=0", "-i", "vendor/feed"], True))
+        self.assertEqual(second.compile_settings("src/cow.cpp"),
+                         CompileSettings("1.2/sp4", ["-O4,p", "-DREVISION=1", "-i", "vendor/feed"], True))
+        self.assertEqual(second.compile_settings("src/hen.cpp").compiler, "2.0/sp1p5")
+        self.write("kiloflop.toml", GAME + VERSION + rule.replace("cow", "goat"))
+        with self.assertRaisesRegex(UserError, r"A \[\[version.build\]\] in kiloflop.toml is for src/goat"):
+            write_graph(Game.load(self.folder))
 
     def test_what_a_version_replaces(self):
         first, second = Game.load(self.folder).versions

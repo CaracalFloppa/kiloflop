@@ -33,6 +33,7 @@ this order, and a later one wins:
 1. `[compile]`: every source
 2. each `[[library.build]]` of `libraries.toml`, in order
 3. each `[[exception]]`, in order
+4. for a further [version](#versions) of the game, each `[[version.build]]` of its table
 
 ```toml
 [compile]
@@ -138,6 +139,11 @@ rom_sha1 = "0beec7b5..."
 dsd_config = "config/rev1/arm9/config.yaml"
 flags = { revision = ["-DREVISION=1"] }
 compiler = "2.0/sp2"                    # its developers had a newer one by then
+
+[[version.build]]                       # belongs to the [[version]] above it
+files = ["src/lib/nns/*"]
+compiler = "1.2/sp4"
+reason = "This revision has a newer NitroSystem."
 ```
 
 | Setting | What it does |
@@ -146,6 +152,7 @@ compiler = "2.0/sp2"                    # its developers had a newer one by then
 | `title`, `rom`, `rom_sha1`, `dsd_config` | As in `[game]`. dsd's config is one of its own, and says where to unpack the ROM: give each version another folder |
 | `flags` | Optional. Lists of `[flags]` that are others in this version. `[flags]` has to have the list, too |
 | `compiler` | Optional. In the place of `[compile]`'s. The rules for libraries keep their own |
+| `[[version.build]]` | Optional, as many as needed. How this version compiles some of the sources, with the settings of an `[[exception]]`. What it doesn't say stays as the earlier rules have it, `{original}` too |
 
 All else is the same for every version. Where their code differs, the source says so: `#if REVISION >= 1`. A source that
 only one version has is in the `delinks.txt` of that one.
