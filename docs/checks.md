@@ -21,9 +21,9 @@ Skipped, so nobody looked: data (the game has no formats for its data).
 ```
 
 Run it before you share a change, in a git clone: the checks ask git which files are the project's. The first run takes
-minutes. After that a check runs only when a file it reads has changed, so there is no smaller set of checks to choose
-for daily use. With nothing changed, ninja only prints the table again. Each check tells ninja which files it read, in
-`build/check/<name>.d`.
+minutes. After that a check runs only when a file it reads has changed, or when it could not finish, so there is no
+smaller set of checks to choose for daily use. With nothing changed, ninja only prints the table again. Each check tells
+ninja which files it read, in `build/check/<name>.d`.
 
 | Result | What it means |
 | --- | --- |
@@ -44,7 +44,7 @@ A source that doesn't compile stops ninja before the table, with the compiler's 
 | `gcc` | The game's own code compiles with GCC, and links | See [the GCC build](#the-gcc-build) |
 | `format` | clang-format would change nothing. `.clang-format` in the game's repository has the style | `kiloflop fix FILE`, or `kiloflop fix` for all of them |
 | `lint` | clang-tidy finds nothing. `.clang-tidy` lists what it looks for, such as names that are too short | Correct the code |
-| `source` | No assembly, no field read by its offset, no call through a cast, no statement that does nothing, no address that the linker chose, no comment with `FAKEMATCH`, by which people mark code that only matches by a trick, and no source that isn't in the game | Write what the developers would have written |
+| `source` | No assembly, in a `.s` file or in C++, no field read by its offset, no call through a cast, no statement that does nothing, no address that the linker chose, no comment with `FAKEMATCH`, by which people mark code that only matches by a trick, and no source that isn't in the game | Write what the developers would have written |
 | `names` | `symbols.txt` and the project's file of names (the path in `[checks]`, with the evidence for each name) agree, every name of a function in the project's own code is there, and no replaced word is back | Correct the one that is wrong, or write the word it asks for |
 | `libraries` | `vendor/` holds the versions that `libraries.toml` asks for, and each library file is what its recipe makes | `kiloflop library FILE` records a change, and `kiloflop setup` undoes one |
 | `data` | Every data file of the game that is decoded builds back to the same bytes | Correct the format, in the game's own tools |
@@ -58,7 +58,8 @@ others look at every file, or at the built game. [config.md](config.md#what-the-
 An exception to a check stands in the code it is about, at the end of the line or in the comment above it, with its
 reason. Only the `names` check has lists, for words: `skip` and `kept_names` under `[look]` in the file that `words` in
 `kiloflop.toml` names. (The `[[exception]]` in `kiloflop.toml` is something else: other compiler flags for a
-source.) Only a source that isn't in the game can't be excepted: give it an entry in `delinks.txt`, or delete it.
+source.) An assembly file has its exception in the first line. Only a source that isn't in the game can't be excepted:
+give it an entry in `delinks.txt`, or delete it.
 
 | Check | How to write it |
 | --- | --- |

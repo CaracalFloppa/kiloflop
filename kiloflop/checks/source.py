@@ -51,6 +51,10 @@ def check(tree: Tree) -> Report:
         numbered = {(line_of(text, match.end() - len(match[0].lstrip())), problem) for match, problem in found}
         problems += [f"{path}:{number}: {problem}" for number, problem in sorted(numbered)
                      if not is_excepted(lines, number, "source-ok")]
+    for path in tree.own_assembly():
+        files.append(path)
+        if not is_excepted(tree.read(path).split("\n"), 1, "source-ok"):
+            problems.append(f"{path}:1: assembly. Write it in C++")
     problems += unused_sources(tree, files)
     return Report(len(files), f"{len(files)} sources and headers", problems)
 
@@ -59,4 +63,4 @@ def unused_sources(tree: Tree, files: list[str]) -> list[str]:
     built = {entry.source for module in tree.game.modules for entry in read_delinks(module.delinks)[1]}
     tree.seen |= {module.delinks.relative_to(tree.game.root).as_posix() for module in tree.game.modules}
     return [f"{path}: no delinks.txt has an entry for this source, so it is not in the game" for path in files
-            if path.endswith((".c", ".cpp")) and path not in built]
+            if path.endswith((".c", ".cpp", ".s")) and path not in built]

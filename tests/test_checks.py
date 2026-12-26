@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from kiloflop.checks import CHECKS, Report, docs, format, libraries, lint, names, source
-from kiloflop.checks.run import result_of
+from kiloflop.checks.run import RUN_AGAIN, result_of
 from kiloflop.checks.symbols import target_in_rom
 from kiloflop.checks.tree import Tree
 from kiloflop.errors import UserError
@@ -130,6 +130,16 @@ class ChecksTest(unittest.TestCase):
         self.write("src/farm/cow.cpp", "")
         self.assertRegex("".join(self.problems(source)), "^src/farm/cow.cpp: no delinks.txt")
 
+    def test_an_assembly_file(self):
+        self.write("config/delinks.txt", FILES["config/delinks.txt"].replace("hen.cpp", "hen.s"))
+        (self.folder / "src/farm/hen.cpp").unlink()
+        self.write("src/farm/hen.s", "hen_feed:\n    bx lr\n")
+        self.assertEqual(self.problems(source), ["src/farm/hen.s:1: assembly. Write it in C++"])
+        self.write("src/farm/hen.s", "; source-ok: the original is assembly too\nhen_feed:\n    bx lr\n")
+        self.assertEqual(self.problems(source), [])
+        self.write("src/farm/cow.s", "; source-ok: the original is assembly too\n")
+        self.assertRegex("".join(self.problems(source)), "^src/farm/cow.s: no delinks.txt")
+
     def test_where_a_reference_leads(self):
         """A pointer, one to Thumb code, a call to 0x02000010 from 0x02000000, and the same call in Thumb code."""
         for kind, contents, target in (("load", "10000002", 0x02000010), ("load", "11000002", 0x02000010),
@@ -184,6 +194,18 @@ class ChecksTest(unittest.TestCase):
             self.assertEqual(printed.returncode, code)
             self.assertRegex(printed.stdout, f"names +{outcome} +1 problem")
 
+    def test_a_setting_that_leads_nowhere(self):
+        self.write("rom/config.yaml", "")
+        by_name = {check.name: check for check in CHECKS}
+        for check, setting in (("names", "names"), ("names", "words"), ("data", "data_formats")):
+            with self.subTest(setting):
+                config = re.sub(rf"{setting} = .*\n", "", FILES["kiloflop.toml"])
+                self.write("kiloflop.toml", f'{config}{setting} = "gone/farm"\n')
+                tree = Tree(Game.load(self.folder))
+                self.assertEqual(result_of(by_name[check], tree), ("failed", Report(0, "", [
+                    f"gone/farm does not exist.\n`{setting}` under [checks] in kiloflop.toml says where it is."])))
+                self.assertIn(RUN_AGAIN, tree.seen)
+
     def test_a_changed_library_file(self):
         self.write("src/lib/tick.c", "one();\n")
         self.assertRegex("".join(self.problems(libraries)), "^src/lib/tick.c is not what its recipe makes")
@@ -199,7 +221,7 @@ class ChecksTest(unittest.TestCase):
         with self.assertRaisesRegex(UserError, "delinks.txt:6: this is not a line that dsd writes: ======="):
             self.problems(source)
 
-    def test_the_four_results(self):
+    def test_the_five_results(self):
         tree = Tree(Game.load(self.folder))
         by_name = {check.name: check for check in CHECKS}
         self.assertEqual(result_of(by_name["docs"], tree)[0], "passed")
@@ -207,6 +229,9 @@ class ChecksTest(unittest.TestCase):
         self.assertEqual(result_of(by_name["format"], tree)[0], "skipped")
         self.write("words.toml", "[look\n")
         self.assertEqual(result_of(by_name["names"], tree)[0], "failed")
+        self.write("kiloflop.toml", FILES["kiloflop.toml"] + 'count_only = ["source"]\n')
+        self.write("src/farm/cow.cpp", "")
+        self.assertEqual(result_of(by_name["source"], Tree(Game.load(self.folder)))[0], "counted")
         self.write("words.toml", "")
         self.write("names.yaml", "functions:\n  - addr: 0x02000000\n")
         self.assertEqual(result_of(by_name["names"], tree)[0], "broken")

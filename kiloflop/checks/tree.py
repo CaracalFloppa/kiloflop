@@ -8,7 +8,8 @@ from functools import cached_property
 from pathlib import Path, PurePosixPath
 
 from kiloflop.checks import Skipped
-from kiloflop.game import Game
+from kiloflop.errors import UserError
+from kiloflop.game import GAME_FILE, Game
 from kiloflop.setup.sources import all_recipes
 
 SOURCES = (".c", ".cpp", ".h", ".hpp")
@@ -23,6 +24,14 @@ class Tree:
         self.seen.add(path)
         return (self.game.root / path).read_text(encoding="utf-8", errors="replace")
 
+    def configured(self, setting: str) -> str:
+        """The file or folder that a setting under [checks] names, as `Tree` takes it. It has to be there."""
+        path = path_in(self.game, getattr(self.game.checks, setting))
+        if not (self.game.root / path).exists():
+            raise UserError(f"{path} does not exist.", f"`{setting}` under [checks] in {GAME_FILE} says where it is.")
+        self.seen.add(path)
+        return path
+
     def files(self, *patterns: str) -> list[str]:
         """The files of the repository that match one of the patterns. The check reads them, so all are in `seen`."""
         found = [path for path in self._all_files if any(fnmatchcase(path, pattern) for pattern in patterns)]
@@ -36,6 +45,10 @@ class Tree:
     def own_code(self) -> list[str]:
         """The sources and headers that the project wrote itself: `own_code` in the game's config."""
         return [path for path in self.files(*self.game.checks.own_code) if path.endswith(SOURCES)]
+
+    def own_assembly(self) -> list[str]:
+        """The assembly files among them, which are not in `own_code()`."""
+        return [path for path in self.files(*self.game.checks.own_code) if path.endswith(".s")]
 
     @cached_property
     def _all_folders(self) -> set[str]:

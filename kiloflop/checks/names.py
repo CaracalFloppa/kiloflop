@@ -35,7 +35,6 @@ import yaml
 from kiloflop.checks import Report, Skipped
 from kiloflop.checks.text import is_excepted
 from kiloflop.checks.tree import Tree, path_in
-from kiloflop.errors import UserError
 from kiloflop.formats.dsd import AUTOMATIC_NAME, read_delinks, read_symbols
 from kiloflop.game import read_toml
 
@@ -63,17 +62,13 @@ def check(tree: Tree) -> Report:
 
 def read_entries(tree: Tree) -> dict[tuple[str, int], str]:
     """The file of names: the name of what is at an address of a module."""
-    entries = yaml.load(tree.read(path_in(tree.game, tree.game.checks.names)),
-                        Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    entries = yaml.load(tree.read(tree.configured("names")), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     return {(entry.get("program", "arm9").replace("arm9", "main"), entry["addr"]): entry["name"]
             for entry in [*(entries.get("functions") or ()), *(entries.get("data") or ())]}
 
 
 def disagreements(tree: Tree, entries: dict[tuple[str, int], str]) -> tuple[int, list[str]]:
     """How many addresses have a name in symbols.txt and in the file of names, and those where the two differ."""
-    path = tree.game.checks.names
-    if not path.is_file():
-        raise UserError(f"{path} does not exist.", "`names` under [checks] in kiloflop.toml says where it is.")
     in_symbols: dict[tuple[str, int], list[str]] = {}
     for module in tree.game.modules:
         tree.seen.add(path_in(tree.game, module.symbols))
@@ -84,8 +79,8 @@ def disagreements(tree: Tree, entries: dict[tuple[str, int], str]) -> tuple[int,
         names = in_symbols.get((module, address), [])
         count += bool(names)
         if names and name not in names and not all(map(AUTOMATIC_NAME.fullmatch, names)):
-            problems.append(f"{module} 0x{address:08x}: symbols.txt has {names[0]}, and {path.name} has {name}. "
-                            "Correct the wrong one")
+            problems.append(f"{module} 0x{address:08x}: symbols.txt has {names[0]}, and "
+                            f"{tree.game.checks.names.name} has {name}. Correct the wrong one")
     return count, problems
 
 
@@ -108,9 +103,8 @@ def names_without_an_entry(tree: Tree, entries: dict[tuple[str, int], str]) -> l
 
 def replaced_words(tree: Tree) -> tuple[int, list[str]]:
     """How many files were searched, and each place that has a replaced word."""
-    path = tree.game.checks.words
-    tree.seen.add(path_in(tree.game, path))
-    config = read_toml(path)
+    path = tree.configured("words")
+    config = read_toml(tree.game.root / path)
     words = {word.lower(): use for word, use in config.get("words", {}).items()}
     anywhere = re.compile("|".join(map(re.escape, words)) or r"(?!)", re.I)
     names = config.get("names", {})
@@ -128,7 +122,7 @@ def replaced_words(tree: Tree) -> tuple[int, list[str]]:
                     return f"a name with {use}, not {part}"
         return None
 
-    skipped = {path_in(tree.game, path), *tree.files(*look.get("skip", ()))}
+    skipped = {path, *tree.files(*look.get("skip", ()))}
     files = [file for file in tree.files(*look["files"]) if file not in skipped]
     problems = []
     for file in files:

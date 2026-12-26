@@ -23,6 +23,7 @@ def result_of(check: Check, tree: Tree) -> tuple[str, Report]:
     except Skipped as reason:
         return "skipped", Report(0, str(reason))
     except UserError as error:
+        tree.seen.add(RUN_AGAIN)                # it stopped early, so what else it reads is not known
         report = Report(0, "", [str(error)])
     except Exception:
         tree.seen.add(RUN_AGAIN)
