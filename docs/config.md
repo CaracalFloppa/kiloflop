@@ -137,6 +137,7 @@ rom = "roms/farm-rev1.nds"
 rom_sha1 = "0beec7b5..."
 dsd_config = "config/rev1/arm9/config.yaml"
 flags = { revision = ["-DREVISION=1"] }
+compiler = "2.0/sp2"                    # its developers had a newer one by then
 ```
 
 | Setting | What it does |
@@ -144,6 +145,7 @@ flags = { revision = ["-DREVISION=1"] }
 | `name` | What to type after `ninja`, and the version's folder in `build/`: small letters, digits, `_` and `.` |
 | `title`, `rom`, `rom_sha1`, `dsd_config` | As in `[game]`. dsd's config is one of its own, and says where to unpack the ROM: give each version another folder |
 | `flags` | Optional. Lists of `[flags]` that are others in this version. `[flags]` has to have the list, too |
+| `compiler` | Optional. In the place of `[compile]`'s. The rules for libraries keep their own |
 
 All else is the same for every version. Where their code differs, the source says so: `#if REVISION >= 1`. A source that
 only one version has is in the `delinks.txt` of that one.

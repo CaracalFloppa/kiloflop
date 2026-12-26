@@ -105,6 +105,14 @@ class VersionsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
+    def test_a_version_can_have_another_compiler(self):
+        rule = '[[exception]]\nfiles = ["src/cow.cpp"]\ncompiler = "1.2/sp3"\n'
+        self.write("kiloflop.toml", GAME + rule + VERSION + 'compiler = "2.0/sp2"\n')
+        first, second = Game.load(self.folder).versions
+        self.assertEqual([game.compile_settings("src/hen.cpp").compiler for game in (first, second)],
+                         ["2.0/sp1p5", "2.0/sp2"])
+        self.assertEqual(second.compile_settings("src/cow.cpp").compiler, "1.2/sp3")
+
     def test_what_a_version_replaces(self):
         first, second = Game.load(self.folder).versions
         self.assertEqual((first.version, first.name, first.build), ("", "farm", self.folder / "build"))

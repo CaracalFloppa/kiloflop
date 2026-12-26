@@ -286,8 +286,9 @@ def settings_of_version(settings: dict, name: str) -> dict:
         raise UserError(f'The version {name} replaces the flags "{unknown[0]}", but [flags] in {GAME_FILE} does not '
                         "list them.", "Add the list there, with what the first version has.")
     own = {key: table[key] for key in OF_EACH_VERSION}
+    compiler = {"compiler": table["compiler"]} if "compiler" in table else {}
     return {**settings, "game": {**settings["game"], **own, "name": f"{settings['game']['name']}-{name}"},
-            "flags": {**flag_sets, **table.get("flags", {})}}
+            "flags": {**flag_sets, **table.get("flags", {})}, "compile": {**settings["compile"], **compiler}}
 
 
 def load_for_step(arguments: argparse.ArgumentParser) -> tuple[Game, argparse.Namespace]:
