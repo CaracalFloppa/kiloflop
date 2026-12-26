@@ -15,11 +15,12 @@ The layout file says what goes where, one line each:
 from __future__ import annotations
 
 import argparse
+import os
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from kiloflop.errors import UserError, run
-from kiloflop.game import Game
+from kiloflop.game import load_for_step
 from kiloflop.tools import run_metrowerks, write_object_list
 
 # The sections of a block, in the order NitroSDK's own linker script puts them.
@@ -138,15 +139,14 @@ def linker_script(layout: Layout, irq_stack: int, system_stack: int) -> str:
 
 
 def main() -> None:
-    argparse.ArgumentParser(description="Link the ARM7 program.").parse_args()
-    game = Game.load(Path.cwd())
+    game, _ = load_for_step(argparse.ArgumentParser(description="Link the ARM7 program."))
     assert game.arm7, "the graph has this step only when the config has an [arm7] table"
     folder = game.build / "arm7"
     layout = read_layout(game.arm7.layout)
     script = linker_script(layout, game.arm7.irq_stack_size, game.arm7.system_stack_size)
     (folder / "arm7.lcf").write_text(script, encoding="utf-8", newline="\n")
     objects = [f"{object_stem(source)}.o" for source in layout.sources]
-    objects += [f"../../{library}" for library in layout.libraries]
+    objects += [Path(os.path.relpath(game.root / library, folder)).as_posix() for library in layout.libraries]
     write_object_list(folder / "objects.txt", objects)
     run_metrowerks(game.toolchain / "mwccarm" / game.arm7.linker / "mwldarm.exe",
                    [*game.arm7.link_flags, "@objects.txt", "arm7.lcf", "-o", "arm7.elf"], folder)

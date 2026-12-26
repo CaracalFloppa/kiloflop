@@ -10,7 +10,7 @@ from kiloflop.build.compile import write_header_list
 from kiloflop.checks import CHECKS, Check, Report, Skipped
 from kiloflop.checks.tree import Tree
 from kiloflop.errors import UserError, run
-from kiloflop.game import Game
+from kiloflop.game import load_for_step
 
 RUN_AGAIN = "build/check/never-there"       # ninja runs a step every time while a file it read is missing
 
@@ -40,9 +40,9 @@ def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("name", choices=[check.name for check in CHECKS])
     arguments.add_argument("result", type=Path)
-    options = arguments.parse_args()
+    game, options = load_for_step(arguments)
     check = next(check for check in CHECKS if check.name == options.name)
-    tree = Tree(Game.load(Path.cwd()))
+    tree = Tree(game)
     outcome, report = result_of(check, tree)
     write_header_list(options.result.with_suffix(".d"), options.result, sorted(tree.seen))
     result = {"outcome": outcome, "summary": report.summary, "problems": report.problems}

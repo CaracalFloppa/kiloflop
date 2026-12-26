@@ -59,7 +59,9 @@ def rename(game: Game, old_text: str, new_text: str, symbols_only: bool = False)
     if new.scope not in ("", old.scope):
         raise UserError(f"{old_text} would move to {new.scope}, and this only gives it another name.",
                         "Change the class in the source first.")
-    symbols = {module: read_symbols(module.symbols) for module in game.modules}
+    # One source defines the name in every version of the game. The file of names is about the first one.
+    first = game.modules
+    symbols = {module: read_symbols(module.symbols) for each in game.versions for module in each.modules}
     check_scope(old, symbols, symbols_only)
     changes = [Change(module, symbol, new_name) for module, rows in symbols.items() for symbol in rows
                if (new_name := renamed(symbol.name, old, new.word)) != symbol.name]
@@ -69,7 +71,8 @@ def rename(game: Game, old_text: str, new_text: str, symbols_only: bool = False)
     texts = {path_in(game, module.symbols): with_new_symbols(module, changes) for module in symbols}
     names = game.checks.names
     if names and names.is_file():
-        texts[path_in(game, names)] = with_new_entries(names.read_text(encoding="utf-8"), changes)
+        texts[path_in(game, names)] = with_new_entries(names.read_text(encoding="utf-8"),
+                                                         [change for change in changes if change.module in first])
     uncertain: list[str] = []
     if not symbols_only:
         sources, uncertain = with_new_words(game, old.word, new.word, set(texts))
@@ -190,7 +193,7 @@ def with_new_words(game: Game, old: str, new: str, done: set[str]) -> tuple[dict
     part of the game. In prose, "lay" may be no name at all, so such places are only listed, as the second result."""
     tree = Tree(game)
     own_code = set(tree.own_code())
-    config = path_in(game, game.dsd_config.parent)
+    config = tuple(f"{path_in(game, each.dsd_config.parent)}/" for each in game.versions)
     done = done | ({path_in(game, game.checks.words)} if game.checks.words else set())
     is_surely_a_name = re.search(r"[_\d]|[a-z][A-Z]", old) is not None
     word = re.compile(rf"\b{old}\b")
@@ -202,7 +205,7 @@ def with_new_words(game: Game, old: str, new: str, done: set[str]) -> tuple[dict
         return word.sub(new, found[0]) if found[0].startswith("/") and is_surely_a_name else found[0]
 
     for path in tree.files("*"):
-        if path in done or path.startswith(f"{config}/"):
+        if path in done or path.startswith(config):
             continue
         try:
             text = (game.root / path).read_text(encoding="utf-8")

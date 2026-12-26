@@ -11,7 +11,7 @@ from pathlib import Path
 
 from kiloflop.errors import run
 from kiloflop.formats.yamlfile import read_yaml, write_yaml
-from kiloflop.game import Game
+from kiloflop.game import Game, load_for_step
 from kiloflop.tools import dsd_path, run_program
 
 # The start of the program, which a cartridge sends encrypted, and the two checksums in the ROM's header.
@@ -71,8 +71,8 @@ def write_rom(game: Game, link: Path, rom: Path) -> bool:
 def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("rom", type=Path)
-    rom = arguments.parse_args().rom
-    game = Game.load(Path.cwd())
+    game, options = load_for_step(arguments)
+    rom = options.rom
     has_checksums = pack(game, game.build / "link", rom)
     if rom.read_bytes() == game.read_rom():
         print(f"{rom} is the original game, byte for byte.")

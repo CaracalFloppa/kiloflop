@@ -40,6 +40,7 @@ class Check:
     subject: str                        # what it looks at, for when there is none
     after: tuple[str, ...] = ()         # the steps of the build whose results it reads (graph.py)
     needs_rom: bool = False
+    of_each_version: bool = False       # whether `ninja VERSION-check` has it. The others are about the source
 
     def function(self) -> Callable:
         """The `check` function of its file. Only the check that runs loads its file."""
@@ -51,9 +52,10 @@ OWN_SOURCES = "sources that `own_code` in kiloflop.toml names"
 
 CHECKS = (
     Check("modules", "Every ARM9 module, the ARM7 program and the ROM are the original's, byte for byte.",
-          "modules in dsd's config", after=("link", "arm7", "rom"), needs_rom=True),
+          "modules in dsd's config", after=("link", "arm7", "rom"), needs_rom=True,
+          of_each_version=True),
     Check("symbols", "Every name in symbols.txt and every reference in relocs.txt is as in the game.",
-          "names in symbols.txt", after=("link", "arm7"), needs_rom=True),
+          "names in symbols.txt", after=("link", "arm7"), needs_rom=True, of_each_version=True),
     Check("gcc", "The game's own code compiles with GCC, and the GCC build links.", OWN_SOURCES,
           after=("gcc",)),
     Check("format", "clang-format would change nothing.", OWN_SOURCES),

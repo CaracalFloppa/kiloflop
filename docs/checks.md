@@ -35,6 +35,9 @@ ninja which files it read, in `build/check/<name>.d`.
 
 A source that doesn't compile stops ninja before the table, with the compiler's message.
 
+In a game with [several versions](config.md#versions), `ninja check` is about the first one, and says so in its last
+line. `ninja VERSION-check` runs `modules` and `symbols` for another.
+
 ## What each one asks
 
 | Check | When it passes | What to do when it fails |

@@ -28,7 +28,10 @@ def main() -> None:
     command = commands.add_parser("diff", help="compare a source, or one function of it, with the original")
     command.add_argument("source", type=Path, nargs="?", help="only this one, and not every source of the game")
     command.add_argument("function", nargs="?", help="its name, or a part of it")
-    command.set_defaults(run=lambda game, options: show_diff(game, options.source, options.function))
+    command.add_argument("--version", default="", help="compare with this version of the game: a [[version]] in "
+                                                       "kiloflop.toml")
+    command.set_defaults(run=lambda game, options: show_diff(game.in_version(options.version), options.source,
+                                                             options.function))
 
     command = commands.add_parser("mod", help="build the game with your own changes, from a folder of its own")
     add_arguments(command)

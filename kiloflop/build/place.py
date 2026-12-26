@@ -22,6 +22,7 @@ by file name alone, so in that copy no two files share a name.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from bisect import bisect_left
@@ -34,7 +35,7 @@ from kiloflop.errors import run
 from kiloflop.files import write_if_changed
 from kiloflop.formats.dsd import AUTOMATIC_NAME, DelinkedFile, Module, Range, module_entries, read_delinks, read_symbols
 from kiloflop.formats.yamlfile import read_yaml, yaml_text
-from kiloflop.game import Game
+from kiloflop.game import Game, load_for_step
 
 # The compiler puts data meant for the DTCM (the CPU's fast data memory) in sections of its own.
 DTCM_SECTIONS = {".data": ".dtcm", ".bss": ".dtcm.bss"}
@@ -146,7 +147,7 @@ def write_link_config(game: Game, files: list[LinkedFile], folder: Path) -> None
 
 
 def main() -> None:
-    game = Game.load(Path.cwd())
+    game, _ = load_for_step(argparse.ArgumentParser(description="Place every source's code and data."))
     files = linked_files(game.modules)
     plans, names_elsewhere = make_plans(game, files)
     for source, plan in plans.items():

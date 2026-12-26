@@ -11,7 +11,7 @@ from pathlib import Path
 from kiloflop.errors import UserError, run
 from kiloflop.formats.dsd import DelinkedFile, DsdSymbol, Module, read_delinks, read_symbols
 from kiloflop.formats.elf import ObjectFile, is_numbered
-from kiloflop.game import GAME_FILE, Game
+from kiloflop.game import GAME_FILE, Game, load_for_step
 
 SHOWN = 10                              # how many differences to list for a module
 
@@ -190,8 +190,8 @@ def differences(game: Game) -> str:
 def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("stamp", type=Path, help="a file to touch when everything matches")
-    options = arguments.parse_args()
-    if found := differences(Game.load(Path.cwd())):
+    game, options = load_for_step(arguments)
+    if found := differences(game):
         raise UserError(found)
     options.stamp.touch()
 

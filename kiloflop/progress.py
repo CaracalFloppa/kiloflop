@@ -7,14 +7,13 @@ Both are to be published, not committed: they change with every match, and would
 """
 from __future__ import annotations
 
+import argparse
 import json
-from pathlib import Path
 
 from kiloflop.errors import run
 from kiloflop.files import write_if_changed
-from kiloflop.game import Game
+from kiloflop.game import load_for_step
 
-FOLDER = Path("build/progress")
 KINDS = {"functions": "functions", "code": "bytes of code", "data": "bytes of data"}   # as the report calls them
 
 WIDTH, HEADER, ROW, MARGIN = 640, 70, 34, 24
@@ -72,12 +71,13 @@ def escape(text: str) -> str:
 
 
 def main() -> None:
-    game = Game.load(Path.cwd())
-    rows = figures(json.loads((game.root / FOLDER / "report.json").read_text(encoding="utf-8")))
-    write_if_changed(game.root / FOLDER / "progress.svg", picture(game.title, rows))
+    game, _ = load_for_step(argparse.ArgumentParser(description="Print the totals of build/progress/report.json."))
+    folder = game.build / "progress"
+    rows = figures(json.loads((folder / "report.json").read_text(encoding="utf-8")))
+    write_if_changed(folder / "progress.svg", picture(game.title, rows))
     for words, matched, total in rows:
         print(f"{words:<30} {matched:>10,} of {total:>10,}   {percent(matched, total)}")
-    print(f"\n{FOLDER.as_posix()}/ has report.json for decomp.dev, and progress.svg.")
+    print(f"\n{folder.relative_to(game.root).as_posix()}/ has report.json for decomp.dev, and progress.svg.")
 
 
 if __name__ == "__main__":

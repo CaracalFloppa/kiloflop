@@ -5,11 +5,13 @@ wrote it. With this file it knows both for every source. It also knows how to bu
 with build/one_source.py, and not with ninja, which you may be running yourself at that moment.
 
 `ninja progress` lets objdiff count what matches in the game that ninja built. So that count has a project file of its
-own, `build/progress/objdiff.json`, with the objects in build/link.
+own, `build/progress/objdiff.json`, with the objects in build/link. A further version of the game has only this one.
 """
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import re
 import shlex
 import sys
@@ -22,7 +24,7 @@ from kiloflop.errors import run
 from kiloflop.files import write_if_changed
 from kiloflop.formats.dsd import DsdSymbol, read_symbols
 from kiloflop.formats.elf import ObjectFile, is_numbered
-from kiloflop.game import CompileSettings, Game
+from kiloflop.game import CompileSettings, Game, load_for_step
 from kiloflop.tools import dsd_path, run_metrowerks, run_program
 
 CATEGORIES = {"game": "Game code", "library": "Library code"}
@@ -30,7 +32,7 @@ CATEGORIES = {"game": "Game code", "library": "Library code"}
 
 def project(game: Game, objects: str, root: str = "") -> dict:
     """The project file for a folder from which `root` leads to the game's. Your side is in the folder `objects`."""
-    files = {f"build/link/delinks/{file.object_path}": file for file in linked_files(game.modules)}
+    files = {f"{link_folder(game)}/delinks/{file.object_path}": file for file in linked_files(game.modules)}
     symbols = {module.name: read_symbols(module.symbols) for module in game.modules}
     numbered = {module: [symbol for symbol in found if is_numbered(symbol.name)] for module, found in symbols.items()}
     addresses = {module: {symbol.name: symbol.address for symbol in found} for module, found in symbols.items()}
@@ -55,9 +57,13 @@ def project(game: Game, objects: str, root: str = "") -> dict:
     }
 
 
+def link_folder(game: Game) -> str:
+    return (game.build / "link").relative_to(game.root).as_posix()
+
+
 def originals(game: Game) -> list[dict]:
     """Every object that dsd cuts out of the ROM, those of code without a source included."""
-    config = "build/link/config/config.yaml"
+    config = f"{link_folder(game)}/config/config.yaml"
     units = json.loads(run_program(dsd_path(game.toolchain), "objdiff", "--config-path", config, "--stdout",
                                    folder=game.root))["units"]
     return [{"name": row["name"], "target_path": Path(game.root / row["target_path"]).resolve()
@@ -86,7 +92,7 @@ def unit(game: Game, file: LinkedFile, objects: str, numbered: list[DsdSymbol]) 
     source = file.entry.source
     result = {
         "name": file.link_path,
-        "target_path": f"build/link/delinks/{file.object_path}",
+        "target_path": f"{link_folder(game)}/delinks/{file.object_path}",
         "metadata": {"source_path": source, "complete": file.entry.complete,
                      "progress_categories": ["game" if game.is_own_code(source) else "library"]},
     }
@@ -122,10 +128,14 @@ def decomp_me_compiler(folder: Path) -> str:
 
 
 def main() -> None:
-    game = Game.load(Path.cwd())
-    for path, contents in (("objdiff.json", project(game, OBJECTS)),
-                           ("build/progress/objdiff.json", project(game, "build/link", root="../../"))):
-        write_if_changed(game.root / path, json.dumps(contents, indent=1) + "\n")
+    game, _ = load_for_step(argparse.ArgumentParser(description="Write the project files of objdiff."))
+    progress = game.build / "progress"
+    to_the_top = Path(os.path.relpath(game.root, progress)).as_posix()
+    projects = {progress / "objdiff.json": project(game, link_folder(game), f"{to_the_top}/")}
+    if not game.version:
+        projects[game.root / "objdiff.json"] = project(game, OBJECTS)
+    for path, contents in projects.items():
+        write_if_changed(path, json.dumps(contents, indent=1) + "\n")
 
 
 if __name__ == "__main__":
