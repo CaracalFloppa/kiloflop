@@ -4,9 +4,11 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from kiloflop.build.arm7 import read_layout
-from kiloflop.build.link import explain, pack
+from kiloflop.build.link import explain, link, pack
 from kiloflop.errors import UserError
 from kiloflop.formats.elf import (
     SHF_ALLOC,
@@ -67,6 +69,19 @@ class ExplainTest(unittest.TestCase):
     def test_what_is_missing(self):
         self.assertIn("No file defines feed.\n", explain('#   Undefined : "feed"', "Entry"))
         self.assertIn("symbols.txt has none of that name", explain('#   Undefined : "_start"', "_start"))
+
+
+class LinkTest(unittest.TestCase):
+    def test_what_nothing_uses_stays(self):
+        """An overlay that no other module calls would be empty without it."""
+        with tempfile.TemporaryDirectory() as folder:
+            build = Path(folder)
+            (build / "objects.txt").write_text("")
+            (build / "arm9.lcf").write_text("")
+            game = SimpleNamespace(toolchain=build, linker="2.0", link_flags=["-m", "Entry"], start_function="Entry")
+            with mock.patch("kiloflop.build.link.run_metrowerks") as run:
+                link(game, build)
+        self.assertIn("-nodead", run.call_args[0][1])
 
 
 class Arm7LayoutTest(unittest.TestCase):

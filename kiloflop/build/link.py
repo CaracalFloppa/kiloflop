@@ -23,6 +23,9 @@ from kiloflop.tools import run_metrowerks, write_object_list
 
 PACK = 200                              # objects in one
 PLACED = (".text", ".rodata", ".data", ".bss")      # the script places these object by object
+# fit.py has left out what the game doesn't have. By itself, the linker would leave out what nothing seems to use, such
+# as an overlay that no other module calls.
+KEEP_EVERYTHING = "-nodead"
 
 
 def pack(folder: Path, packs: Path) -> None:
@@ -117,8 +120,8 @@ def link(game: Game, folder: Path) -> None:
     (folder / "build").mkdir(exist_ok=True)
     try:
         run_metrowerks(game.toolchain / "mwccarm" / game.linker / "mwldarm.exe",
-                       [*game.link_flags, "-map", "closure,unused", "@packs/objects.txt", "packs/arm9.lcf",
-                        "-o", "game.elf"], folder)
+                       [*game.link_flags, KEEP_EVERYTHING, "-map", "closure,unused", "@packs/objects.txt",
+                        "packs/arm9.lcf", "-o", "game.elf"], folder)
     except UserError as failure:
         raise UserError(explain(str(failure), game.start_function)) from None
 
