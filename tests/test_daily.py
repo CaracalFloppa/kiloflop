@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from kiloflop.build.place import linked_files, make_plans
+from kiloflop.diff import function_pairs, summary
 from kiloflop.editor.context import headers_entered, with_headers
 from kiloflop.editor.objdiff import category_of_gap
 from kiloflop.errors import UserError
@@ -155,6 +156,15 @@ class SmallGameTest(unittest.TestCase):
             with patch("kiloflop.editor.objdiff.ObjectFile.read", return_value=cut):
                 self.assertEqual(category_of_gap(game, gap, linked_files(game.modules), {"main": {"func": address}}),
                                  category)
+
+
+class DiffTest(unittest.TestCase):
+    def test_a_source_with_nothing_of_the_name(self):
+        """objdiff leaves the list out when an object has no symbols."""
+        original = {"symbols": [{"name": "func_02000000", "kind": "SYMBOL_FUNCTION", "size": "4"}]}
+        text = summary("src/hen.cpp", function_pairs({"left": original, "right": {}}), [])
+        self.assertIn("0 of 1 functions match.\n     0%  func_02000000  not in yours\n", text)
+        self.assertIn('extern "C"', text)
 
 
 class ContextTest(unittest.TestCase):

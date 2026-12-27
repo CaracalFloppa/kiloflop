@@ -18,7 +18,7 @@ from pathlib import Path
 
 from kiloflop.errors import UserError, run
 from kiloflop.formats.elf import Binding, ObjectFile, Section, Symbol, write_object
-from kiloflop.game import Game
+from kiloflop.game import GAME_FILE, Game
 from kiloflop.tools import run_metrowerks, write_object_list
 
 PACK = 200                              # objects in one
@@ -29,7 +29,7 @@ def pack(folder: Path, packs: Path) -> None:
     """Write the packs, and a script and a list of objects that use them."""
     shutil.rmtree(packs, ignore_errors=True)
     packs.mkdir()
-    names, waiting, new_places = [], {}, {}
+    names, packed, waiting, new_places = [], set(), {}, {}
 
     def write_waiting() -> None:
         if waiting:
@@ -45,6 +45,7 @@ def pack(folder: Path, packs: Path) -> None:
         if can_be_packed(each) and not global_names & defined:      # of two with the same name, the linker takes one
             defined |= global_names
             waiting[Path(path).name] = each
+            packed.add(Path(path).name)
             if len(waiting) == PACK:
                 write_waiting()
         else:
@@ -52,7 +53,13 @@ def pack(folder: Path, packs: Path) -> None:
     write_waiting()
 
     script = (folder / "arm9.lcf").read_text(encoding="utf-8")
-    script = re.sub(r"(\S+\.o)\((\S+)\)", lambda place: new_places.get(place[0], place[0]), script)
+
+    def new_place(place: re.Match) -> str:
+        if place[1] in packed:              # it may lack a section that delinks.txt says it has. compare.py says which
+            return new_places.get(place[0], "")
+        return place[0]
+
+    script = re.sub(r"(\S+\.o)\((\S+)\)", new_place, script)
     (packs / "arm9.lcf").write_text(script, encoding="utf-8", newline="\n")
     write_object_list(packs / "objects.txt", [*names, *alone])
 
@@ -89,11 +96,16 @@ def write_pack(objects: dict[str, ObjectFile], path: Path) -> dict[str, str]:
     return places
 
 
-def explain(output: str) -> str:
-    """The linker's errors, with what to do about the most common one."""
+def explain(output: str, start: str) -> str:
+    """The linker's errors, with what to do about the most common one. `start` is what the settings call the function
+    that the program starts with."""
     output = "\n".join(line for line in output.splitlines() if ": warning:" not in line)
     missing = sorted(set(re.findall(r"Undefined : \"(.+?)\"", output)))
-    if missing:
+    if start in missing:
+        output += (f"\n\nThe program starts with a function that `-m` in the `flags` of [link] in {GAME_FILE} "
+                   f"calls {start},\nand symbols.txt has none of that name. Write there what symbols.txt calls it: "
+                   "`dsd init` says Entry.")
+    elif missing:
         output += ("\n\nNo file defines " + ", ".join(missing) + ".\nIf you renamed one, use the same name in the "
                    "source and in symbols.txt.")
     return output
@@ -108,7 +120,7 @@ def link(game: Game, folder: Path) -> None:
                        [*game.link_flags, "-map", "closure,unused", "@packs/objects.txt", "packs/arm9.lcf",
                         "-o", "game.elf"], folder)
     except UserError as failure:
-        raise UserError(explain(str(failure))) from None
+        raise UserError(explain(str(failure), game.start_function)) from None
 
 
 def main() -> None:

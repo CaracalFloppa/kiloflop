@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kiloflop.build.link import pack
+from kiloflop.build.link import explain, pack
 from kiloflop.formats.elf import (
     SHF_ALLOC,
     SHT_PROGBITS,
@@ -51,6 +51,20 @@ class PackTest(unittest.TestCase):
         hen, cow = packed.sections
         self.assertIs(hen.relocations[0].symbol.section, cow)
         self.assertIsNone(cow.relocations[0].symbol.section)
+
+    def test_a_source_without_what_delinks_txt_says_it_has(self):
+        """The game links, and the comparison names what is missing."""
+        write_object(self.folder / "hen.o", [], [], 0)
+        (self.folder / "objects.txt").write_text("hen.o\n")
+        (self.folder / "arm9.lcf").write_text("HEN = .;\nhen.o(.text)\n")
+        pack(self.folder, self.folder / "packs")
+        self.assertEqual((self.folder / "packs/arm9.lcf").read_text().split(), ["HEN", "=", ".;"])
+
+
+class ExplainTest(unittest.TestCase):
+    def test_what_is_missing(self):
+        self.assertIn("No file defines feed.\n", explain('#   Undefined : "feed"', "Entry"))
+        self.assertIn("symbols.txt has none of that name", explain('#   Undefined : "_start"', "_start"))
 
 
 if __name__ == "__main__":

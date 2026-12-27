@@ -86,14 +86,15 @@ def compare(game: Game, source: str, objects: list[str], folder: Path) -> tuple[
                                             "-1", originals / path, "-2", Path(yours, path),
                                             "--format", "json", "--output", "-"))
             pairs += function_pairs(result)
-            data += [f"{shown_percent(section):>7}  data in {section['name']}" for section in result["left"]["sections"]
+            data += [f"{shown_percent(section):>7}  data in {section['name']}"
+                     for section in result["left"].get("sections", [])
                      if section.get("kind") in ("SECTION_DATA", "SECTION_BSS") and percent(section) < 100]
     return pairs, data
 
 
 def function_pairs(result: dict) -> list[tuple[dict | None, dict | None]]:
     """The original's functions, each with yours, and then those that only yours has."""
-    original, yours = (result[side]["symbols"] for side in ("left", "right"))
+    original, yours = (result[side].get("symbols", []) for side in ("left", "right"))
     pairs = [(symbol, yours[symbol["target_symbol"]] if "target_symbol" in symbol else None)
              for symbol in original if is_function(symbol)]
     return pairs + [(None, symbol) for symbol in yours if is_function(symbol) and "target_symbol" not in symbol]
@@ -119,7 +120,13 @@ def summary(name: str, pairs: list, data: list[str]) -> str:
     lines = [f"{name}: {len(pairs) - len(different)} of {len(pairs)} functions match."]
     for original, yours in different:
         what = "  not in yours" if yours is None else "  not in the ROM" if original is None else ""
+        if original is None and readable(yours) != yours["name"]:
+            what += f": symbols.txt has no {yours['name']}"
         lines.append(f"{shown_percent(original or yours):>7}  {readable(original or yours)}{what}")
+    if any(yours is None for _, yours in different):
+        lines.append("What is not in yours has another name there, or none: symbols.txt has names as the compiler "
+                     "writes them.\nWhile a function has its address for a name, the source needs `extern \"C\"` "
+                     "before it.")
     return "\n".join([*lines, *data, f"See one: kiloflop diff {name} FUNCTION"])
 
 

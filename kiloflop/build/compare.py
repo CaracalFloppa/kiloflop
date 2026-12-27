@@ -131,7 +131,7 @@ def load(game: Game) -> list[ModuleComparison]:
     program = ObjectFile.read(game.build / "link" / "game.elf")
     built_symbols: dict[str, dict[str, dict[int, int]]] = {}
     for symbol in program.symbols:
-        if symbol.section and symbol.is_named:
+        if symbol.section and symbol.is_named and symbol.offset:        # what is missing is at 0
             built_symbols.setdefault(symbol.section.name, {}).setdefault(symbol.name, {})[symbol.offset] = symbol.size
 
     comparisons = []
