@@ -190,6 +190,12 @@ class Rom:
                 return name if start == address else f"{name} + {hexadecimal(address - start)}"
         return f"0x{address:08x}"
 
+    def declared_name(self, place: Address) -> str:
+        """What a source can call the thing at this place: its name, without what the compiler put behind that, or the
+        one that dsd would make up."""
+        found = re.match(r"[A-Za-z_][\w:]*", readable(self.names.get(place, "")))
+        return found[0] if found else automatic_name("data", place)
+
     def find(self, wanted: str) -> Function:
         """The function that the user means: 0x0218d204, ov002:0x0218d204, its name or a part of it."""
         if typed := re.fullmatch(r"(?:(\w+):)?0x([0-9a-fA-F]+)", wanted):
@@ -210,6 +216,12 @@ class Rom:
         more = [f"  and {len(found) - SHOWN} more"] if len(found) > SHOWN else []
         raise UserError(f"{len(found)} functions could be {wanted}. Write the address of the one you mean:",
                         "\n".join(lines + more))
+
+
+def automatic_name(kind: str, place: Address) -> str:
+    """What dsd calls a function or data without a name."""
+    module, address = place
+    return f"{kind}_{'' if module in ('main', 'itcm', 'dtcm') else f'{module}_'}{address:08x}"
 
 
 def hexadecimal(number: int) -> str:

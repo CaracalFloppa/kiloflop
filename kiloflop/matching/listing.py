@@ -87,7 +87,9 @@ def constant_text(rom: Rom, place: Address) -> str:
         return hexadecimal(rom.word(place))
     if rom.is_text(target):
         text = "".join(chr(byte) if 0x20 <= byte < 0x7F else "." for byte in rom.text(target))
-        return f'"{text[:SHOWN_TEXT]}{"..." if len(text) > SHOWN_TEXT else ""}"'
+        text = f'"{text[:SHOWN_TEXT]}{"..." if len(text) > SHOWN_TEXT else ""}"'
+        is_sure = len(rom.text(target)) > 3 and rom.text(target).isascii()
+        return text if is_sure else f"{rom.name(target)} {text}"        # it can be a number, or a table of bytes
     return rom.name(target)
 
 

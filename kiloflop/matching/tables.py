@@ -123,7 +123,7 @@ class Finder:
                 found.elsewhere.append((place, f"in {source}"))
             elif source := self.owner(place, own):
                 found.elsewhere.append((place, f"which {source} uses as well"))
-            elif self.rom.is_text(place):
+            elif self.rom.is_text(place) and not self.is_number(place):
                 found.texts.append(place)
             elif not any(table.module == place[0] and table.start <= place[1] < table.end for table in found.tables):
                 table = self.table(place)
@@ -133,6 +133,14 @@ class Finder:
                                 and self.rom.is_text(target)]
         found.texts = sorted(set(found.texts))
         return found
+
+    def is_number(self, place: Address) -> bool:
+        """82 is the text "R" as well. The code loads it whole, and a text byte by byte."""
+        if len(self.rom.text(place)) > 3:
+            return False
+        self.read_users(place)
+        uses = self.reader.uses[place]
+        return bool(uses.reads) and not uses.passed_to and all(access.size == 4 for access in uses.reads)
 
     def between(self, module: str, known: set[Address], functions: set[Address]) -> set[Address]:
         """What stands between the first and the last of each section, unless other functions use it."""
@@ -292,7 +300,7 @@ class Writer:
             kind = self.structs[shape]
         entries = range(table.start, table.end - table.step + 1, table.step)
         rows = [self.entry(table, start) for start in entries]
-        name = "x" if table.is_local else self.rom.name(table.place)
+        name = "x" if table.is_local else self.rom.declared_name(table.place)
         if table.section == ".rodata" and not table.is_local:
             kind = f"{kind}const" if kind.endswith("*") else f"const {kind}"
         count = f"[{len(rows)}]" if len(rows) > 1 else ""

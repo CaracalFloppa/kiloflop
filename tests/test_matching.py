@@ -180,6 +180,13 @@ class ReadingTest(RomCase):
         self.assertFalse(rom.is_text(("main", FEEDS)))
         self.assertEqual(rom.text(("main", TEXTS)), b"Corn\n")
 
+    def test_a_name_for_a_declaration(self):
+        rom = self.rom()
+        rom.names |= {("main", TEXTS): "names$1042", ("main", TEXTS + 8): "@77"}
+        for place, name in ((("main", FEEDS), "feeds"), (("main", TEXTS), "names"),
+                            (("main", TEXTS + 8), "data_02000138"), (("ov002", FEEDS), "data_ov002_02000100")):
+            self.assertEqual(rom.declared_name(place), name)
+
     def test_a_text_as_cpp(self):
         self.assertEqual(literal(b'A "hen"\n\\\x81\x40'), r'"A \"hen\"\n\\\201@"')
 
@@ -191,6 +198,19 @@ class ReadingTest(RomCase):
         self.assertIn("bl count_hens;\n", shown)
         self.assertIn("r0 = s8 r4;", shown)
         self.assertNotIn(".word", shown)
+
+    @needs_capstone
+    def test_a_text_that_can_be_a_number(self):
+        """`hen_price` reads the last word of .data, 82, as a number. The text there would be "R"."""
+        rom = self.rom()
+        code = bytearray(rom.contents["main"].ljust(0x150, b"\0"))
+        struct.pack_into("<2I", code, 0, 0xE59F0008, 0xE5900000)        # ldr r0, =0x0200014c; ldr r0, [r0]
+        struct.pack_into("<I", code, 0x14C, 82)
+        (self.folder / "farm/extract/arm9/arm9.bin").write_bytes(code)
+        self.write("farm/config/relocs.txt", FILES["farm/config/relocs.txt"]
+                   + "from:0x02000010 kind:load to:0x0200014c module:main\n")
+        self.assertIn("\ns32 data_0200014c = 82;\n", self.match("data", "hen_price"))
+        self.assertIn('ldr r0, =data_02000104 + 72 "R";', self.match("show", "hen_price"))
 
     @needs_capstone
     def test_an_address_in_a_table_is_no_second_table(self):

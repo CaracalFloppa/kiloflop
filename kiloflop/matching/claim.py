@@ -32,7 +32,7 @@ from kiloflop.formats.dsd import AUTOMATIC_NAME, DsdSymbol, Module, read_symbols
 from kiloflop.game import Game
 from kiloflop.matching.attempts import prepared
 from kiloflop.matching.layout import Layout
-from kiloflop.matching.rom import Function, Rom
+from kiloflop.matching.rom import Function, Rom, automatic_name
 from kiloflop.matching.score import score
 from kiloflop.matching.tables import Finder, Table
 from kiloflop.matching.trial import Wanted
@@ -175,8 +175,7 @@ def renamed(rom: Rom, module: Module, functions: dict[int, str], places: list[in
         at = next((index for index, line in enumerate(lines)
                    if (found := re.search(r" kind:(?:data|bss)\S* addr:0x([0-9a-fA-F]+)", line))
                    and int(found[1], 16) > place), len(lines))
-        prefix = "" if module.name in ("main", "itcm", "dtcm") else f"{module.name}_"
-        lines.insert(at, f"data_{prefix}{place:08x} kind:data(any) addr:0x{place:08x}")
+        lines.insert(at, f"{automatic_name('data', (module.name, place))} kind:data(any) addr:0x{place:08x}")
 
     def from_table(line: re.Match[str]) -> str:
         target = int(line[1], 16)
