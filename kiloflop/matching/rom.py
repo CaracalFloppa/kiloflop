@@ -37,6 +37,11 @@ class Function:
         return readable(self.symbol)
 
     @property
+    def typed(self) -> str:
+        """Its address, as the commands take it."""
+        return f"{'' if self.module == 'main' else f'{self.module}:'}0x{self.address:08x}"
+
+    @property
     def end(self) -> int:
         return self.address + self.size
 
@@ -188,9 +193,10 @@ class Rom:
     def find(self, wanted: str) -> Function:
         """The function that the user means: 0x0218d204, ov002:0x0218d204, its name or a part of it."""
         if typed := re.fullmatch(r"(?:(\w+):)?0x([0-9a-fA-F]+)", wanted):
-            found = [self.function_at((module, int(typed[2], 16))) for module in self.modules
-                     if typed[1] in (None, module)]
+            address = int(typed[2], 16)
+            found = [self.function_at((module, address)) for module in self.modules if typed[1] in (None, module)]
             found = [function for function in found if function]
+            found = [function for function in found if function.address == address] or found
         else:
             functions = list(self.functions.values())
             found = [function for function in functions if wanted in (function.symbol, function.name)]

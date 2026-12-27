@@ -107,18 +107,20 @@ class Trial:
     def your_function(self, yours: ObjectFile) -> Symbol:
         """The function in the compiled object, by the game's name for it or else by its name in the source."""
         function, name = self.wanted.function, self.wanted.name
-        defined = [symbol for symbol in yours.symbols if symbol.section and symbol.kind == SymbolKind.FUNCTION]
+        defined = [symbol for symbol in yours.symbols if symbol.section and symbol.kind == SymbolKind.FUNCTION
+                   and symbol.is_named]
         named = ([symbol for symbol in defined if symbol.name == function.symbol]
                  or [symbol for symbol in defined if name in (symbol.name, readable(symbol.name))])
         if len(named) == 1:
             return named[0]
         if named:
             raise UserError(f"{self.source} has {len(named)} functions with the name {name}. Give the one you mean by "
-                            "its symbol:", "\n".join(f"  {symbol.name}=0x{function.address:08x}" for symbol in named))
-        new = [readable(symbol.name) for symbol in defined if symbol.name not in self.one.addresses]
+                            "its symbol:", "\n".join(f"  {symbol.name}={function.typed}" for symbol in named))
+        new = list(dict.fromkeys(readable(symbol.name) for symbol in defined
+                                 if symbol.name not in self.one.addresses))
         listed = "\nThe game's config doesn't know these in it:\n  " + "\n  ".join(new) if new else ""
         raise UserError(f"{self.source} makes no function {name}.{listed}",
-                        f"Say which one is meant: {new[0] if new else 'Chicken::lay'}=0x{function.address:08x}")
+                        f"Say which one is meant: {new[0] if len(new) == 1 else 'Chicken::lay'}={function.typed}")
 
 
 def errors_of(output: str, text: Path, source: str) -> str:

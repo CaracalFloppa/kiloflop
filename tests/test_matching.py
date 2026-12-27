@@ -16,12 +16,13 @@ from unittest.mock import Mock, patch
 from kiloflop import cli
 from kiloflop.errors import UserError
 from kiloflop.formats.dsd import Range
+from kiloflop.formats.elf import Section, Symbol, SymbolKind
 from kiloflop.game import Game
 from kiloflop.matching.claim import Claim, renamed, write_all
 from kiloflop.matching.definition import find_definition
 from kiloflop.matching.forms import Form, Forms, search
 from kiloflop.matching.layout import Layout
-from kiloflop.matching.rom import Rom, literal
+from kiloflop.matching.rom import Function, Rom, literal
 from kiloflop.matching.score import exchanged, score
 from kiloflop.matching.switch import show_switch
 from kiloflop.matching.tables import Finder
@@ -318,6 +319,15 @@ class OverlayTest(OverlayCase):
         self.assertEqual(found.free_ranges(rom, "ov002", "src/egg.cpp"),
                          [Range(".rodata.eggs", self.EGGS, self.EGGS + 8)])
 
+    def test_an_address_in_two_overlays(self):
+        """The function that starts there is meant, and not the one that only reaches over it."""
+        rom = self.rom()
+        self.assertEqual(rom.find("0x02000200").name, "pick_egg")
+        self.assertEqual(rom.find("ov003:0x02000200").name, "wait")
+        with self.assertRaisesRegex(UserError, "2 functions"):
+            rom.find("0x02000204")
+        self.assertEqual(rom.find("pick_egg").typed, "ov002:0x02000200")
+
     def test_a_section_with_a_longer_name(self):
         rom = self.rom()
         function = rom.find("pick_egg")
@@ -454,6 +464,21 @@ class TrialTest(unittest.TestCase):
             trial.compile(Path("build/tmp1/hen.cpp"), Path("hen.o"))
         self.assertIn("src/hen.cpp:4: undefined identifier 'egg'", str(caught.exception))
         self.assertNotIn("warning", str(caught.exception))
+
+    def test_which_function_of_the_source(self):
+        section = Section(".text", 1, 6, 4, 4)
+        yours = Mock(symbols=[Symbol(name, section=section, kind=SymbolKind.FUNCTION)
+                              for name in ("$a", "_ZN3Hen3layEv", "_ZN3Hen3layEi", "_ZN3Hen4feedEv")])
+        function = Function("ov002", 0x0218D204, 8, "func_ov002_0218d204", False, None, True)
+        for name, found in (("Hen::feed", "_ZN3Hen4feedEv"), ("_ZN3Hen3layEi", "_ZN3Hen3layEi")):
+            trial = self.trial(wanted=Wanted(function, name), one=Mock(addresses={}))
+            self.assertEqual(trial.your_function(yours).name, found)
+        for name, problem in (("Hen::lay", "2 functions with the name Hen::lay.*\\n  _ZN3Hen3layEv=ov002:0x0218d204"),
+                              ("Hen::sit", "no function Hen::sit.\\n.*in it:\\n  Hen::lay\\n  Hen::feed\\n"
+                                           "Say .*=ov002:0x0218d204")):
+            trial = self.trial(wanted=Wanted(function, name), one=Mock(addresses={}))
+            with self.assertRaisesRegex(UserError, problem):
+                trial.your_function(yours)
 
 
 class ScoreTest(unittest.TestCase):

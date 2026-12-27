@@ -371,7 +371,7 @@ def show_switch(rom: Rom, function: Function, names: dict[str, dict[int, str]]) 
         tree = follow(rom, function)
     except CannotFollow as reason:
         raise UserError(f"{function.name} does more than turn numbers into another: {reason}.",
-                        f"Read it with: kiloflop match show 0x{function.address:08x}") from None
+                        f"Read it with: kiloflop match show {function.typed}") from None
     inputs = " ".join(inputs_of(tree))
     last = max((number for number in range(4) if re.search(rf"\ba{number}\b", inputs)), default=-1)
     parameters = ", ".join(f"const char *a{number}" if f"(a{number} " in inputs else f"int a{number}"

@@ -116,6 +116,5 @@ def line_of(each: Open) -> str:
     if each.in_the_way and not each.twin:
         notes.append("needs " + ", ".join(each.in_the_way))
     notes += each.features
-    where = "" if each.function.module == "main" else f"{each.function.module}:"
-    return f"  {where}0x{each.function.address:08x} {each.function.size:6}  {each.function.name}" + (
+    return f"  {each.function.typed} {each.function.size:6}  {each.function.name}" + (
         f"   {'; '.join(notes)}" if notes else "")
