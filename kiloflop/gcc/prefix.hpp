@@ -12,12 +12,11 @@ typedef unsigned long long kiloflop_u64 __attribute__((aligned(4)));
 #define __alloca __builtin_alloca
 #define __declspec(kind) __attribute__((kind))
 
-// `__option(name)` asks for one of its settings. One that is not listed here is off.
+// `__option(name)` asks for one of its settings. One that is not listed here is off. compile.py adds enumsalwaysint.
 #define __option(name) KILOFLOP_OPTION_##name
 #define KILOFLOP_OPTION_bool 1
 #define KILOFLOP_OPTION_wchar_type 1
 #define KILOFLOP_OPTION_little_endian 1
-#define KILOFLOP_OPTION_enumsalwaysint 1
 
 // The C and C++ library's headers ask which version of the compiler reads them. headers.py makes them ask for this.
 #define KILOFLOP_MWERKS 0x4020

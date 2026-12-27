@@ -17,6 +17,7 @@ from kiloflop.formats.elf import (
     Symbol,
     write_object,
 )
+from kiloflop.gcc.compile import language_flags
 from kiloflop.gcc.link import SWITCH_HELPERS, check_inline_functions, make_runtime
 from kiloflop.gcc.objects import ADDRESS, ARM_BRANCH, ARM_CALL, ARM_JUMP, put_addends_in_place, write_for_gnu
 from kiloflop.gcc.script import OwnObject, translate
@@ -89,6 +90,17 @@ class InlineFunctionsTest(unittest.TestCase):
             del objects[Path(folder, "ARM9.o").as_posix()]
             with self.assertRaisesRegex(UserError, "hen_count in OV001 and OV002"):
                 check_inline_functions(objects)
+
+
+class FlagsTest(unittest.TestCase):
+    def test_enums_and_chars_are_as_the_original_compiler_was_told(self):
+        for flags, expected in ((["-char", "signed", "-enum", "int"], {"-fsigned-char", "-fno-short-enums"}),
+                                (["-O4,p"], {"-funsigned-char", "-fshort-enums"}),
+                                (["-enum", "min", "-enum", "int", "-char", "unsigned"],
+                                 {"-funsigned-char", "-fno-short-enums"})):
+            translated = language_flags("hen.cpp", flags)
+            self.assertEqual({flag for flag in translated if flag.endswith(("-char", "-enums"))}, expected)
+            self.assertEqual("-DKILOFLOP_OPTION_enumsalwaysint=1" in translated, "-fno-short-enums" in expected)
 
 
 class RuntimeTest(unittest.TestCase):

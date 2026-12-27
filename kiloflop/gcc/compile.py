@@ -15,9 +15,14 @@ from kiloflop.errors import run
 from kiloflop.gcc.version import GCC, missing_gcc
 
 TARGET = ["-mcpu=arm946e-s", "-marm", "-mfloat-abi=soft"]
-# How the original compiler was set, or always is, and GCC is not.
-SAME_LANGUAGE = ["-fsigned-char", "-fno-short-enums", "-fshort-wchar", "-fno-exceptions", "-fno-rtti", "-nostdinc",
+# How the original compiler always is, and GCC is not. The game's code uses neither exceptions nor run-time types.
+SAME_LANGUAGE = ["-fshort-wchar", "-fno-exceptions", "-fno-rtti", "-nostdinc",
                  "-include", (Path(__file__).parent / "prefix.hpp").as_posix()]
+# Two of its settings decide how large the game's classes are, and what a `char` above 127 means.
+SAME_SETTINGS = {
+    ("-char", "signed"): ["-fsigned-char"], ("-char", "unsigned"): ["-funsigned-char"],
+    ("-enum", "min"): ["-fshort-enums"], ("-enum", "int"): ["-fno-short-enums", "-DKILOFLOP_OPTION_enumsalwaysint=1"],
+}
 CPP = ["-x", "c++", "-std=gnu++98"]
 C = ["-x", "c", "-std=gnu99"]
 GCC_ONLY = [
@@ -32,9 +37,13 @@ GCC_ONLY_CPP = ["-Wno-template-body", "-fpermissive", "-fno-threadsafe-statics",
 
 
 def language_flags(source: str, flags: list[str], headers: str = "build/gcc/include") -> list[str]:
-    """The include folders and definitions of the original compiler's flags, in the way that GCC and clang take them.
-    Its other flags are about the code it makes. `headers` is the folder headers.py wrote."""
+    """The original compiler's flags that are about the language, in the way that GCC and clang take them. Its other
+    flags are about the code it makes. `headers` is the folder headers.py wrote."""
     translated = [*(C if source.endswith(".c") else CPP), *SAME_LANGUAGE, "-I", headers]
+    settings = {"-char": "unsigned", "-enum": "min"}        # what it does when no flag says it
+    settings |= {flag: value for flag, value in zip(flags, flags[1:], strict=False) if flag in settings}
+    for setting in settings.items():
+        translated += SAME_SETTINGS.get(setting, [])
     for flag, value in zip(flags, [*flags[1:], ""], strict=True):
         if flag in ("-i", "-ir"):
             translated += ["-I", value]
