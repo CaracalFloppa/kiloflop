@@ -24,7 +24,7 @@ from kiloflop.matching.forms import Form, Forms, search
 from kiloflop.matching.layout import Layout
 from kiloflop.matching.rom import Function, Rom, literal
 from kiloflop.matching.score import exchanged, score
-from kiloflop.matching.switch import show_switch
+from kiloflop.matching.switch import Return, Switch, Writer, show_switch
 from kiloflop.matching.tables import Finder
 from kiloflop.matching.trial import Trial, Wanted
 
@@ -237,6 +237,17 @@ int hen_price(int a0, int a1)
     return -1;
 }
 """)
+
+    def test_long_stretches_of_numbers(self):
+        """The longest one is what comes behind the `if`. One can go from the positive numbers on to the negative."""
+        for start, end, test in ((100, 1000, "100 <= a0 && a0 <= 999"), (1 << 31, 3 << 30, "a0 <= -1073741825"),
+                                 (0x7FFFFF00, 0x80000100, "0x7fffff00 <= static_cast<unsigned>(a0) && "
+                                                          "static_cast<unsigned>(a0) < 0x80000100"),
+                                 (0x7FFFFF00, 1 << 32, "static_cast<unsigned>(a0) >= 0x7fffff00")):
+            rest = ((0, 1 << 32),)                      # as long as it has to be
+            tree = Switch(0, 0, "r0", (((((start, end)),), Return(0, 0, 1)), (rest, Return(4, 4, 2))))
+            self.assertEqual(list(Writer({}).lines(tree)),
+                             [f"    if ({test}) {{", "        return 1;", "    }", "    return 2;"])
 
     def test_another_function(self):
         with self.assertRaisesRegex(UserError, "it calls another function"):

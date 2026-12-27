@@ -315,7 +315,7 @@ class Writer:
         for ranges, result in cases:
             if any(end - start > MOST_LABELS for start, end in ranges):
                 tests = [between(argument, *each) for each in ranges]
-                yield f"{indent}if ({tests[0].strip('()') if len(tests) == 1 else ' || '.join(tests)}) {{"
+                yield f"{indent}if ({' || '.join(tests) if len(tests) > 1 else without_brackets(tests[0])}) {{"
                 yield from self.lines(result, indent + "    ")
                 yield f"{indent}}}"
         labelled = [(ranges, result) for ranges, result in cases
@@ -352,12 +352,17 @@ def signed(number: int) -> int:
 def between(argument: str, start: int, end: int) -> str:
     first, last = signed(start), signed(end - 1)
     if first > last:                                        # as an unsigned number it is one stretch
-        return f"{start:#x} <= static_cast<unsigned>({argument})"
+        argument = f"static_cast<unsigned>({argument})"
+        return f"{argument} >= {start:#x}" if end == WRAP else f"({start:#x} <= {argument} && {argument} < {end:#x})"
     if last == HALF - 1:
         return f"{argument} >= {first}"
     if first == -HALF:
         return f"{argument} <= {last}"
     return f"({first} <= {argument} && {argument} <= {last})"
+
+
+def without_brackets(test: str) -> str:
+    return test[1:-1] if test.startswith("(") else test
 
 
 def inputs_of(tree: Tree) -> set[str]:
