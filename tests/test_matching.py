@@ -192,6 +192,13 @@ class ReadingTest(RomCase):
         self.assertNotIn(".word", shown)
 
     @needs_capstone
+    def test_an_address_in_a_table_is_no_second_table(self):
+        self.write("farm/config/delinks.txt", FILES["farm/config/delinks.txt"].partition("src/")[0])
+        self.write("farm/config/relocs.txt", FILES["farm/config/relocs.txt"].replace(
+            "from:0x020000b4", "from:0x02000068"))      # it has the address of the table's second member, too
+        self.assertRegex(self.match("list"), r"func_02000048   needs 1 table, 2 of the 2 functions it calls\n")
+
+    @needs_capstone
     def test_near(self):
         shown = self.match("near", "0x02000048")
         self.assertIn("cow_feed   0x02000078, src/cow.cpp", shown)

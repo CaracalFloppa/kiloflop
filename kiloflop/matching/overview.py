@@ -13,7 +13,7 @@ from kiloflop.errors import UserError
 from kiloflop.matching.code import instructions
 from kiloflop.matching.rom import Function, Rom
 from kiloflop.matching.similar import Similarity
-from kiloflop.matching.tables import DATA
+from kiloflop.matching.tables import Finder
 
 NEAR = 50                               # percent, from which on a similar function is worth a mention
 SHOWN = 20                              # of each group
@@ -29,7 +29,7 @@ class Open:
     features: list[str] = field(default_factory=list)
 
 
-def look_at(rom: Rom, similarity: Similarity, function: Function) -> Open:
+def look_at(rom: Rom, similarity: Similarity, finder: Finder, function: Function) -> Open:
     twin = next((twin for twin in similarity.twins(function) if not twin.is_open), None)
     found = Open(function, twin)
     if not twin:
@@ -37,13 +37,12 @@ def look_at(rom: Rom, similarity: Similarity, function: Function) -> Open:
                            if each.share >= NEAR and not each.function.is_open), None)
     targets = {rom.references[place] for address in range(function.address, function.end, 2)
                if (place := (function.module, address)) in rom.references}
-    data = {target for target in targets if rom.section(target) in DATA and not rom.is_vtable(target)}
-    private = [target for target in data if not rom.data_source(target)]
-    texts = sum(map(rom.is_text, private))
+    data = finder.find([function])
+    texts = sum(text in targets for text in data.texts)         # a table brings its own
     called = {target for target in targets if target in rom.functions and target != function.place}
     unread = sum(rom.functions[target].source is None for target in called)
-    if len(private) > texts:
-        found.in_the_way.append(counted(len(private) - texts, "table"))
+    if data.tables:
+        found.in_the_way.append(counted(len(data.tables), "table"))
     if texts:
         found.in_the_way.append(counted(texts, "text"))
     if unread:
@@ -66,8 +65,8 @@ def show_open(rom: Rom, beside: Path | None, everything: bool) -> str:
         functions = beside_source(rom, functions, rom.game.path_inside(beside))
     if not functions:
         return "Every function has a source."
-    similarity = Similarity(rom)
-    found = [look_at(rom, similarity, function) for function in functions]
+    similarity, finder = Similarity(rom), Finder(rom)
+    found = [look_at(rom, similarity, finder, function) for function in functions]
     groups = {
         "The same code as a function that has a source": [each for each in found if each.twin],
         "Nothing in the way": [each for each in found if not each.twin and not each.in_the_way],
