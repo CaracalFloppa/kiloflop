@@ -38,10 +38,11 @@ class OwnObject:
 
 
 def translate(script: str, objects: dict[str, str], own: list[OwnObject], size_names: list[str],
-              second_names: dict[str, str]) -> str:
+              second_names: dict[str, str], start: str) -> str:
     """The script. `objects` has the path of every other object by the name the script uses. `size_names` are the
     functions of symbols.txt that take a size: the two compilers write its type, size_t, in different ways.
-    `second_names` are other names for a function, each with its first one."""
+    `second_names` are other names for a function, each with its first one. The program starts with the function
+    `start`."""
     origins = dict(re.findall(r"^ +([\w.]+) : ORIGIN = (.+?)(?: *>.*)?$", script, re.M))
     origins = {region: origin_expression(origin) for region, origin in origins.items()}
     body = script[script.index("SECTIONS {") + len("SECTIONS {"):script.rindex("}")]
@@ -65,7 +66,7 @@ def translate(script: str, objects: dict[str, str], own: list[OwnObject], size_n
     lines += [f"PROVIDE({name} = {name[:4]}j{name[5:]});" for name in size_names]      # _Znwm is _Znwj to GCC
     lines += [f"PROVIDE({other} = {name});" for other, name in second_names.items()]
     # The first line that matches a section takes it, so the fast memories choose their functions first.
-    return "\n".join(["ENTRY(_start)", "SECTIONS {", *fast, *modules, *lines,
+    return "\n".join([f"ENTRY({start})", "SECTIONS {", *fast, *modules, *lines,
                       ".ARM.attributes 0 : { *(.ARM.attributes) }",
                       f"/DISCARD/ : {{ {EMPTY_OR_NOTES} }}", "}"]) + "\n"
 

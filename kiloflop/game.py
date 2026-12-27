@@ -235,6 +235,12 @@ class Game:
         return (self.unpacked_rom / "config.yaml").is_file()
 
     @property
+    def start_function(self) -> str:
+        """The function that the program starts with, which the linker's option `-m` names."""
+        return next((name for flag, name in zip(self.link_flags, self.link_flags[1:], strict=False)
+                     if flag in ("-m", "-main")), "__startup")
+
+    @property
     def build(self) -> Path:
         return self.root / "build"
 

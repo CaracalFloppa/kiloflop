@@ -73,7 +73,7 @@ def link_objects(folder: Path, game: Game, script: str, objects: dict[str, str],
     runtime = [OwnObject(path.as_posix(), "ARM9", {}) for path in make_runtime(folder, with_thumb)]
     names = {symbol.name for module in game.modules for symbol in read_symbols(module.symbols)}
     script = translate(script, others, [*own, *runtime], sorted(filter(re.compile("_Zn[wa]m").match, names)),
-                       second_names(game.modules))
+                       second_names(game.modules), game.start_function)
     # Several files can have a copy of an inline function, and GNU ld keeps the first it reads. That has to be the main
     # program's, because an overlay is not in memory all the time. GCC's comes before a library's, which can throw
     # exceptions. ld reads what the script names in the script's order, so the list has to be before everything else.

@@ -57,7 +57,8 @@ SECTIONS {
 class ScriptTest(unittest.TestCase):
     def test_own_code_ends_its_module_and_libraries_keep_their_place(self):
         lines = translate(SCRIPT, {"library.o": "others/library.o"}, [OwnObject("obj/farm.o", "OV001", {})],
-                          ["_Znwm"], {"hen_eat": "hen_feed"}).splitlines()
+                          ["_Znwm"], {"hen_eat": "hen_feed"}, "Entry").splitlines()
+        self.assertEqual(lines[0], "ENTRY(Entry)")
         self.assertEqual(lines[2:14], [
             "OV001 end_of_ARM9 : {",
             "OV001_TEXT_START = .;",

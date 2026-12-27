@@ -61,10 +61,13 @@ reason = "The original of this file is what -O3 gives."
 ```toml
 [link]
 linker = "2.0/sp1p5"                    # a folder of toolchain/mwccarm/
-flags = ["-proc", "arm946e", "-nostdlib", "-interworking", "-m", "_start"]
+flags = ["-proc", "arm946e", "-nostdlib", "-interworking", "-m", "Entry"]
 irq_stack_size = 0x400                  # NitroSDK's settings for the size of its two stacks
 system_stack_size = 0
 ```
+
+`-m` names the function that the program starts with, by its name in `symbols.txt`. `dsd init` calls it `Entry`, and in
+NitroSDK's source it is `_start`.
 
 NitroSDK puts a few small sections right after its start-up code, whichever file and module they come from. List them in
 their order in the game, starting with the start-up file itself:
