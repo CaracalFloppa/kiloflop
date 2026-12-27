@@ -11,7 +11,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from kiloflop import cli
 from kiloflop.errors import UserError
@@ -24,7 +24,7 @@ from kiloflop.matching.rom import Rom, literal
 from kiloflop.matching.score import exchanged, score
 from kiloflop.matching.switch import show_switch
 from kiloflop.matching.tables import Finder
-from kiloflop.matching.trial import Wanted
+from kiloflop.matching.trial import Trial, Wanted
 
 START = 0x02000000
 FEEDS, COW_FEEDS, TEXTS = START + 0x100, START + 0x118, START + 0x130
@@ -368,6 +368,26 @@ class ClaimTest(RomCase):
             trial.pair.return_value, trial.compiled_name = (same, same), "_Z8hen_feedi"
             self.assertIn("stays the ROM's", self.match("claim", "src/hen.cpp", "hen_feed=0x02000048"))
         self.assertIsNone(self.rom().data_source(("main", FEEDS)))
+
+
+class TrialTest(unittest.TestCase):
+    def trial(self, **parts: object) -> Trial:
+        """One without a ROM: what it needs for a test is in `parts`."""
+        trial = Trial.__new__(Trial)
+        trial.source = "src/hen.cpp"
+        vars(trial).update(parts)
+        return trial
+
+    def test_what_the_compiler_says(self):
+        """Its errors don't say that they are errors, and only the last line has the word."""
+        printed = ("build\\tmp1\\hen.cpp:3: warning: possible unwanted assignment\n"
+                   "build\\tmp1\\hen.cpp:4: undefined identifier 'egg'\n"
+                   "mwccarm.exe: ### Error: Compilation aborted at end of file ###")
+        trial = self.trial(one=Mock(compile=Mock(side_effect=UserError(printed))))
+        with self.assertRaises(UserError) as caught:
+            trial.compile(Path("build/tmp1/hen.cpp"), Path("hen.o"))
+        self.assertIn("src/hen.cpp:4: undefined identifier 'egg'", str(caught.exception))
+        self.assertNotIn("warning", str(caught.exception))
 
 
 class ScoreTest(unittest.TestCase):

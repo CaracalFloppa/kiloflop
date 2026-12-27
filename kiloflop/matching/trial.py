@@ -102,9 +102,7 @@ class Trial:
             with contextlib.redirect_stdout(io.StringIO()):
                 self.one.compile(text, compiled)
         except UserError as error:
-            lines = str(error).splitlines()
-            errors = [line for line in lines if re.search(r"\berror\b", line, re.I)]
-            raise UserError(f"{self.source} doesn't compile:", "\n".join(errors or lines)) from None
+            raise UserError(f"{self.source} doesn't compile:", errors_of(str(error), text, self.source)) from None
 
     def your_function(self, yours: ObjectFile) -> Symbol:
         """The function in the compiled object, by the game's name for it or else by its name in the source."""
@@ -121,6 +119,14 @@ class Trial:
         listed = "\nThe game's config doesn't know these in it:\n  " + "\n  ".join(new) if new else ""
         raise UserError(f"{self.source} makes no function {name}.{listed}",
                         f"Say which one is meant: {new[0] if new else 'Chicken::lay'}=0x{function.address:08x}")
+
+
+def errors_of(output: str, text: Path, source: str) -> str:
+    """What the compiler says about a source, without the warnings, and with the source's name for a copy of it. An
+    error has no word that would tell it from the rest, so what isn't known to be a warning stays."""
+    for name in (text.as_posix(), text.as_posix().replace("/", "\\")):
+        output = output.replace(name, source)
+    return "\n".join(line for line in output.splitlines() if not re.search(r":\d+: warning: ", line))
 
 
 def write_alone(whole: ObjectFile, name: str, path: Path) -> None:
