@@ -30,6 +30,9 @@ FLAGS = ["-nostdlib", "--gc-sections", "--use-blx", "--no-demangle",
          "--allow-multiple-definition",         # a source can define a function that the ROM's part still has, too
          "--orphan-handling=error"]      # so that nothing is left out without a word
 
+# What Thumb code calls for a `switch`, by the size of the entries in its table: these are GCC's own.
+SWITCH_HELPERS = [f"__gnu_thumb1_case_{entry}" for entry in ("uqi", "sqi", "uhi", "shi", "si")]
+
 
 def link(folder: Path, game: Game) -> None:
     stop_on_errors(folder, own_sources(game, linked_files(game.modules)))
@@ -63,12 +66,11 @@ def own_objects(folder: Path, game: Game) -> tuple[list[OwnObject], dict[str, Ow
 
 
 def link_objects(folder: Path, game: Game, script: str, objects: dict[str, str], others: dict[str, str],
-                 own: list[OwnObject], runtimes: tuple[str, ...] = ("runtime.s",)) -> None:
+                 own: list[OwnObject], with_thumb: bool = False) -> None:
     """Link `folder`/game.elf. `script` is the original linker's, and `others` has the paths of the objects in it.
-    `objects` is all of them, each with the module it goes to, or "" for the original compiler's."""
-    runtime = [OwnObject((folder / name).with_suffix(".o").as_posix(), "ARM9", {}) for name in runtimes]
-    for name, each in zip(runtimes, runtime, strict=True):
-        run_gnu([GCC, *TARGET, "-c", (Path(__file__).parent / name).as_posix(), "-o", each.path])
+    `objects` is all of them, each with the module it goes to, or "" for the original compiler's. `with_thumb` says
+    that GCC made Thumb code of some."""
+    runtime = [OwnObject(path.as_posix(), "ARM9", {}) for path in make_runtime(folder, with_thumb)]
     names = {symbol.name for module in game.modules for symbol in read_symbols(module.symbols)}
     script = translate(script, others, [*own, *runtime], sorted(filter(re.compile("_Zn[wa]m").match, names)),
                        second_names(game.modules))
@@ -81,6 +83,21 @@ def link_objects(folder: Path, game: Game, script: str, objects: dict[str, str],
     inputs = "\n".join(["INPUT(", *(f'"{path}"' for path in ordered), ")"])
     (folder / "game.ld").write_text(f"{inputs}\n{script}", encoding="utf-8", newline="\n")
     run_gnu([LINKER, *FLAGS, "-T", (folder / "game.ld").as_posix(), "-o", (folder / "game.elf").as_posix()])
+
+
+def make_runtime(folder: Path, with_thumb: bool) -> list[Path]:
+    """The objects with the functions that GCC's code calls by itself."""
+    paths = []
+    for name in ("runtime.s", "runtime_thumb.s") if with_thumb else ("runtime.s",):
+        paths.append((folder / name).with_suffix(".o"))
+        run_gnu([GCC, *TARGET, "-c", (Path(__file__).parent / name).as_posix(), "-o", paths[-1].as_posix()])
+    if with_thumb:
+        paths.append(folder / "libgcc_switch.o")
+        # The rest of the library stays out: the original compiler's has the same functions. GCC finds the library that
+        # fits -mthumb. Its debug information would need a place in the linker script.
+        run_gnu([GCC, *TARGET, "-mthumb", "-nostdlib", "-r", "-Wl,--strip-debug",
+                 *(f"-Wl,--undefined={name}" for name in SWITCH_HELPERS), "-lgcc", "-o", paths[-1].as_posix()])
+    return paths
 
 
 def reading_order(module: str) -> int:

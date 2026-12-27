@@ -15,6 +15,12 @@ Kiloflop downloads or runs programs that are not part of it and keep their own l
 | [GCC and GNU Binutils](https://gcc.gnu.org) | Compile and link the GCC build. You install these yourself |
 | Metrowerks CodeWarrior for Nintendo DS | The compiler, assembler and linker the games were built with |
 
+A ROM made by `kiloflop mod --gcc` with `-mthumb` among GCC's flags contains a part of GCC's runtime library, libgcc: the
+functions `__gnu_thumb1_case_...`, which Thumb code calls for a `switch`. Kiloflop doesn't have them. The build takes them
+from the GCC you installed. libgcc is under the GNU General Public License, version 3 or later, with the
+[GCC Runtime Library Exception](https://www.gnu.org/licenses/gcc-exception-3.1.html), version 3.1. No other build that
+Kiloflop makes has code of GCC's own library in it.
+
 The build graph follows the idea of [dtk-template](https://github.com/encounter/dtk-template) and of the
 [Phantom Hourglass decompilation](https://github.com/zeldaret/ph), both CC0: one script writes `build.ninja`, and
 ninja does the rest. None of their code is here.

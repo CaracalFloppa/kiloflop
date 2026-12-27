@@ -17,9 +17,10 @@ from kiloflop.formats.elf import (
     Symbol,
     write_object,
 )
-from kiloflop.gcc.link import check_inline_functions
+from kiloflop.gcc.link import SWITCH_HELPERS, check_inline_functions, make_runtime
 from kiloflop.gcc.objects import ADDRESS, ARM_BRANCH, ARM_CALL, ARM_JUMP, put_addends_in_place, write_for_gnu
 from kiloflop.gcc.script import OwnObject, translate
+from kiloflop.gcc.version import missing_version
 
 CODE = SHF_ALLOC | SHF_EXECUTE
 
@@ -88,6 +89,20 @@ class InlineFunctionsTest(unittest.TestCase):
             del objects[Path(folder, "ARM9.o").as_posix()]
             with self.assertRaisesRegex(UserError, "hen_count in OV001 and OV002"):
                 check_inline_functions(objects)
+
+
+class RuntimeTest(unittest.TestCase):
+    @unittest.skipIf(missing_version(), "needs GCC")
+    def test_what_thumb_code_calls_for_a_switch_is_gcc_s_own(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = {path.name: ObjectFile.read(path) for path in make_runtime(Path(folder), with_thumb=True)}
+        defined = {name: {symbol.name for symbol in made.symbols if symbol.section and symbol.is_named
+                          and symbol.binding != Binding.LOCAL} for name, made in runtime.items()}
+        self.assertEqual(defined["libgcc_switch.o"], set(SWITCH_HELPERS))
+        self.assertEqual(defined["runtime_thumb.o"], {"__aeabi_llsr", "__aeabi_lasr", "__aeabi_llsl", "__clzsi2"})
+        # The linker stops at a section that the script has no place for.
+        names = {section.name for section in runtime["libgcc_switch.o"].sections}
+        self.assertEqual({name for name in names if name.startswith(".debug")}, set())
 
 
 class ObjectTest(unittest.TestCase):

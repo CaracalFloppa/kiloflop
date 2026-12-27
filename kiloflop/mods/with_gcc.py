@@ -132,8 +132,7 @@ class GccGame:
         own = [replace(each, path=moved.get(each.path, each.path)) for each in self.own]
         with_thumb = "-mthumb" in (*self.options.flags, *self.options.fast_flags)
         objects |= {path.as_posix(): in_script(module) for path, module in mods.items()}
-        link_objects(self.folder, self.game, script, objects, others, own,
-                     ("runtime.s", "runtime_thumb.s") if with_thumb else ("runtime.s",))
+        link_objects(self.folder, self.game, script, objects, others, own, with_thumb)
         linked = ObjectFile.read(self.folder / "game.elf")
         end = next(symbol.offset for symbol in linked.symbols if symbol.name == "ITCM_TEXT_END")
         if end > ITCM_END:                      # GNU ld doesn't check this
