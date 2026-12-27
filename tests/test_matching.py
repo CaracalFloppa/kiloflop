@@ -304,6 +304,15 @@ class DataTest(RomCase):
                          [Range(".rodata", FEEDS, COW_FEEDS), Range(".data", TEXTS, TEXTS + 8),
                           Range(".data", TEXTS + 12, TEXTS + 20)])
 
+    def test_a_short_text_with_other_letters(self):
+        """By itself it could be a number. Among texts it is one."""
+        contents = CONTENTS.replace(b"Hay\0", b"\xC9t\xE9\0")
+        (self.folder / "farm/extract/arm9/arm9.bin").write_bytes(contents)
+        self.assertFalse(self.rom().is_text(("main", TEXTS + 8)))
+        shown = self.match("data", "0x02000048")
+        self.assertIn('{25, 0, "\\311t\\351"},', shown)
+        self.assertNotIn("holds addresses", shown)
+
     def test_constants_of_a_header(self):
         """The second table starts like the header's constants, so it is taken for a copy of them."""
         self.write("kiloflop.toml", FILES["kiloflop.toml"]

@@ -160,8 +160,10 @@ class Rom:
         end = self.contents[place[0]].find(b"\0", start)
         return self.contents[place[0]][start:end if end >= 0 else None]
 
-    def is_text(self, place: Address) -> bool:
-        """Whether a text is there: characters up to a zero, from a multiple of 4 on and behind another zero."""
+    def is_text(self, place: Address, others_are: bool = False) -> bool:
+        """Whether a text is there: characters up to a zero, from a multiple of 4 on and behind another zero. A short
+        one with letters that aren't ASCII, such as "Ete" with its accents, is only sure when the `others_are` texts
+        that stand in the same table."""
         module, address = place
         if self.section(place) not in (".data", ".rodata") or address % 4 or place in self.references:
             return False
@@ -170,8 +172,11 @@ class Rom:
         text = self.text(place)
         if any((module, inside) in self.references for inside in range(address, address + len(text) + 1, 4)):
             return False
+        if others_are and not text:
+            return True
         characters = sum(byte >= 0x20 or byte == 0x0A for byte in text)
-        return characters > 0.8 * len(text) and (len(text) > 3 or all(0x20 <= byte < 0x7F for byte in text))
+        is_sure = others_are or len(text) > 3 or all(0x20 <= byte < 0x7F for byte in text)
+        return characters > 0.8 * len(text) and is_sure
 
     def is_vtable(self, place: Address) -> bool:
         """A class's table of virtual functions, which the compiler makes: a name says so, or two zeros before the

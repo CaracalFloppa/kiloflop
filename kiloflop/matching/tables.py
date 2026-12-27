@@ -51,6 +51,9 @@ class Table:
     def place(self) -> Address:
         return self.module, self.start
 
+    def has_texts_at(self, address: int) -> bool:
+        return self.fields.get((address - self.start) % self.step) == "const char *"
+
 
 @dataclass
 class Found:
@@ -130,7 +133,7 @@ class Finder:
                 found.tables.append(table)
                 found.texts += [target for address in range(table.start, table.end, 4)
                                 if (target := self.rom.references.get((module, address))) and target[0] == module
-                                and self.rom.is_text(target)]
+                                and (table.has_texts_at(address) or self.rom.is_text(target))]
         found.texts = sorted(set(found.texts))
         return found
 
@@ -235,7 +238,9 @@ class Finder:
             entries = [(module, start + index * step + offset) for index in range(max(count, 1))]
             targets = {self.rom.references[entry] for entry in entries if entry in self.rom.references}
             if targets and offset % 4 == 0:
-                full[offset] = "const char *" if all(map(self.rom.is_text, targets)) else "const void *"
+                sure = sum(map(self.rom.is_text, targets))
+                are_texts = all(self.rom.is_text(target, others_are=2 * sure > len(targets)) for target in targets)
+                full[offset] = "const char *" if are_texts else "const void *"
                 if full[offset] == "const void *":
                     names = ", ".join(self.rom.name(target) for target in sorted(targets)[:4])
                     notes.append(f"the member at +{offset:#x} holds addresses of other things: {names}")
@@ -319,7 +324,8 @@ class Writer:
             target = self.rom.references.get(place)
             if target is None:
                 return hexadecimal(self.rom.word(place)) if self.rom.word(place) else "NULL"
-            return literal(self.rom.text(target)) if self.rom.is_text(target) else f"&{self.rom.name(target)}"
+            is_text = kind == "const char *" or self.rom.is_text(target)
+            return literal(self.rom.text(target)) if is_text else f"&{self.rom.name(target)}"
         return str(int.from_bytes(self.rom.bytes(place, SIZES[kind]), "little", signed=kind[0] == "s"))
 
 
