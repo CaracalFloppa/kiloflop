@@ -18,6 +18,7 @@ MAIN_PROGRAM = "arm9"                           # the folder for it. The others 
 SECOND_CPU = "arm7"
 MODULE_FOLDER = re.compile(rf"{MAIN_PROGRAM}|itcm|ov\d{{3}}|{SECOND_CPU}")
 SOURCES = (".c", ".cpp", ".s")
+GCC = "gcc"                                     # a switch that every mod has. --gcc turns it on
 
 
 @dataclass(frozen=True)
@@ -59,19 +60,30 @@ class Mod:
     patches: tuple[str, ...]                    # the game's files it changes
 
 
-def read_mods(folders: list[Path], extra: set[str], without: set[str], only: set[str] | None) -> list[Mod]:
+def read_mods(folders: list[Path], extra: set[str], without: set[str], only: set[str] | None,
+              with_gcc: bool = False) -> list[Mod]:
     """The mods, with their usual switches and those of `extra`, but not those of `without`. With `only`, they have
-    just the sources of these names, and no switches but `extra`."""
+    just the sources of these names, and no switches but `extra`. `with_gcc` turns the switch GCC on."""
+    if GCC in extra | without:
+        raise UserError(f'The switch "{GCC}" is on with --gcc and off without.',
+                        "Take it out of --with and --without.")
     settings = {folder: read_description(folder) for folder in folders}
     switches = {name: switch for folder in folders for name, switch in read_switches(settings[folder]).items()}
     on = set() if only is not None else {name for each in settings.values() for name in each.get("build_switches", ())}
+    if GCC in on:
+        raise UserError(f'"build_switches" can\'t have "{GCC}": it is on with --gcc and off without.',
+                        f"Take it out of {DESCRIPTION}.")
     for name in extra | without:
         if name not in switches:
             raise UserError(f'No mod has a switch "{name}".', f"There are: {', '.join(sorted(switches)) or 'none'}.")
-    on = with_needs((on - without) | extra, switches)
+    on = with_needs((on - without) | extra | ({GCC} if with_gcc else set()), switches)
+    if GCC in on and not with_gcc:
+        for_gcc = sorted(name for name in on - {GCC} if GCC in with_needs({name}, switches))
+        raise UserError(f"Only a build in which GCC compiles the game can have {', '.join(for_gcc)}.", "Add --gcc.")
     if refused := on & without:
         raise UserError(f"{', '.join(sorted(refused))} can't be off: another switch needs it.")
-    macros = tuple(switches[name].macro if name in switches else macro_of(name) for name in sorted(on))
+    macros = tuple(macro_of(name) if name == GCC or name not in switches else switches[name].macro
+                   for name in sorted(on))
     mods = [read_mod(folder, settings[folder], on, macros, only) for folder in folders]
     names = [mod.name for mod in mods]
     if twice := {name for name in names if names.count(name) > 1}:

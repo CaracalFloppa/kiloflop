@@ -113,6 +113,23 @@ Other programs may keep their own settings here. Kiloflop leaves alone what it d
 `--with feathers` and `--without debug` turn switches on and off for one build. `--only hens,coop` builds just the
 sources of these names, and turns every switch off that `--with` doesn't name.
 
+### Code for one compiler
+
+`--gcc` turns on a switch that every mod has, `gcc`, and defines `MOD_GCC`. It can't be turned on or off in another
+way. `mod.json` can give it sources, which take part only with `--gcc`, and lists. `leave_out` names those that take
+part only without, and a switch that `needs` it is an error in other builds:
+
+```json
+"switches": {
+  "gcc": {"sources": ["*/gcc_*"], "code_order": "code/gcc-order.txt"},
+  "smooth": {"needs": ["gcc"]}
+},
+"leave_out": [{"sources": ["*/original_*"], "with": "gcc", "reason": "GCC doesn't need this"}]
+```
+
+`MOD_GCC` says that GCC compiles the game too. With `--hybrid` it compiles only the mods, and only `__GNUC__` is
+defined.
+
 ## Several mods
 
 Give their folders in the order you want them loaded. A mod can include the headers of the others. These are errors, and

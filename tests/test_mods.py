@@ -127,6 +127,27 @@ class DescriptionTest(ModTest):
         mod, = read_mods([self.mod("hens", {}, build_switches=["loud"])], set(), set(), None)
         self.assertEqual(mod.macros, ("MOD_LOUD",))
 
+    def test_sources_for_builds_with_gcc_or_without(self):
+        sources = {f"arm9/{name}.cpp": "" for name in ("hens", "gcc_copy", "old_copy", "smooth")}
+        folder = self.mod("coop", sources, leave_out=[{"sources": ["*/old_copy*"], "with": "gcc"}], switches={
+            "gcc": {"sources": ["*/gcc_*"], "macro": "OTHER"}, "smooth": {"sources": ["*/smooth*"], "needs": ["gcc"]}})
+
+        def read(folder, with_gcc, extra=(), without=(), only=None):
+            mod, = read_mods([folder], set(extra), set(without), only, with_gcc)
+            return [source.path.stem for source in mod.sources], mod.macros
+
+        self.assertEqual(read(folder, False), (["hens", "old_copy"], ()))
+        self.assertEqual(read(folder, True), (["gcc_copy", "hens"], ("MOD_GCC",)))
+        self.assertEqual(read(folder, True, ["smooth"])[1], ("MOD_GCC", "MOD_SMOOTH"))
+        self.assertEqual(read(folder, True, only={"hens"}), (["hens"], ("MOD_GCC",)))
+        self.assertEqual(read(self.hens, True), (["hens"], ("MOD_GCC",)))       # one that doesn't mention it
+        for message, *arguments in (("can have smooth", False, ["smooth"]), ("Take it out of --with", True, ["gcc"]),
+                                    ("Take it out of --with", True, [], ["gcc"])):
+            with self.subTest(message), self.assertRaisesRegex(UserError, message):
+                read(folder, *arguments)
+        with self.assertRaisesRegex(UserError, "Take it out of mod.json"):
+            read(self.mod("nest", {}, build_switches=["gcc"]), True)
+
     def test_a_switch_has_an_order_of_its_own(self):
         """It takes the place of the mod's, and lists for the fast memory add up."""
         folder = self.mod("hens", {}, code_order="usual.txt", fast_memory="usual.txt", switches={

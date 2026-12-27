@@ -66,7 +66,8 @@ def names(text: str) -> set[str]:
 
 def build_mods(game: Game, options: argparse.Namespace) -> None:
     """Build the ROM into the folder `options.out`."""
-    mods = read_mods([folder.resolve() for folder in options.mods], options.extra, options.without, options.only)
+    mods = read_mods([folder.resolve() for folder in options.mods], options.extra, options.without, options.only,
+                     options.gcc)
     out = options.out.resolve()
     if out == game.build or out.is_relative_to(game.root) and not out.is_relative_to(game.build):
         raise UserError(f"{out} is a folder of the game's own.", "Give --out a new one, such as build/mod.")
