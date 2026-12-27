@@ -84,7 +84,7 @@ Four more folders are laid out the same way, each with its parts listed in its `
 each check of `ninja check`, `gcc/`, the build with GCC, `mods/`, for `kiloflop mod`, and `editor/`, the files for
 objdiff and code editors.
 
-They use `game.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/` (dsd's text files and
+They use `game.py` and `settings.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/` (dsd's text files and
 object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order, the way `graph.py`
 does for the build, and `diff.py`, `fix.py`, `rename.py` and `progress.py` are the commands of those names. `codecs/`
 reads and writes Nintendo's file formats, for a game's own data tools.

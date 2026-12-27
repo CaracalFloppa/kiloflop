@@ -7,11 +7,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from kiloflop.build.compile import write_header_list
 from kiloflop.errors import UserError
 from kiloflop.game import CompileRule, Game, settings_for
-from kiloflop.graph import NinjaFile, add_gcc, step_code
+from kiloflop.graph import NinjaFile, add_gcc, check_count_only, step_code
 
 GAME = """
 [game]
@@ -107,6 +108,27 @@ class ConfigTest(unittest.TestCase):
     def test_flags_that_do_not_exist(self):
         with tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(UserError, '"@comon" are used'):
             load_game(folder, '["@comon"]')
+
+    def test_settings_that_say_nothing(self):
+        mistakes = {
+            '[checks]\nown_cod = ["src/farm/*"]': r"\[checks\] in kiloflop.toml has the setting `own_cod`",
+            '[checks]\nown_code = "src/farm/*"': r"`own_code` in \[checks\] in kiloflop.toml is not a list",
+            '[mods]\nmemory_to_spare = "1000"': r"`memory_to_spare` in \[mods\] in kiloflop.toml is not a number",
+            '[[exception]]\nfiles = ["a.c"]\nflag = []': r"\[\[exception\]\] in kiloflop.toml has the setting `flag`",
+            '[exception]\nfiles = ["a.c"]': r"(?s)`exception` in kiloflop.toml is not a table.*\[\[exception\]\]",
+            '[check]\n': "kiloflop.toml has the setting `check`",
+        }
+        for text, message in mistakes.items():
+            with self.subTest(text), tempfile.TemporaryDirectory() as folder:
+                Path(folder, "kiloflop.toml").write_text(GAME.format(flags="[]") + text)
+                with self.assertRaisesRegex(UserError, message):
+                    Game.load(Path(folder))
+
+    def test_checks_that_can_only_be_counted(self):
+        for name, message in (("lnt", "there is no such check"), ("modules", "whether the code is the game's")):
+            with self.assertRaisesRegex(UserError, message):
+                check_count_only(SimpleNamespace(checks=SimpleNamespace(count_only=(name,))))
+        check_count_only(SimpleNamespace(checks=SimpleNamespace(count_only=("lint", "docs"))))
 
     def test_later_rules_win(self):
         rules = (CompileRule(("*",), "2.0/sp1p5", ("-O4,p",)),

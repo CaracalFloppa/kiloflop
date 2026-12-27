@@ -2,7 +2,8 @@
 
 Two files at the top of the game's repository, both in [TOML](https://toml.io). `kiloflop.toml` is about the game.
 `libraries.toml` is about the libraries it was linked with, and is optional. `requirements.txt` beside them says which
-version of Kiloflop to use. Addresses are in dsd's own files, which Kiloflop reads but never writes.
+version of Kiloflop to use. Addresses are in dsd's own files, which Kiloflop reads but never writes, but for the names
+that `kiloflop rename` changes. A setting that this page doesn't describe is an error.
 
 ## `kiloflop.toml`
 
@@ -116,7 +117,7 @@ count_only = ["gcc", "lint"]                    # checks that say how many probl
 | `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. Anything else in it, such as a comment with the evidence, is for people. `kiloflop rename` keeps the old name as `aka` |
 | `words` | A TOML file: words, names and parts of names with their replacements, and where to look for them. `checks/names.py` describes its tables |
 | `data_formats` | A package with the functions that `checks/data.py` describes |
-| `count_only` | Checks to work towards, while there is much left to do. Leave out `modules`, `symbols`, `source` and `names`, which say whether the code is the game's |
+| `count_only` | Checks to work towards, while there is much left to do. It can't have `modules`, `symbols`, `source` and `names`, which say whether the code is the game's |
 
 A check with nothing to go by is skipped: `format` without a `.clang-format`, `lint` without a `.clang-tidy`, `data`
 without `data_formats`, `names` without `names` and `words`.

@@ -68,3 +68,4 @@ CHECKS = (
     Check("docs", "Links between documents work, and no file has the marks of an unfinished merge.",
           "files that git lists"),
 )
+NEVER_COUNTED = ("modules", "symbols", "source", "names")      # they say whether the code is the game's

@@ -1,8 +1,8 @@
 """What Kiloflop knows about a game: `kiloflop.toml` and `libraries.toml` in the game's repository.
 
 `Game.find()` reads them from the folder a command runs in, or the nearest one above it. The steps of the build run at
-the top of the repository, and use `Game.load()`. Everything that differs from
-one game to the next is in those two files or in dsd's own config, never in Kiloflop's code.
+the top of the repository, and use `Game.load()`. Everything that differs from one game to the next is in those two
+files or in dsd's own config, never in Kiloflop's code.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from kiloflop.errors import UserError
 from kiloflop.formats.dsd import Module, modules_in
 from kiloflop.formats.yamlfile import read_yaml
+from kiloflop.settings import GAME_SETTINGS, LIBRARY_SETTINGS, check_settings
 
 GAME_FILE = "kiloflop.toml"
 LIBRARIES_FILE = "libraries.toml"
@@ -117,7 +118,7 @@ class Arm7:
 @dataclass(frozen=True)
 class Game:
     root: Path
-    name: str                           # short, for file names: "ioh"
+    name: str                           # short, for file names: "farm"
     title: str
     rom: Path
     rom_sha1: str
@@ -148,13 +149,11 @@ class Game:
     def load(cls, root: Path) -> Game:
         settings = read_toml(root / GAME_FILE)
         libraries = read_toml(root / LIBRARIES_FILE) if (root / LIBRARIES_FILE).is_file() else {}
+        check_settings(settings, GAME_SETTINGS, GAME_FILE)
+        check_settings(libraries, LIBRARY_SETTINGS, LIBRARIES_FILE)
         flag_sets = settings.get("flags", {})
 
         def rule(table: dict, drop_unused: bool | None = None) -> CompileRule:
-            for key in ("files", "flags", "extra_flags"):
-                if not isinstance(table.get(key, []), list):
-                    raise UserError(f'`{key} = "{table[key]}"` in {GAME_FILE} or {LIBRARIES_FILE} is not a list.',
-                                    f'Write it as `{key} = ["..."]`.')
             flags = expand_flags(table["flags"], flag_sets) if "flags" in table else None
             return CompileRule(tuple(table["files"]), table.get("compiler"), flags,
                                expand_flags(table.get("extra_flags", []), flag_sets), table.get("original"),

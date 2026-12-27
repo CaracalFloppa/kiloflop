@@ -50,7 +50,7 @@ import clang_tidy
 
 from kiloflop.build import arm7
 from kiloflop.build.place import LinkedFile, linked_files, own_sources
-from kiloflop.checks import CHECKS
+from kiloflop.checks import CHECKS, NEVER_COUNTED
 from kiloflop.checks.lint import clang_flags
 from kiloflop.errors import UserError
 from kiloflop.files import write_if_changed
@@ -114,6 +114,7 @@ def write_graph(game: Game) -> None:
     ninja = NinjaFile()
     files = linked_files(game.modules)
     check_exceptions(game, files)
+    check_count_only(game)
 
     # What the user or dsd wrote, and the steps read.
     settings = [name for name in (GAME_FILE, LIBRARIES_FILE) if (game.root / name).is_file()]
@@ -333,6 +334,17 @@ def check_exceptions(game: Game, files: list[LinkedFile]) -> None:
         if not any(rule.matching_pattern(file.entry.source) for file in files):
             raise UserError(f"An [[exception]] in {GAME_FILE} is for {', '.join(rule.files)}, but the game has no such "
                             "source.", "Correct the path, or take the exception out.")
+
+
+def check_count_only(game: Game) -> None:
+    countable = [check.name for check in CHECKS if check.name not in NEVER_COUNTED]
+    for name in game.checks.count_only:
+        if name in NEVER_COUNTED:
+            raise UserError(f"`count_only` in {GAME_FILE} has {name}, which says whether the code is the game's.",
+                            "Take it out, and correct what the check finds.")
+        if name not in countable:
+            raise UserError(f"`count_only` in {GAME_FILE} has {name}, and there is no such check.",
+                            f"It can have: {', '.join(countable)}.")
 
 
 def compile_edge(ninja: NinjaFile, game: Game, source: str, stem: str, settings: CompileSettings) -> None:
