@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -60,7 +61,11 @@ def main() -> None:
 
     options = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)         # in a log too, messages and errors keep their order
-    run(lambda: options.run(Game.find(), options))
+    try:
+        run(lambda: options.run(Game.find(), options))
+    except BrokenPipeError:                             # what reads the output has enough of it, such as `head`
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())      # Python writes the rest when it ends
+        sys.exit(1)
 
 
 def run_setup(game: Game, options: argparse.Namespace) -> None:

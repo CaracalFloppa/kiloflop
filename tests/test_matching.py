@@ -9,6 +9,7 @@ import random
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -762,6 +763,20 @@ int Hen::feed() const { return ::feed(1); }
     def test_what_is_not_there(self):
         with self.assertRaisesRegex(UserError, "no function cow"):
             find_definition(self.TEXT, "cow")
+
+
+class OutputTest(unittest.TestCase):
+    def test_a_reader_that_has_enough(self):
+        """`kiloflop match list | head` ends without a stack trace."""
+        program = ("import sys; from unittest.mock import Mock; from kiloflop import cli; cli.Game = Mock(); "
+                   "cli.show_diff = lambda *_: [print('x' * 100) for _ in range(9999)]; "
+                   "sys.argv = ['kiloflop', 'diff']; cli.main()")
+        with subprocess.Popen([sys.executable, "-c", program], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as process:
+            process.stdout.read(10)
+            process.stdout.close()
+            self.assertEqual(process.stderr.read(), b"")
+        self.assertEqual(process.returncode, 1)
 
 
 class WantedTest(RomCase):
