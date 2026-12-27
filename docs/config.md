@@ -182,6 +182,10 @@ How much of the memory that the game works with it can do without. [Mods](mods.m
 out, play the parts of the game that use the most, look for the largest free block at the worst moment, and take off
 what you want as a margin. Without this setting, `kiloflop mod` only says how much the mods take.
 
+### Matching
+
+`[[match.header_data]]` is about headers whose constants stand in every source: see [matching.md](matching.md).
+
 ## `requirements.txt`
 
 One line names the version of Kiloflop the game uses, by the address and the SHA-256 of its package:

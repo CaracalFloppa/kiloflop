@@ -9,6 +9,7 @@ from kiloflop.diff import show_diff
 from kiloflop.errors import run
 from kiloflop.fix import fix
 from kiloflop.game import Game
+from kiloflop.matching.cli import add_arguments as add_match_arguments
 from kiloflop.mods.build import add_arguments, build_mods
 from kiloflop.rename import rename
 from kiloflop.setup.run import next_step, setup
@@ -32,6 +33,9 @@ def main() -> None:
                                                        "kiloflop.toml")
     command.set_defaults(run=lambda game, options: show_diff(game.in_version(options.version), options.source,
                                                              options.function))
+
+    add_match_arguments(commands.add_parser("match", help="help with the work on one function, from the ROM's "
+                                                          "instructions to a source that matches"))
 
     command = commands.add_parser("mod", help="build the game with your own changes, from a folder of its own")
     add_arguments(command)
