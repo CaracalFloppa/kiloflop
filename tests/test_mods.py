@@ -301,6 +301,14 @@ class MemoryTest(ModTest):
         section, = padding.sections
         self.assertEqual((section.name, 4 + 16 + 64 + section.size), (".bss.new.main", CACHE_PART))
 
+    def test_padding_of_every_kind(self):
+        for kind in ("text", "rodata", "data", "bss"):
+            section = Section(f".{kind}.new.main", SHT_PROGBITS, SHF_ALLOC, 100, 4, bytes(100))
+            marks = [Symbol(f"ARM9_{kind.upper()}_{end}", None, 0x1000) for end in ("START", "END")]
+            program = SimpleNamespace(mods={"hens": ObjectFile(0, [section], [])})
+            padding, = cache_padding(program, marks, ["main"]).sections
+            self.assertEqual((padding.name, padding.size), (section.name, CACHE_PART - 100))
+
     def test_read_only_data_goes_to_a_place_that_is_there(self):
         contents = made(("names",), kind=".rodata")
         self.placed(contents)

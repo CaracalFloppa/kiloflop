@@ -170,7 +170,7 @@ def cache_padding(program: Program, original: list[Symbol], modules: list[str]) 
     for made in program.mods.values():
         for section in used_sections(made):
             _, kind, _, module = section.name.split(".")
-            if module in modules and kind != "rodata":
+            if module in modules:
                 if section.name not in starts:
                     starts[section.name] = ends[section.name] = end_of(original, module, kind)
                 ends[section.name] = rounded(ends[section.name], max(section.alignment, 4)) + section.size
@@ -179,7 +179,7 @@ def cache_padding(program: Program, original: list[Symbol], modules: list[str]) 
         _, kind, _, module = name.split(".")
         if size := -(rounded(end) - starts[name]) % CACHE_PART:
             in_rom = kind != "bss"
-            flags = SHF_ALLOC | (SHF_EXECUTE if kind == "text" else SHF_WRITE)
+            flags = SHF_ALLOC | {"text": SHF_EXECUTE, "rodata": 0}.get(kind, SHF_WRITE)
             padding.append(Section(name, SHT_PROGBITS if in_rom else SHT_NOBITS, flags, size, 4, bytes(size * in_rom)))
     # The linker leaves out what has no name.
     return ObjectFile(0, padding, [Symbol(f"padding{section.name}", section, 0, section.size, SymbolKind.OBJECT)
