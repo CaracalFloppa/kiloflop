@@ -36,9 +36,9 @@ class Wanted:
     @classmethod
     def parse(cls, rom: Rom, text: str) -> Wanted:
         """`Chicken::lay`, or `Chicken::lay=0x0218d204` while the ROM's function has no name yet."""
-        name, _, address = text.partition("=")
-        function = rom.find(address or name)
-        return cls(function, name if address else function.name)
+        typed = re.fullmatch(r"(.+)=([\w:]+)", text)            # `Egg::operator==` has no address behind its last sign
+        function = rom.find(typed[2] if typed else text)
+        return cls(function, typed[1] if typed else function.name)
 
 
 class Trial:

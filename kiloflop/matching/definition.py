@@ -16,20 +16,30 @@ class Definition:
     end: int
 
 
-def find_definition(text: str, name: str) -> Definition:
-    """`name` is as in the source, `Chicken::lay`. In a namespace or a class the last word of it is enough."""
+def find_definition(text: str, name: str, like: str | None = None) -> Definition:
+    """`name` is as in the source, `Chicken::lay`. In a namespace or a class the last word of it is enough. Of several
+    with this name it is the one that starts like the function in the text `like`."""
     code = without_comments(text)
     words = name.split("::")
     for count in range(len(words), 0, -1):
         pattern = r"\s*::\s*".join(re.escape(word) for word in words[-count:])
         found = [each for start in re.finditer(rf"(?<![\w:~.>]){pattern}\s*(?=\()", code)
                  if (each := definition_at(code, start))]
+        if len(found) > 1 and like is not None:
+            wanted = heading(like, find_definition(like, name))
+            found = [each for each in found if heading(text, each) == wanted] or found
         if len(found) == 1:
             return found[0]
         if found:
             raise UserError(f"The source defines {len(found)} functions with the name {name}.",
-                            "Write the text of the one you mean into a file, and give that to the command.")
+                            "Write the one you mean into a file, with its first line as in the source, and give that "
+                            "to `kiloflop match try`.")
     raise UserError(f"The source has no function {name}.", "Is it written by a macro, or is it from a header?")
+
+
+def heading(text: str, place: Definition) -> str:
+    """What stands before the function's body, however it is laid out."""
+    return "".join(without_comments(text)[place.start:place.body].split())
 
 
 def definition_at(code: str, name: re.Match[str]) -> Definition | None:

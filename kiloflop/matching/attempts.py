@@ -14,7 +14,7 @@ from kiloflop.errors import UserError
 from kiloflop.files import write_if_changed
 from kiloflop.game import Game
 from kiloflop.matching.definition import find_definition
-from kiloflop.matching.forms import Forms, search
+from kiloflop.matching.forms import Forms, first_form, search
 from kiloflop.matching.rom import Rom
 from kiloflop.matching.score import KINDS, Score, exchanged, score
 from kiloflop.matching.trial import Trial, Wanted
@@ -71,8 +71,9 @@ def try_forms(game: Game, source: Path, function: str, file: Path | None, move_l
     rom = Rom(game)
     wanted = Wanted.parse(rom, function)
     text = (game.root / name).read_text(encoding="utf-8")
-    place = find_definition(text, wanted.name)
-    forms = Forms(file.read_text(encoding="utf-8").strip() if file else text[place.start:place.end], move_locals)
+    own = file.read_text(encoding="utf-8").strip() if file else None
+    place = find_definition(text, wanted.name, own and first_form(own))
+    forms = Forms(own or text[place.start:place.end], move_locals)
 
     def whole(form) -> str:
         return text[:place.start] + forms.write(form) + text[place.end:]

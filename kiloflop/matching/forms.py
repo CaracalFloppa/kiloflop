@@ -118,7 +118,7 @@ class Forms:
             if pick != usual:
                 shown = "".join(part if isinstance(part, str) else "..." for part in options[name][pick])
                 text = " ".join(shown.split())
-                found.append(f"{'' if name.isdigit() else name + ': '}{text or '(nothing)'}")
+                found.append(f"{name}: {text or '(nothing)'}")
         if form.top != first.top:
             found.append(f"at the top: {', '.join(self.locals[index].name for index in form.top)}")
         return " | ".join(found) or "as it is"
@@ -149,6 +149,12 @@ class Forms:
                         continue
                 top.insert(chance.randrange(len(top) + 1), index)
         return Form(tuple(picks), tuple(top))
+
+
+def first_form(text: str) -> str:
+    """The text with the first option of each choice."""
+    forms = Forms(text)
+    return forms.write(forms.first)
 
 
 def parse(text: str) -> Text:

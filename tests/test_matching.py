@@ -20,7 +20,7 @@ from kiloflop.formats.elf import Section, Symbol, SymbolKind
 from kiloflop.game import Game
 from kiloflop.matching.claim import Claim, renamed, write_all
 from kiloflop.matching.definition import find_definition
-from kiloflop.matching.forms import Form, Forms, search
+from kiloflop.matching.forms import Form, Forms, first_form, search
 from kiloflop.matching.layout import Layout
 from kiloflop.matching.rom import Function, Rom, literal
 from kiloflop.matching.score import exchanged, score
@@ -612,6 +612,13 @@ int Hen::feed() const { return ::feed(1); }
         self.assertTrue(self.TEXT[place.start:].startswith("static int feed(int a)\n{"))
         self.assertTrue(self.TEXT[:place.end].endswith("return 0;\n}"))
 
+    def test_two_with_one_name(self):
+        text = "int f(int a) { return a; }\nint f(int a, int b)\n{\n    return b;\n}\n"
+        with self.assertRaisesRegex(UserError, "2 functions with the name f"):
+            find_definition(text, "f")
+        place = find_definition(text, "f", first_form("@{int@|short@} f(int a,\n      int b) { return a + b; }"))
+        self.assertEqual(text[place.start:place.end], "int f(int a, int b)\n{\n    return b;\n}")
+
     def test_what_is_not_there(self):
         with self.assertRaisesRegex(UserError, "no function cow"):
             find_definition(self.TEXT, "cow")
@@ -623,6 +630,9 @@ class WantedTest(RomCase):
         wanted = Wanted.parse(rom, "Hen::feed=0x02000048")
         self.assertEqual((wanted.name, wanted.function.address), ("Hen::feed", START + 0x48))
         self.assertEqual(Wanted.parse(rom, "price").name, "hen_price")
+        self.assertEqual(Wanted.parse(rom, "Egg::operator===0x02000048").name, "Egg::operator==")
+        with self.assertRaisesRegex(UserError, "no function Egg::operator==."):
+            Wanted.parse(rom, "Egg::operator==")
 
 
 if __name__ == "__main__":
