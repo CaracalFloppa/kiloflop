@@ -4,7 +4,8 @@ Kiloflop builds matching decompilations of Nintendo DS games. A matching decompi
 game's original compiler turns into the very same bytes as the game. Kiloflop compiles that source, links it, compares
 every byte with your own copy of the game, and says which function is wrong when they differ.
 
-A game's repository holds its source and its config. Kiloflop holds everything that is the same for every game.
+A game's repository holds its source and its config. Kiloflop holds everything that is the same for every game. It is
+for games of the DS: the extra programs of a game that was enhanced for the DSi (`arm9i`, `arm7i`) are not built.
 
 ## Build a game
 
@@ -57,7 +58,8 @@ work, into the libraries as well.
 
 **Give things names.** `kiloflop rename func_ov002_02123456 count_eggs`, `kiloflop rename Chicken Hen` for a class, or
 `kiloflop rename Chicken::lay Chicken::lay_egg` for a member. It replaces the word in all the project's own code, so a
-local variable of that name changes too: look at `git diff` afterwards. When another class has a `lay` as well, it
+local variable of that name changes too. If it can't be an ordinary word, such as `count_eggs`, it is also replaced in
+documents and tools. Look at `git diff` afterwards. When another class has a `lay` as well, it
 changes nothing and tells you how to rename just the one, in a code editor and then with `--symbols-only`. Run `ninja`
 after it: a name that is in the way of another stops the build.
 
@@ -86,21 +88,24 @@ Four more folders are laid out the same way, each with its parts listed in its `
 each check of `ninja check`, `gcc/`, the build with GCC, `mods/`, for `kiloflop mod`, and `editor/`, the files for
 objdiff and code editors.
 
-They use `game.py` and `settings.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/` (dsd's text files and
-object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order, the way `graph.py`
-does for the build, and `diff.py`, `fix.py`, `rename.py` and `progress.py` are the commands of those names. `codecs/`
-reads and writes Nintendo's file formats, for a game's own data tools.
+They use `game.py` and `settings.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/`
+(dsd's text files and object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order,
+the way `graph.py` does for the build, and `diff.py`, `fix.py`, `rename.py` and `progress.py` are the commands of those
+names. `codecs/` reads and writes Nintendo's file formats, for a game's own data tools: see
+[docs/data.md](docs/data.md).
 
 - [docs/start.md](docs/start.md): how to start on a new game
 - [docs/build.md](docs/build.md): what the build needs, and the way of one function from source to ROM
 - [docs/design.md](docs/design.md): the few rules that all of this follows, and why
 - [docs/checks.md](docs/checks.md): what each check asks, and how to write an exception
 - [docs/config.md](docs/config.md): every setting of a game
+- [docs/data.md](docs/data.md): how to read a game's data files, and prove it on every one
 - [docs/mods.md](docs/mods.md): how to write a mod, and to build several into one ROM
 
 `python -m unittest discover -s tests` runs the tests. They need ninja, but no compiler and no ROM.
 
-Kiloflop was written with Claude, an AI model. What says that it works is its tests and the whole game that it rebuilds,
-byte for byte: [Harvest Moon DS: Island of Happiness](https://github.com/CaracalFloppa/hm-ioh-decomp).
+Kiloflop was written with Claude, an AI model. What says that it works is its tests and the one whole game that it
+rebuilds so far, byte for byte:
+[Harvest Moon DS: Island of Happiness](https://github.com/CaracalFloppa/hm-ioh-decomp).
 
 Kiloflop is under the MIT license. [NOTICE.md](NOTICE.md) names the programs it runs.

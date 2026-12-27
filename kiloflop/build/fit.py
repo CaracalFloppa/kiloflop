@@ -8,7 +8,8 @@ the other, in the order of their addresses. So a part is where it belongs when a
 
 A function or variable you add to the game's code has no address in the config yet. It is kept, right after what comes
 before it in the source, and all that follows it moves. One that is `static` is kept if something uses it. Library files
-leave out everything new that nothing uses, because libraries hold much that the game never used.
+leave out everything new that nothing uses, because libraries hold much that the game never used. A source with an entry
+that isn't `complete` leaves out everything new, because what is cut from the ROM can't use it.
 
 Three things make this step necessary:
 - The original linker dropped code and data the game never uses.

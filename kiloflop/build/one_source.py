@@ -1,9 +1,9 @@
 """Build one source by itself: for objdiff each time you save, and for `kiloflop diff`.
 
 It takes the steps that ninja takes for that source: place, compile and fit. Then it makes the object as alike to the
-original's as it can be: editor/alike.py. But ninja keeps a record of all it made,
-and two of them at once can damage that record. This keeps none. It reads only what you wrote and what `kiloflop setup`
-got, and writes in a folder that no step of the build uses. So it can run at any time, beside `ninja` and beside itself.
+original's as it can be: editor/alike.py. But ninja keeps a record of all it made, and two of them at once can damage
+that record. This keeps none. It reads only what you wrote and what `kiloflop setup` got, and writes in a folder that no
+step of the build uses. So it can run at any time, beside `ninja` and beside itself.
 
 objdiff runs it as a program, in the way it would run `make`: with the path of the file it wants.
 

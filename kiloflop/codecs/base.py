@@ -21,9 +21,11 @@ class Codec:
     text."""
 
     name = ""                           # the `format:` line of the document
+
+    # Kiloflop itself doesn't use the rest. A game's own tools can list and check their codecs by it.
     title = ""                          # what such a file is, in a line for people
-    page = ""                           # its page in the game's docs/formats, if that has another name
-    layouts: tuple = ()                 # the records a game describes by its structs, which the `data` check compares
+    page = ""                           # the name of the page that describes it, if that is not `name`
+    layouts: tuple = ()                 # its records, for a game that compares them with the structs in its headers
     container = False                   # the files beside the document are files of their own, in formats of their own
     media = False                       # they are pictures, sounds or text to edit, and nothing is left undecoded
 

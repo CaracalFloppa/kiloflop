@@ -25,7 +25,8 @@ needs is a setting that `docs/config.md` describes, or it is a sign that a rule 
 **A game names a version of Kiloflop, and carries no copy.** One line in `requirements.txt` is the version. A fix is
 made once, here, and taking it is a change of that line, which anyone can review.
 
-**Every download is pinned.** Each has its SHA-256 or its commit in a file. The same checkout gives the same bytes on
+**Every download is pinned.** What pip brings has a fixed version, and everything else its SHA-256 or its commit in a
+file. The same checkout gives the same bytes on
 any computer, next year too, or stops with an error. A hash can't keep an address alive, though, and the compilers all
 come from a single one. `setup` never downloads again what it has, so keep a copy of `toolchain/`. If an address is
 gone, any other copy of the file will do, for the hash shows that it is the same: correct the `url` in
@@ -52,14 +53,9 @@ code. `UserError` takes these as its two arguments: the problem and the fix.
 
 **A mod is linked into the finished game, and never built into its folder.** `kiloflop mod` starts from the objects that
 `ninja` left, changes copies of a few of them, adds the mod's own, and links once more in a folder of its own. There
-were three other ways:
-
-- *Edit the game's source.* That works today, with `ninja rom`. But two mods that edit one file have to be merged, and
-  every change of that file in the decompilation has to be merged, too. A mod that replaces a function by its name only
-  depends on that name.
-- *Patch the finished ROM.* A new function has to be as small as the old one, or somebody has to find free memory and
-  write jumps by hand. The linker does both, and it knows every place that calls a function.
-- *Hooks in the game's source.* They would have to be there before anybody needs them, and the original has none.
+are other ways. Two mods that edit the game's source have to be merged, with each other and with every change in the
+decompilation, but a mod that replaces a function by its name only depends on that name. And who patches the finished
+ROM has to find free memory and write jumps by hand, which the linker does here.
 
 So a mod says what it replaces, and the linker does the rest. To replace a function is to rename it in a copy of its
 object: `lay` becomes `lay_native`. The mod defines a new `lay`, every caller reaches that one, and the mod can still

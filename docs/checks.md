@@ -48,7 +48,7 @@ A source that doesn't compile stops ninja before the table, with the compiler's 
 | `names` | `symbols.txt` and the project's file of names (the path in `[checks]`, with the evidence for each name) agree, every name of a function in the project's own code is there, and no replaced word is back | Correct the one that is wrong, or write the word it asks for |
 | `libraries` | `vendor/` holds the versions that `libraries.toml` asks for, and each library file is what its recipe makes | `kiloflop library FILE` records a change, and `kiloflop setup` undoes one |
 | `data` | Every data file of the game that is decoded builds back to the same bytes | Correct the format, in the game's own tools |
-| `docs` | Links between documents work, and no file has the marks of an unfinished merge | Correct the link, or finish the merge |
+| `docs` | Links between documents lead to a file that exists (nobody looks for the `#section`), and no file has the marks of an unfinished merge | Correct the link, or finish the merge |
 
 `gcc`, `format`, `lint` and `source` are about the project's own code, which `own_code` in the game's config names. The
 others look at every file, or at the built game. [config.md](config.md#what-the-checks-need) has the settings.

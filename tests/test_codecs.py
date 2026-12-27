@@ -2,10 +2,15 @@
 mistake in it is explained. The `data` check does the same with every file of a real game."""
 from __future__ import annotations
 
+import re
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 import yaml
 
+from kiloflop.checks.data import load, problem_with
 from kiloflop.codecs import g3d, huffman, lz, png, sound, wav, yamlout
 from kiloflop.codecs.base import Codec, DataError
 
@@ -47,6 +52,12 @@ class CodecTest(unittest.TestCase):
         }, {"HEN.sseq": sequence, "FARM.sbnk": instruments, "CLUCKS.swar": waves})
         self.assertEqual(len(archive) % 32, 0)
 
+    def test_a_stream_player_has_16_channels(self):
+        channels = sound.archive.StreamChannels("channels")
+        self.assertEqual(channels.write({"channels": [*range(16)]}, "radio"), bytes([16, *range(16)]))
+        with self.assertRaisesRegex(DataError, "up to 16 numbers"):
+            channels.write({"channels": [0] * 17}, "radio")
+
     def test_textures(self):
         picture = png.write(8, 8, bytes(range(4)) * 16, 2, png.grey_ramp(4))
         self.round_trip(g3d.TextureBlock(), {
@@ -83,6 +94,26 @@ class CodecTest(unittest.TestCase):
                               ("note 60 127", "song.txt:2: .*it takes other arguments: note 60 127")):
             with self.assertRaisesRegex(DataError, message):
                 sound.Sequence().encode({"file": "song.txt"}, {"song.txt": f"; a song\n{text}".encode()})
+
+
+class PageTest(unittest.TestCase):
+    def test_the_package_in_the_page(self):
+        page = (Path(__file__).parent.parent / "docs/data.md").read_text(encoding="utf-8")
+        code, = re.findall(r"```python\n(.*?)```", page, re.S)
+        with tempfile.TemporaryDirectory() as folder:
+            files, package = Path(folder, "files"), Path(folder, "farm_data_of_the_page")
+            for path, data in (("shop/prices.bin", b"\x64\0\x2c\1"), ("map.bin", b"123")):
+                (files / path).parent.mkdir(parents=True, exist_ok=True)
+                (files / path).write_bytes(data)
+            package.mkdir()
+            (package / "__init__.py").write_text(code, encoding="utf-8")
+            self.addCleanup(sys.path.remove, folder)
+            formats = load(package)
+            self.assertEqual((formats.layout_problems(), formats.READS), ([], ()))
+            self.assertEqual([problem_with(package, files, path) for path in ("shop/prices.bin", "map.bin")], ["", ""])
+            (files / "shop/prices.bin").write_bytes(b"123")
+            self.assertEqual(problem_with(package, files, "shop/prices.bin"),
+                             "shop/prices.bin: half a price at the end")
 
 
 if __name__ == "__main__":

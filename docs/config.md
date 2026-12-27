@@ -119,7 +119,7 @@ count_only = ["gcc", "lint"]                    # checks that say how many probl
 | `own_code` | The code that `gcc`, `format`, `lint` and `source` look at. Without it, all of `src/` |
 | `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. Anything else in it, such as a comment with the evidence, is for people. `kiloflop rename` keeps the old name as `aka`. It wants an entry to start with `  - addr: 0x02001234`, and the other lines of it to have four spaces in front |
 | `words` | A TOML file: words, names and parts of names with their replacements, and where to look for them. `checks/names.py` describes its tables |
-| `data_formats` | A package with the functions that `checks/data.py` describes |
+| `data_formats` | A package of the game's own: [data.md](data.md) has the smallest one |
 | `count_only` | Checks to work towards, while there is much left to do. It can't have `modules`, `symbols`, `source` and `names`, which say whether the code is the game's |
 
 A check with nothing to go by is skipped: `format` without a `.clang-format`, `lint` without a `.clang-tidy`, `data`
@@ -144,7 +144,8 @@ One line names the version of Kiloflop the game uses, by the address and the SHA
 kiloflop @ https://github.com/CaracalFloppa/kiloflop/releases/download/v2.1.0/kiloflop-2.1.0-py3-none-any.whl#sha256=...
 ```
 
-To take a new version, change that line. Every command stops with a message when another version is installed.
+The page of each [release](https://github.com/CaracalFloppa/kiloflop/releases) has this line ready to copy. To take a
+new version, change it. Every command stops with a message when another version is installed.
 
 ## `libraries.toml`
 
@@ -208,10 +209,10 @@ vendor/nitro-sdk/libraries/os/src/os_tick.c`. The second library's file, if ther
 
 [dsd's documentation](https://github.com/AetiasHax/ds-decomp/tree/main/docs) describes them. Kiloflop relies on this:
 
-- `delinks.txt`: an entry marked `complete` is built from its source. That is all the mark says: an assembly file can
-  still take bytes from the unpacked ROM with `.incbin`, and `ninja progress` counts only what it has as functions. Without that mark, its addresses are taken from
+- `delinks.txt`: an entry marked `complete` is built from its source. Without that mark, its addresses are taken from
   the ROM, and the source is only compared: `kiloflop diff` and objdiff show how far it is. So give a function that
-  doesn't match yet an entry of its own.
+  doesn't match yet an entry of its own. The mark doesn't say that the source is finished: an assembly file can still
+  take bytes from the unpacked ROM with `.incbin`, and `ninja progress` counts only what it has as functions.
 - A source whose code is not in one piece has several entries, `chicken.cpp` with an address in each name:
   `src/farm/chicken@02081234.cpp`. The number is the entry's first address.
 - `symbols.txt`: `local` marks a name that is private to its file, and `weak` one that several files define.

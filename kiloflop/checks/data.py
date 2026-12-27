@@ -1,6 +1,7 @@
 """Does every data file of the game that can be decoded build back to the same bytes?
 
-The formats are the game's own: `data_formats` in its config names a Python package with these in it:
+The formats are the game's own: `data_formats` in its config names a Python package with these in it. docs/data.md has
+the smallest one:
 
     round_trip(path, data)      decode a file down to its last part, build it again, and return the bytes. It raises
                                 ValueError if no format is for this file, or if it can't be decoded

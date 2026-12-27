@@ -17,7 +17,8 @@ from kiloflop.tools import dsd_path, run_program
 
 # What NitroSDK's own linker script defines and its code reads. ARM9 is the main program, ITCM and DTCM are the CPU's
 # fast memories, which the start-up code fills. An arena is free memory for the program to use: what is left after the
-# modules, and MAIN_EX, which only a developer's DS with more memory has.
+# modules, and MAIN_EX, which only a developer's DS with more memory has. Its address is NitroSDK's usual one for a DS
+# with 4 MB, and Kiloflop takes it for every game.
 SDK_MEMORY = """\
     arena.MAIN : ORIGIN = AFTER({modules})
     arena.MAIN_EX : ORIGIN = 0x023e0000

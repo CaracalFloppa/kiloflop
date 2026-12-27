@@ -119,7 +119,8 @@ each names the mods, the files and the function:
 - two mods replace the same function, or define a function or class of the same name
 - two mods have a class that takes the place of the same class of the game
 
-`_native` is always the game's version, never another mod's.
+`_native` is always the game's version, never another mod's. `operator new` becomes `operator_new_native`. You can
+replace a constructor or a template, too, but C++ has no way to write a call to the game's version of those.
 
 `code/patches/` holds changes to the game's own files, for what the macros can't do, such as one line in the middle of a
 large function. Kiloflop doesn't apply them, because two mods may change the same lines, and someone has to decide.
@@ -136,8 +137,8 @@ multiple of 2 KB, which leaves such places as they were.
 
 ## `--hybrid`
 
-This keeps every address of the original game. The mods' code is in a block behind the game, and it is compiled with GCC,
-which has to be installed: see [checks.md](checks.md#the-gcc-build). Cheat codes for the original game keep working
+This keeps every address of the original game. The mods' code is in a block behind the game, and it is compiled with
+GCC, which has to be installed: see [checks.md](checks.md#the-gcc-build). Cheat codes for the original game keep working
 where the mods didn't replace anything. Code for overlays is in that block too, so it takes its memory all the time.
 Lists for the fast memory have no effect, and changes to the game's own files are an error. A source with functions in
 the original compiler's assembly, `asm void wait() { ... }`, still goes to that compiler.
@@ -154,9 +155,9 @@ kiloflop mod ../loud-hens --out build/mod --gcc --gcc-flags="-mthumb -Os" --gcc-
 `--gcc-flags` are for the game's code: these make it as small as possible, which leaves the game more memory.
 `--gcc-fast-flags` are for the sources that have code in the fast memory. Without any, GCC optimizes for speed.
 
-GCC may work out at build time what a `static const` table says, and then not keep the table. A mod can read such a table
-with `MOD_SHARES`, or get the error that it isn't there, but it should not write to one in any kind of build. Replace the
-function that uses it.
+GCC may work out at build time what a `static const` table says, and then not keep the table. A mod can read such a
+table with `MOD_SHARES`, or get the error that it isn't there, but it should not write to one in any kind of build.
+Replace the function that uses it.
 
 ## Overlays of your own
 
@@ -178,5 +179,5 @@ extern "C" BOOL FS_LoadOverlay(MIProcessor target, FSOverlayID id)
 }
 ```
 
-Every source of a mod has `MOD_OVERLAY_FIRST`, the number of the first new overlay, and `MOD_OVERLAY_COUNT`. Variables
-with constructors work there: they are made when the overlay is loaded.
+Every source of a mod, but for those in `arm7/`, has `MOD_OVERLAY_FIRST`, the number of the first new overlay, and
+`MOD_OVERLAY_COUNT`. Variables with constructors work there: they are made when the overlay is loaded.

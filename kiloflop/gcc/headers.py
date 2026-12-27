@@ -24,7 +24,7 @@ EDITS = [
     # A register read as a struct. C++ can't copy a volatile struct.
     *((header, r"return \*\(volatile (\w+) \*\)", r"return *(\1 *)")
       for header in ("nitro/gx/gx.h", "nitro/gx/g2.h", "nitro/gx/gx_bgcnt.h")),
-    # A variable in a function that no game calls. With `extern`, objects don't each get one.
+    # A variable in a function that games hardly call. With `extern`, objects don't each get one.
     ("nitro/gx/gx.h", r"\bstatic vu32 vblank_count;", "extern vu32 vblank_count;"),
     # A struct and its typedef have one name, but differ in `volatile`.
     ("nitro/os/common/spinLock.h", r"typedef volatile struct OSLockWord", "typedef struct OSLockWord"),
@@ -92,7 +92,7 @@ def main() -> None:
     game = Game.load(Path.cwd())
     digest, unused = write_headers(game, game.build / "gcc" / "include")
     for edit in unused:
-        print(f"Nothing in {edit}")
+        print(f"Nothing in {edit}  (That is fine if GCC reads the headers: each NitroSDK is a little different.)")
     write_if_changed(stamp, digest)
 
 

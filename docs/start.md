@@ -77,8 +77,8 @@ rm -r extract
 kiloflop setup
 ```
 
-dsd needs the unpacked ROM once before `kiloflop setup` can make its own, which is what the last two lines are for. dsd's
-warnings about calls into the middle of a function are normal.
+dsd needs the unpacked ROM once before `kiloflop setup` can make its own, which is what the last two lines are for.
+dsd's warnings about calls into the middle of a function are normal.
 
 ## 4. The first build
 
@@ -125,8 +125,9 @@ kiloflop diff src/price.cpp func_02041234
 ```
 
 The left column is the function as it is in the game, and the right one is yours. Change the source until it says that
-the function matches. Reading the instructions is the craft of it, and [decomp.me](https://decomp.me) has many people who
-like to help. [objdiff](https://github.com/encounter/objdiff) shows the same in a window, each time you save the file.
+the function matches. Reading the instructions is the craft of it, and [decomp.me](https://decomp.me) has many people
+who like to help. [objdiff](https://github.com/encounter/objdiff) shows the same in a window, each time you save the
+file.
 
 The entry has no `complete` yet, so the game still has the ROM's copy, and `ninja` works whatever state the source is
 in. When the function matches, add that line. From then on the game is built from your source:
@@ -149,8 +150,8 @@ often close. Find out early, with a few functions of different kinds, some of th
   order of two instructions or how a function saves its registers, try another `compiler`.
 - `-O4,p` optimizes for speed and `-O4,s` for size. `-enum min` and `-char unsigned` are what the compiler does without
   a flag, and the other choice is in the file above. They show in how many bytes are read and whether they are signed.
-- Nintendo's libraries were compiled apart from the game, maybe by another version. Give them rules of their own when you
-  get to them: [config.md](config.md#how-sources-are-compiled).
+- Nintendo's libraries were compiled apart from the game, maybe by another version. Give them rules of their own when
+  you get to them: [config.md](config.md#how-sources-are-compiled).
 
 ## 7. From here on
 

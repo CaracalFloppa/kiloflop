@@ -36,8 +36,7 @@ Two more parts are copied into the CPU's small fast memories, the ITCM (code) an
 *module*.
 
 The build has to put every function back at its original address, or nothing matches: a call holds the address of the
-function it calls. As an example we follow an imaginary
-source, `src/farm/chicken.cpp`.
+function it calls. As an example we follow an imaginary source, `src/farm/chicken.cpp`.
 
 **1. Place.** dsd's `delinks.txt` says which addresses the file has, and `symbols.txt` says what is at each address.
 `place.py` collects what these say about `chicken.cpp` in `build/plan/src/farm/chicken.cpp.json`. Every source has a
@@ -64,7 +63,8 @@ it in the module moves, and so do the calls to it.
 
 A function you add is in no plan. In the game's own code it is kept, after the function that is before it in the source.
 (A `static` one is kept if something uses it.) In library code it is dropped, because libraries are full of functions
-that the game does not use.
+that the game does not use. And while a source has an entry in `delinks.txt` that is not `complete`, its new functions
+are left out: what comes from the ROM can't call them.
 
 **4. Split.** What has no source yet still has to be in the game. dsd cuts it out of the ROM as objects, called gaps
 (`build/link/delinks/_dsd_gap@...`). In the same folder dsd puts the original of each source, to compare yours with in
@@ -75,9 +75,9 @@ would take a call to the next function for a jump within the caller.
 that Nintendo's own script defined, and lets modules move when one grows.
 
 **6. Link.** The original linker writes each module to `build/link/build/` and the whole program, with its symbols, to
-`build/link/game.elf`. After a small change, most of the few
-seconds you wait are this step. The linker is slow with thousands of small files, so `link.py` first packs up to 200
-objects into one. The linker script names their sections accordingly, and the packs are in `build/link/packs/`.
+`build/link/game.elf`. After a small change, most of the few seconds you wait are this step. The linker is slow with
+thousands of small files, so `link.py` first packs up to 200 objects into one. The linker script names their sections
+accordingly, and the packs are in `build/link/packs/`.
 
 **7. Compare.** `compare.py` compares each module with the ROM's. When they differ, it uses the symbols to name the
 functions. It reports sizes and addresses first: one function that is 4 bytes longer changes thousands of addresses.
@@ -86,8 +86,8 @@ functions. It reports sizes and addresses first: one function that is 4 bytes lo
 `arm7.py` links it, and `compare.py` compares it too.
 
 **ROM.** `ninja rom` packs the modules with the original's pictures, sounds and text. It does not need the comparison
-to succeed, so it also packs a game you have changed. It always needs your dump of the game,
-for the ROM's header and to say whether the result is the original game.
+to succeed, so it also packs a game you have changed. It always needs your dump of the game, for the ROM's header and
+to say whether the result is the original game.
 
 ## One source by itself
 
