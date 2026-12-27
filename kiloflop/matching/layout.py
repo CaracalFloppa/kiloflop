@@ -74,12 +74,22 @@ class Layout:
         self.insert(source, Entry(named_after(source, start), False), section, start, end)
 
     def drop_begun(self, source: str, start: int, end: int) -> None:
-        """Take these addresses out of the source's entries that aren't `complete`."""
+        """Take these addresses out of the source's entries that aren't `complete`. What is left of a range on both sides
+        of them makes two entries."""
+        entries = []
         for entry in self.entries:
-            if entry.source == source and not entry.is_complete:
-                entry.ranges = {section: area for section, area in entry.ranges.items()
-                                if not (start <= area[0] and area[1] <= end)}
-        self.entries = [entry for entry in self.entries if entry.ranges or entry.is_complete]
+            entries.append(entry)
+            if entry.source != source or entry.is_complete:
+                continue
+            for section, (first, last) in list(entry.ranges.items()):
+                if last <= start or end <= first:
+                    continue
+                del entry.ranges[section]
+                if first < start:
+                    entry.ranges[section] = first, start
+                if end < last:
+                    entries.append(Entry(named_after(source, end), False, {section: (end, last)}))
+        self.entries = [entry for entry in entries if entry.ranges or entry.is_complete]
 
     def add(self, source: str, section: str, start: int, end: int, texts_first: bool = False) -> None:
         """For what the build takes from the source from now on. A range right beside one that is there joins it."""
@@ -98,7 +108,8 @@ class Layout:
         elif own and section != ".text" and not any(section in entry.ranges for entry in own):
             own[0].add_section(section, start, end)
         else:
-            entry = Entry(named_after(source, start) if own else source, True)
+            has_plain_name = any(entry.path == source for entry in self.entries)
+            entry = Entry(named_after(source, start) if own or has_plain_name else source, True)
             self.insert(source, entry, section, start, end, apart)
 
     def has_vtables(self, entry: Entry) -> bool:

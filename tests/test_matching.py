@@ -404,6 +404,19 @@ class ClaimTest(RomCase):
         layout.add("src/cow.cpp", *area)
         self.assertEqual(layout.text, FILES["farm/config/delinks.txt"].replace("0x02000078", "0x02000048"))
 
+    def test_a_part_of_what_does_not_match_yet(self):
+        """The rest of its range stays, before it and behind it, and each entry has a name of its own."""
+        layout = self.layout()
+        layout.begin("src/hen.cpp", ".rodata", FEEDS, START + 0x130)
+        layout.add("src/hen.cpp", ".rodata", FEEDS + 8, FEEDS + 16)
+        layout.add("src/hen.cpp", ".rodata", FEEDS, FEEDS + 4)
+        entries = {entry.path: (entry.is_complete, entry.ranges[".rodata"]) for entry in layout.entries[1:]}
+        self.assertEqual(entries, {
+            "src/hen@02000100.cpp": (True, (FEEDS, FEEDS + 4)),
+            "src/hen@02000104.cpp": (False, (FEEDS + 4, FEEDS + 8)),
+            "src/hen.cpp": (True, (FEEDS + 8, FEEDS + 16)),
+            "src/hen@02000110.cpp": (False, (FEEDS + 16, START + 0x130))})
+
     def test_pieces_that_do_not_touch(self):
         layout = self.layout()
         layout.add("src/hen.cpp", ".text", START, START + 0x48)
