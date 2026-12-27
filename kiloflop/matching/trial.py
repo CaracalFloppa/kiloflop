@@ -126,8 +126,7 @@ class Trial:
 def errors_of(output: str, text: Path, source: str) -> str:
     """What the compiler says about a source, without the warnings, and with the source's name for a copy of it. An
     error has no word that would tell it from the rest, so what isn't known to be a warning stays."""
-    for name in (text.as_posix(), text.as_posix().replace("/", "\\")):
-        output = output.replace(name, source)
+    output = re.sub(rf"^(.*[/\\])?{re.escape(text.name)}(?=:\d+: )", lambda _: source, output, flags=re.MULTILINE)
     return "\n".join(line for line in output.splitlines() if not re.search(r":\d+: warning: ", line))
 
 

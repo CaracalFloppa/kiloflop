@@ -582,9 +582,10 @@ class TrialTest(unittest.TestCase):
                    "mwccarm.exe: ### Error: Compilation aborted at end of file ###")
         trial = self.trial(one=Mock(compile=Mock(side_effect=UserError(printed))))
         with self.assertRaises(UserError) as caught:
-            trial.compile(Path("build/tmp1/hen.cpp"), Path("hen.o"))
+            trial.compile(Path("build/tmp1/hen.cpp").absolute(), Path("hen.o"))     # it prints another path
         self.assertIn("src/hen.cpp:4: undefined identifier 'egg'", str(caught.exception))
         self.assertNotIn("warning", str(caught.exception))
+        self.assertNotIn("tmp1", str(caught.exception))
 
     def test_which_function_of_the_source(self):
         section = Section(".text", 1, 6, 4, 4)

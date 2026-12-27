@@ -130,7 +130,7 @@ def report(game: Game, source: str, wanted: Wanted, forms: Forms, scores: dict, 
     if len(good) > SHOWN:
         print(f"       and {len(good) - SHOWN} more that are no better")
     if bad:
-        print(f"{len(bad)} forms gave nothing to compare. The first, {forms.describe(bad[0])}:\n{scores[bad[0]]}")
+        print(f"{len(bad)} of them gave nothing to compare. The first, {forms.describe(bad[0])}:\n{scores[bad[0]]}")
     if not good:
         raise UserError("No form could be compared.")
     best = good[0]
