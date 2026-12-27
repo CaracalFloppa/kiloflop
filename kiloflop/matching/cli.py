@@ -94,8 +94,8 @@ def add_arguments(match: argparse.ArgumentParser) -> None:
                          help="the file with the function. Without one, it is taken from the source")
     command.add_argument("--locals", action="store_true", help="also try where and in which order the local variables "
                                                                "are declared, which decides the registers")
-    command.add_argument("--most", type=int, default=300, help="how many forms to compile at most (300)")
-    command.add_argument("--jobs", "-j", type=int, default=min(4, os.cpu_count() or 1), help="how many at a time "
+    command.add_argument("--most", type=positive, default=300, help="how many forms to compile at most (300)")
+    command.add_argument("--jobs", "-j", type=positive, default=min(4, os.cpu_count() or 1), help="how many at a time "
                                                                                              "(%(default)s)")
     command.add_argument("--keep", action="store_true", help="put a form that matches into the source")
 
@@ -106,6 +106,13 @@ def add_arguments(match: argparse.ArgumentParser) -> None:
         matches with it.""")
     command.add_argument("source", metavar="SOURCE", type=Path, help="of the game: src/farm/chicken.cpp")
     command.add_argument("functions", nargs="+", metavar="FUNCTION", help=IN_SOURCE)
+
+
+def positive(text: str) -> int:
+    number = int(text)
+    if number < 1:
+        raise ValueError(text)
+    return number
 
 
 def run_list(game: Game, options: argparse.Namespace) -> None:

@@ -3,6 +3,7 @@ nearer. trial.py compiles, score.py counts, and forms.py says what to compile.""
 from __future__ import annotations
 
 import os
+import signal
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
@@ -81,19 +82,24 @@ def try_forms(game: Game, source: Path, function: str, file: Path | None, move_l
     print(f"{min(forms.count, most)} of {forms.count} forms of {wanted.name}")
     scores: dict = {}
     with prepared(rom, name, wanted) as trial, ProcessPoolExecutor(jobs, initializer=start, initargs=(trial,)) as pool:
-        for group, results in search(forms, most, BATCH):
-            for form, result in zip(group, pool.map(attempt, map(whole, group)), strict=True):
-                scores[form] = result
-                results[form] = result.order if isinstance(result, Score) else (1 << 30,)
-            best = min(results, key=results.__getitem__)
-            if isinstance(scores[best], Score) and not scores[best].total:
-                break
+        try:
+            for group, results in search(forms, most, BATCH):
+                for form, result in zip(group, pool.map(attempt, map(whole, group)), strict=True):
+                    scores[form] = result
+                    results[form] = result.order if isinstance(result, Score) else (1 << 30,)
+                best = min(results, key=results.__getitem__)
+                if isinstance(scores[best], Score) and not scores[best].total:
+                    break
+        except KeyboardInterrupt:
+            pool.shutdown(cancel_futures=True)
+            print(f"Stopped after {len(scores)}.")
     report(game, name, wanted, forms, scores, whole if keep else None)
 
 
 def start(trial: Trial) -> None:
     global _trial
     _trial = trial
+    signal.signal(signal.SIGINT, signal.SIG_IGN)            # after Ctrl-C the command still says what it has found
 
 
 def attempt(text: str) -> Score | str:

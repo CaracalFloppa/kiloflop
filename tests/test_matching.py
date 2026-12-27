@@ -8,6 +8,7 @@ import io
 import random
 import re
 import struct
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,7 +19,7 @@ from kiloflop.errors import UserError
 from kiloflop.formats.dsd import Range
 from kiloflop.formats.elf import Section, Symbol, SymbolKind
 from kiloflop.game import Game
-from kiloflop.matching.claim import Claim, renamed, write_all
+from kiloflop.matching.claim import Claim, renamed, written
 from kiloflop.matching.definition import find_definition
 from kiloflop.matching.forms import Form, Forms, first_form, search
 from kiloflop.matching.layout import Layout
@@ -411,7 +412,8 @@ class ClaimTest(RomCase):
         rom = self.rom()
         found = Finder(rom).find([rom.find("0x02000048")])
         texts = renamed(rom, rom.modules["main"], {START + 0x48: "_Z8hen_feedi"}, [FEEDS, COW_FEEDS], found.tables)
-        write_all(texts)
+        with written(texts) as keep:
+            keep()
         symbols = (self.folder / "farm/config/symbols.txt").read_text(encoding="utf-8")
         self.assertIn("_Z8hen_feedi kind:function(arm,size=0x30) addr:0x02000048", symbols)
         self.assertIn("feeds kind:data(any) addr:0x02000100", symbols)
@@ -433,7 +435,7 @@ class ClaimTest(RomCase):
                   patch("kiloflop.matching.claim.compared", side_effect=problems)):
                 trial = prepared.return_value.__enter__.return_value
                 trial.pair.return_value, trial.compiled_name = (same, yours), "_Z8hen_feedi"
-                return self.match("claim", "src/hen.cpp", "hen_feed=0x02000048")
+                return self.match("claim", "src/hen.cpp", "hen_feed=0x02000048", "hen_feed=0x02000048")
 
         self.assertIn("1 registers", claim(other))
         self.assertEqual(self.rom().find("hen_feed").source, "src/hen.cpp")
@@ -452,6 +454,30 @@ class ClaimTest(RomCase):
     .rodata start:0x02000100 end:0x02000118
     .data start:0x02000130 end:0x02000144
 """, delinks.read_text(encoding="utf-8"))
+
+    def test_an_interrupted_claim(self):
+        """The old config comes back, byte for byte."""
+        path = self.folder / "farm/config/delinks.txt"
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        before = path.read_bytes()
+        with self.assertRaises(KeyboardInterrupt), written({path: "half of it"}):
+            self.assertEqual(path.read_bytes(), b"half of it")
+            raise KeyboardInterrupt
+        self.assertEqual(path.read_bytes(), before)
+
+    @needs_capstone
+    def test_names_that_are_gone(self):
+        """Of the function, and of a place in its table, wherever the game has its sources."""
+        subprocess.run(["git", "init", "--quiet"], check=True)
+        self.write("code/barn.cpp", "extern int data_02000104;\n")
+        self.write("code/yard.cpp", "void yard() { func_02000048(); }\n")
+        same = {"instructions": [{"instruction": {"formatted": "bx lr"}}]}
+        with (patch("kiloflop.matching.claim.prepared") as prepared,
+              patch("kiloflop.matching.claim.compared", return_value=None)):
+            trial = prepared.return_value.__enter__.return_value
+            trial.pair.return_value, trial.compiled_name = (same, same), "_Z8hen_feedi"
+            printed = self.match("claim", "src/hen.cpp", "hen_feed=0x02000048")
+        self.assertIn("  data_02000104   code/barn.cpp\n  func_02000048   code/yard.cpp\n", printed)
 
     @needs_capstone
     def test_data_that_the_source_only_declares(self):

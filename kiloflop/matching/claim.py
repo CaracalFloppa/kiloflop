@@ -15,16 +15,20 @@ import contextlib
 import io
 import os
 import re
+import signal
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from kiloflop.build.place import linked_files, write_link_config
 from kiloflop.build.split import cut
+from kiloflop.checks import Skipped
+from kiloflop.checks.tree import SOURCES, Tree
 from kiloflop.diff import compare, matches, summary
 from kiloflop.errors import UserError
 from kiloflop.files import write_if_changed
-from kiloflop.formats.dsd import AUTOMATIC_NAME, Module
+from kiloflop.formats.dsd import AUTOMATIC_NAME, DsdSymbol, Module, read_symbols
 from kiloflop.game import Game
 from kiloflop.matching.attempts import prepared
 from kiloflop.matching.layout import Layout
@@ -69,7 +73,7 @@ def claim(game: Game, source: Path, functions: list[str]) -> None:
     if not (game.root / name).is_file():
         raise UserError(f"There is no {name}.")
     rom = Rom(game)
-    wanted = [Wanted.parse(rom, function) for function in functions]
+    wanted = list({each.function.place: each for each in (Wanted.parse(rom, text) for text in functions)}.values())
     if len({each.function.module for each in wanted}) > 1:
         raise UserError("These functions are in several modules.", "Claim those of each module by themselves.")
     new = Claim(rom, name, rom.modules[wanted[0].function.module])
@@ -81,15 +85,16 @@ def claim(game: Game, source: Path, functions: list[str]) -> None:
             new.names[each.function.address] = trial.compiled_name
         (new.begun if result.total else new.matching).append(each.function)
         print(f"{each.name}: {result}")
+    before = read_symbols(new.module.symbols)
     if new.matching:
         new.find_data()
         write_what_matches(game, new)
         print("The build has what matches from the source now. Run `ninja`: it compares the whole game.")
     else:
-        write_all(new.texts(with_data=False))
+        with written(new.texts(with_data=False)) as keep:
+            keep()
         print(f"`kiloflop diff {name}` and objdiff show it now, and the build keeps the ROM's copy.")
-    for each in wanted:
-        warn_of_old_name(game, each.function, new.names[each.function.address])
+    warn_of_old_names(game, new.module, before)
 
 
 def write_what_matches(game: Game, new: Claim) -> None:
@@ -99,16 +104,11 @@ def write_what_matches(game: Game, new: Claim) -> None:
     problem = ""
     for way in (*ways, {"with_data": False}):
         texts = new.texts(**way)
-        before = {path: path.read_text(encoding="utf-8") for path in texts}
-        is_right = False
-        try:
-            write_all(texts)
+        with written(texts) as keep:
             found = compared(game, new.source)
-            is_right = found is None
-        finally:
-            if not is_right:
-                write_all(before)
-        if is_right:
+            if found is None:
+                keep()
+        if found is None:
             if way["with_data"]:
                 print("\n".join(f"  with 0x{area.start:08x} to 0x{area.end:08x} in {area.section}" for area in areas))
             elif areas:
@@ -131,9 +131,30 @@ def compared(game: Game, source: str) -> str | None:
     return None if matches(pairs, data) else summary(source, pairs, data)
 
 
-def write_all(texts: dict[Path, str]) -> None:
-    for path, text in texts.items():
-        write_if_changed(path, text)
+@contextlib.contextmanager
+def written(texts: dict[Path, str]) -> Iterator[Callable[[], None]]:
+    """The config with these texts. Afterwards the old one comes back, also after Ctrl-C or an error, unless what this
+    gives was called."""
+    before, kept = {path: path.read_bytes() for path in texts}, []
+    try:
+        for path, text in texts.items():
+            write_if_changed(path, text)
+        yield lambda: kept.append(True)
+    finally:
+        if not kept:
+            with uninterrupted():
+                for path, contents in before.items():
+                    write_if_changed(path, contents)
+
+
+@contextlib.contextmanager
+def uninterrupted() -> Iterator[None]:
+    """A second Ctrl-C has to wait."""
+    usual = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, usual)
 
 
 def renamed(rom: Rom, module: Module, functions: dict[int, str], places: list[int], tables: list[Table]
@@ -144,7 +165,7 @@ def renamed(rom: Rom, module: Module, functions: dict[int, str], places: list[in
     inside = {address: table.start for table in tables for address in range(table.start + 1, table.end)
               if places and min(places) <= table.start < max(places)}
     lines = []
-    for line in module.symbols.read_text(encoding="utf-8").splitlines(keepends=True):
+    for line in module.symbols.read_text(encoding="utf-8").splitlines():
         address = int(found[1], 16) if (found := re.search(r" addr:0x([0-9a-fA-F]+)", line)) else None
         if " kind:function" in line and address in functions:
             line = functions[address] + line[line.index(" "):]
@@ -155,7 +176,7 @@ def renamed(rom: Rom, module: Module, functions: dict[int, str], places: list[in
                    if (found := re.search(r" kind:(?:data|bss)\S* addr:0x([0-9a-fA-F]+)", line))
                    and int(found[1], 16) > place), len(lines))
         prefix = "" if module.name in ("main", "itcm", "dtcm") else f"{module.name}_"
-        lines.insert(at, f"data_{prefix}{place:08x} kind:data(any) addr:0x{place:08x}\n")
+        lines.insert(at, f"data_{prefix}{place:08x} kind:data(any) addr:0x{place:08x}")
 
     def from_table(line: re.Match[str]) -> str:
         target = int(line[1], 16)
@@ -166,18 +187,24 @@ def renamed(rom: Rom, module: Module, functions: dict[int, str], places: list[in
     number = re.fullmatch(r"ov(\d+)", module.name)
     here = re.escape(f"overlay({int(number[1])})" if number else module.name)
     pattern = re.compile(rf" to:0x([0-9a-fA-F]+)(?: add:(-?0x[0-9a-fA-F]+))? module:({here})(?=\s)")
-    return {module.symbols: "".join(lines),
+    return {module.symbols: "\n".join([*lines, ""]),
             **{other.relocations: pattern.sub(from_table, other.relocations.read_text(encoding="utf-8"))
                for other in rom.modules.values()}}
 
 
-def warn_of_old_name(game: Game, function: Function, new_name: str) -> None:
-    """Sources that still have dsd's name for the function would no longer link."""
-    if new_name == function.symbol or not AUTOMATIC_NAME.fullmatch(function.symbol):
+def warn_of_old_names(game: Game, module: Module, before: list[DsdSymbol]) -> None:
+    """Sources that still have a name that symbols.txt no longer has would not link."""
+    now = {symbol.name for symbol in read_symbols(module.symbols)}
+    gone = [symbol.name for symbol in before if symbol.name not in now
+            and (not symbol.is_function or AUTOMATIC_NAME.fullmatch(symbol.name))]
+    if not gone:
         return
-    users = [path.relative_to(game.root).as_posix() for folder in ("src", "include") for path in
-             sorted((game.root / folder).rglob("*")) if path.suffix in (".c", ".cpp", ".h", ".hpp")
-             and re.search(rf"\b{function.symbol}\b", path.read_text(encoding="utf-8", errors="replace"))]
+    word, tree = re.compile(rf"\b(?:{'|'.join(map(re.escape, gone))})\b"), Tree(game)
+    try:
+        users = {path: found[0] for path in tree.files("*") if path.endswith(SOURCES)
+                 and (found := word.search(tree.read(path)))}
+    except Skipped:                                         # the game isn't in git
+        return
     if users:
-        print(f"symbols.txt calls it {new_name} now, but these still say {function.symbol}:\n"
-              + "\n".join(f"  {user}" for user in users))
+        print("These names are no longer in symbols.txt, but still in sources:\n"
+              + "\n".join(f"  {name}   {path}" for path, name in users.items()))
