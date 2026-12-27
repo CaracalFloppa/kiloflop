@@ -117,7 +117,8 @@ class VersionsTest(unittest.TestCase):
         self.write("libraries.toml", '[[library]]\nname = "feed"\n[[library.build]]\nfiles = ["src/c*"]\n'
                                      'original = "vendor/feed/"\ncompiler = "1.2/sp2p3"\n'
                                      'flags = ["-old", "@common", "-i", "{original}"]\n')
-        rule = '[[version.build]]\nfiles = ["src/cow.*"]\ncompiler = "1.2/sp4"\nflags = ["@common", "-i", "{original}"]\n'
+        rule = ('[[version.build]]\nfiles = ["src/cow.*"]\ncompiler = "1.2/sp4"\n'
+                'flags = ["@common", "-i", "{original}"]\n')
         self.write("kiloflop.toml", GAME + VERSION + rule)
         first, second = Game.load(self.folder).versions
         self.assertEqual(first.compile_settings("src/cow.cpp"),
