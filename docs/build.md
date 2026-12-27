@@ -145,8 +145,8 @@ once.
 
 A new part of Kiloflop needs to know three things:
 
-- `Game.find()` in `game.py` gives the game's settings. `Game.modules` lists the modules with their dsd files. A step gets
-  its game from `load_for_step`, and writes below `Game.build`: both depend on the version of the game.
+- `Game.find()` in `game.py` gives the game's settings. `Game.modules` lists the modules with their dsd files. A step
+  gets its game from `load_for_step`, and writes below `Game.build`: both depend on the version of the game.
 - `linked_files(game.modules)` in `build/place.py` lists every part of every source: its module, its addresses and the
   object it becomes. `read_delinks` and `read_symbols` in `formats/dsd.py` read the files themselves.
 - `write_graph` in `graph.py`, here in Kiloflop, is where steps are added. A game can't add its own. A step is a Python

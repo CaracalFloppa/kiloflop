@@ -82,10 +82,10 @@ void Chicken::lay(@{int@|s16@|u32@} count)
 }
 ```
 
-`kiloflop match try src/farm/chicken.cpp Chicken::lay lay.cpp` compiles the twelve forms and lists the nearest. When only
-registers differ, `--locals` alone is often enough. It moves the locals' declarations and keeps the statements as they
-are, so the function always does the same. With more forms than `--most`, the search goes on from the best ones. The
-nearest form is in `build/match/`, and with `--keep` one that matches goes right into the source. Ctrl-C ends the
+`kiloflop match try src/farm/chicken.cpp Chicken::lay lay.cpp` compiles the twelve forms and lists the nearest. When
+only registers differ, `--locals` alone is often enough. It moves the locals' declarations and keeps the statements as
+they are, so the function always does the same. With more forms than `--most`, the search goes on from the best ones.
+The nearest form is in `build/match/`, and with `--keep` one that matches goes right into the source. Ctrl-C ends the
 search, and it still lists what it has found.
 
 A form that matches can still be one that nobody would write. If it looks odd, look for the natural one that it stands
@@ -146,14 +146,14 @@ These rules are for the compilers of CodeWarrior for DS, 1.2 to 2.0. They are wh
 - A constant that is loaded although its value is plain is defined further down in the source, or has its address taken:
   a number for a `const int &` stands in `.data`.
 - `static const char *names[]` stands in `.data`, and with a second `const`, behind the `*`, in `.rodata`.
-- Vtables come out in the reverse order of the definitions of their classes. So the order of the `#include` lines is part
-  of the match.
+- Vtables come out in the reverse order of the definitions of their classes. So the order of the `#include` lines is
+  part of the match.
 
 ## A header's constants in every source
 
-A header can define constants, and each source that includes it gets its own copy at the start of its `.rodata`. Code then
-reaches the source's own tables by their distance from that copy, and no table seems to be there. Describe such a header
-in `kiloflop.toml`, and `kiloflop match data` finds each copy and what lies behind it:
+A header can define constants, and each source that includes it gets its own copy at the start of its `.rodata`. Code
+then reaches the source's own tables by their distance from that copy, and no table seems to be there. Describe such a
+header in `kiloflop.toml`, and `kiloflop match data` finds each copy and what lies behind it:
 
 ```toml
 [[match.header_data]]
