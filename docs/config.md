@@ -175,6 +175,19 @@ The other checks, the GCC build, objdiff's window, clangd and `kiloflop mod` are
 and `names` read the config of each: a function that the first version doesn't have needs an entry with
 `version: rev1` in the file of names. `kiloflop rename` changes a name in all versions.
 
+### The GCC build
+
+```toml
+[gcc]
+fast_copy = false                       # true if you don't say
+```
+
+GCC copies a larger structure by calling `memcpy`, where the original compiler puts the instructions in place. That
+compiler's library copies one byte at a time, which can cost a game milliseconds in every picture. So `ninja gcc` and
+`kiloflop mod --gcc` link a faster one of Kiloflop's, `kiloflop/gcc/runtime_copy.s`. It copies whole words, only from
+main memory to main memory, and calls the game's own `memcpy` for all else, such as hardware registers. A game whose own
+is as fast can keep it with this setting.
+
 ### Mods
 
 ```toml

@@ -19,6 +19,7 @@ GAME_SETTINGS = {
     "arm7": {"layout": str, "symbols": str, "linker": str, "link_flags": list, "irq_stack_size": int,
              "system_stack_size": int, "build": [RULE]},
     "checks": {"own_code": list, "names": str, "words": str, "data_formats": str, "count_only": list},
+    "gcc": {"fast_copy": bool},
     "mods": {"memory_to_spare": int},
     "version": [{"name": str, "title": str, "rom": str, "rom_sha1": str, "dsd_config": str, "flags": {"*": list},
                  "compiler": str, "build": [RULE]}],

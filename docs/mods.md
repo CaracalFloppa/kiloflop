@@ -178,6 +178,9 @@ GCC may work out at build time what a `static const` table says, and then not ke
 table with `MOD_SHARES`, or get the error that it isn't there, but it should not write to one in any kind of build.
 Replace the function that uses it.
 
+Calls of `memcpy` go to a faster one of Kiloflop's, unless the [game's settings](config.md#the-gcc-build) say
+otherwise. If a mod replaces `memcpy`, all calls go to the mod's.
+
 ### The order of the code
 
 The CPU keeps the last 8 KB of code that it used in its cache. Functions that run in turn can push each other out of it,

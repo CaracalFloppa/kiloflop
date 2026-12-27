@@ -334,7 +334,7 @@ def add_gcc(ninja: NinjaFile, game: Game, sources: list[str], original_link: lis
 
     ninja.rule("gcc-link", [*step("gcc/link"), "$out"], "Link the GCC build")
     ninja.edge([errors], "gcc-link", [f"build/gcc/obj/{source}.o" for source in sources],
-               [version, *original_link, *step_code("gcc/link.py", "gcc/runtime.s")])
+               [version, *original_link, *step_code("gcc/link.py", "gcc/runtime.s", "gcc/runtime_copy.s")])
 
     rom = f"build/{game.name}-gcc.nds"
     ninja.rule("gcc-rom", [*step("gcc/rom"), "$out"], "Pack $out")

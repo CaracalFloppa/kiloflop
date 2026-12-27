@@ -24,7 +24,7 @@ include = ["kiloflop*"]
 
 [tool.setuptools.package-data]
 "kiloflop.setup" = ["downloads.toml"]
-"kiloflop.gcc" = ["prefix.hpp", "runtime.s", "runtime_thumb.s"]
+"kiloflop.gcc" = ["prefix.hpp", "runtime.s", "runtime_thumb.s", "runtime_copy.s"]
 "kiloflop.mods" = ["include/mod.h"]
 
 [tool.ruff]

@@ -30,6 +30,7 @@ FLAGS = ["-nostdlib", "--gc-sections", "--use-blx", "--no-demangle",
          "--allow-multiple-definition",         # a source can define a function that the ROM's part still has, too
          "--orphan-handling=error"]      # so that nothing is left out without a word
 
+COPY = "memcpy"                          # what GCC calls to copy a structure
 # What Thumb code calls for a `switch`, by the size of the entries in its table: these are GCC's own.
 SWITCH_HELPERS = [f"__gnu_thumb1_case_{entry}" for entry in ("uqi", "sqi", "uhi", "shi", "si")]
 
@@ -50,7 +51,7 @@ def link(folder: Path, game: Game) -> None:
         path = replaced[name].path if name in replaced else others[Path(name).name]
         objects[path] = replaced[name].module if name in replaced else ""
     script = (game.build / "link" / "arm9.lcf").read_text(encoding="utf-8")
-    link_objects(folder, game, script, objects, others, own)
+    link_objects(folder, game, script, objects, others, own, with_fast_copy=game.gcc_fast_copy)
     write_modules(folder / "build", game.modules, ObjectFile.read(folder / "game.elf"))
     shutil.copytree(game.build / "link" / "config", folder / "config", dirs_exist_ok=True)      # rom.py reads it
 
@@ -66,12 +67,13 @@ def own_objects(folder: Path, game: Game) -> tuple[list[OwnObject], dict[str, Ow
 
 
 def link_objects(folder: Path, game: Game, script: str, objects: dict[str, str], others: dict[str, str],
-                 own: list[OwnObject], with_thumb: bool = False) -> None:
+                 own: list[OwnObject], with_thumb: bool = False, with_fast_copy: bool = False) -> None:
     """Link `folder`/game.elf. `script` is the original linker's, and `others` has the paths of the objects in it.
     `objects` is all of them, each with the module it goes to, or "" for the original compiler's. `with_thumb` says
-    that GCC made Thumb code of some."""
-    runtime = [OwnObject(path.as_posix(), "ARM9", {}) for path in make_runtime(folder, with_thumb)]
+    that GCC made Thumb code of some, and `with_fast_copy` that runtime_copy.s takes the calls of memcpy."""
     names = {symbol.name for module in game.modules for symbol in read_symbols(module.symbols)}
+    with_fast_copy &= COPY in names
+    runtime = [OwnObject(path.as_posix(), "ARM9", {}) for path in make_runtime(folder, with_thumb, with_fast_copy)]
     script = translate(script, others, [*own, *runtime], sorted(filter(re.compile("_Zn[wa]m").match, names)),
                        second_names(game.modules), game.start_function)
     # Several files can have a copy of an inline function, and GNU ld keeps the first it reads. That has to be the main
@@ -82,13 +84,15 @@ def link_objects(folder: Path, game: Game, script: str, objects: dict[str, str],
     ordered = sorted(everything, key=lambda path: reading_order(everything[path]))
     inputs = "\n".join(["INPUT(", *(f'"{path}"' for path in ordered), ")"])
     (folder / "game.ld").write_text(f"{inputs}\n{script}", encoding="utf-8", newline="\n")
-    run_gnu([LINKER, *FLAGS, "-T", (folder / "game.ld").as_posix(), "-o", (folder / "game.elf").as_posix()])
+    flags = [*FLAGS, *([f"--wrap={COPY}"] if with_fast_copy else [])]
+    run_gnu([LINKER, *flags, "-T", (folder / "game.ld").as_posix(), "-o", (folder / "game.elf").as_posix()])
 
 
-def make_runtime(folder: Path, with_thumb: bool) -> list[Path]:
+def make_runtime(folder: Path, with_thumb: bool, with_fast_copy: bool) -> list[Path]:
     """The objects with the functions that GCC's code calls by itself."""
+    names = ["runtime.s", *(["runtime_thumb.s"] if with_thumb else []), *(["runtime_copy.s"] if with_fast_copy else [])]
     paths = []
-    for name in ("runtime.s", "runtime_thumb.s") if with_thumb else ("runtime.s",):
+    for name in names:
         paths.append((folder / name).with_suffix(".o"))
         run_gnu([GCC, *TARGET, "-c", (Path(__file__).parent / name).as_posix(), "-o", paths[-1].as_posix()])
     if with_thumb:

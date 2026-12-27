@@ -139,6 +139,7 @@ class Game:
     exceptions: tuple[CompileRule, ...]     # those of compile_rules from [[exception]] and [[version.build]]
     libraries: tuple[Library, ...]          # those with a public source
     checks: CheckSettings
+    gcc_fast_copy: bool                     # whether Kiloflop's memcpy takes the place of the game's in a GCC build
     memory_for_mods: int | None             # how much of the memory it takes from while it runs the game can spare
     version: str = ""                       # the name of its [[version]] table, "" for the one that [game] describes
     other_versions: tuple[str, ...] = ()    # the names of all [[version]] tables
@@ -199,6 +200,7 @@ class Game:
                                      *(root / checks[key] if key in checks else None
                                        for key in ("names", "words", "data_formats")),
                                      count_only=tuple(checks.get("count_only", ()))),
+                gcc_fast_copy=settings.get("gcc", {}).get("fast_copy", True),
                 memory_for_mods=settings.get("mods", {}).get("memory_to_spare"),
                 version=version, other_versions=other_versions)
         except KeyError as missing:
