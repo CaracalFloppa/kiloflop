@@ -79,6 +79,7 @@ def defined_in(made: ObjectFile) -> Iterator[Symbol]:
 def add_mods(program: Program, declared: Declarations, mods: list[Mod]) -> list[str]:
     """Do all that the mods declare. Returns a line about each thing done."""
     use_the_games_names(program, declared)
+    leave_out_second_constructors(program, declared)
     leave_out_copies(program)
     replace_second_entries(program, declared)
     check_names(program, declared, mods)
@@ -105,6 +106,15 @@ def use_the_games_names(program: Program, declared: Declarations) -> None:
                 symbol.name = alike.get(key(symbol.name), symbol.name)
     declared.replaced = {name if name in program.owners else alike.get(key(name), name): sources
                          for name, sources in declared.replaced.items()}
+
+
+def leave_out_second_constructors(program: Program, declared: Declarations) -> None:
+    """GCC gives a constructor or a destructor two names, C1 and C2, where the game from the original compiler often has
+    only the first. A mod for both kinds of build replaces both."""
+    for name in list(declared.replaced):
+        first = re.sub(r"([CD])2E", r"\g<1>1E", name)
+        if name not in program.owners and first in program.owners and first in declared.replaced:
+            del declared.replaced[name]
 
 
 def replace_second_entries(program: Program, declared: Declarations) -> None:

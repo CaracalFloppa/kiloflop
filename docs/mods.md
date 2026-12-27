@@ -139,7 +139,9 @@ each names the mods, the files and the function:
 - two mods have a class that takes the place of the same class of the game
 
 `_native` is always the game's version, never another mod's. `operator new` becomes `operator_new_native`. You can
-replace a constructor or a template, too, but C++ has no way to write a call to the game's version of those.
+replace a constructor or a template, too, but C++ has no way to write a call to the game's version of those. With
+`--gcc`, a constructor or destructor has two names, `C1` and `C2`: replace both. Without, the one that the game doesn't
+have is left out.
 
 `code/patches/` holds changes to the game's own files, for what the macros can't do, such as one line in the middle of a
 large function. Kiloflop doesn't apply them, because two mods may change the same lines, and someone has to decide.

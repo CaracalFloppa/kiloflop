@@ -259,6 +259,16 @@ class ReplaceTest(ModTest):
             program = self.program({"src/Hen.cpp": made((game,))}, {source: made((mod,))})
             self.assertEqual(self.add(program), [f"hens: arm9/hens.cpp replaces {game}"])
 
+    def test_a_constructor_that_has_two_names_only_with_gcc(self):
+        names = ["_ZN3HenC1Ev", "_ZN3HenC2Ev"]
+        source = self.source("loud", "".join(f"MOD_REPLACES({name});\n" for name in names))
+        for game in (names[:1], names):
+            mod = {source: made(*[(name,) for name in names])}
+            program = self.program({"hen.cpp": made(*[(name,) for name in game])}, mod)
+            self.assertEqual(len(self.add(program)), len(game))
+        with self.assertRaisesRegex(UserError, "replaces _ZN3HenC2Ev, but the game has nothing of that name"):
+            self.add(self.program({"egg.cpp": made(("_ZN3EggC1Ev",))}, mod))
+
     def test_names_of_statics(self):
         for name, plain in (("_ZL6s_eggs", "s_eggs"), ("_ZZN3Hen4walkEvE5steps_0", "steps"), ("count.12", "count"),
                             ("s_eggs", "s_eggs")):
