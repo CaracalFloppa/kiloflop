@@ -68,6 +68,9 @@ class ToolsTest(unittest.TestCase):
             source.write_text(line)
             with self.assertRaisesRegex(UserError, "does not say which bytes to take: " + line.strip()):
                 assemble(self.folder, source, target, [], self.folder)
+        source.write_text('\t.incbin "rom.bin", 2, 7')
+        with self.assertRaisesRegex(UserError, "goes past the end of the file"):
+            assemble(self.folder, source, target, [], self.folder)
 
 
 if __name__ == "__main__":

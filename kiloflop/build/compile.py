@@ -44,6 +44,9 @@ def assemble(compiler: Path, source: Path, target: Path, flags: list[str], data_
         path, start, size = data_folder / line[2], int(line[3], 0), int(line[4], 0)
         included.append(path.as_posix())
         contents = path.read_bytes()[start:start + size]
+        if len(contents) < size:
+            raise UserError(f"{source}: {line[0].strip()} goes past the end of the file.",
+                            "Correct the start or the size.")
         rows = [contents[index:index + 16] for index in range(0, len(contents), 16)]
         return line[1] + "\n".join("\t.byte " + ", ".join(f"0x{byte:02x}" for byte in row) for row in rows)
 

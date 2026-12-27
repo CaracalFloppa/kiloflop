@@ -62,8 +62,9 @@ class StreamChannels:
 
     def write(self, row: dict, where: str) -> bytes:
         channels = row.get(self.name)
-        if not isinstance(channels, list) or any(channel not in range(16) for channel in channels):
-            raise DataError(f"{where}.{self.name}: this has to be a list of numbers from 0 to 15")
+        if not isinstance(channels, list) or len(channels) >= self.size or any(
+                channel not in range(16) for channel in channels):
+            raise DataError(f"{where}.{self.name}: this has to be a list of up to 16 numbers from 0 to 15")
         return bytes([len(channels), *channels]).ljust(self.size, b"\xff")
 
 
