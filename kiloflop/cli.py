@@ -39,7 +39,7 @@ def main() -> None:
     command.set_defaults(run=lambda game, options: fix(game, options.file))
 
     command = commands.add_parser("rename", help="give a function, variable or class another name everywhere")
-    command.add_argument("old", help="func_ov002_0218d204, Chicken or Chicken::lay")
+    command.add_argument("old", help="func_ov002_02123456, Chicken or Chicken::lay")
     command.add_argument("new")
     command.add_argument("--symbols-only", action="store_true", help="leave the sources alone: an editor renamed it")
     command.set_defaults(run=lambda game, options: rename(game, options.old, options.new, options.symbols_only))

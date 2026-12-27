@@ -3,16 +3,16 @@
 `ninja check` answers ten questions about a game and prints one table:
 
 ```
-modules    passed   13 modules and the ARM7 program match, and so does the ROM
-symbols    passed   19513 names, and every reference
-gcc        passed   369 sources compile with GCC 16.2.0 and link
-format     passed   808 files
-lint       failed   369 sources, 1 problem
-source     passed   808 sources and headers
-names      passed   18204 names are the same in names.yaml, no replaced word in 2131 files
-libraries  passed   574 files from 12 libraries
+modules    passed   12 modules and the ARM7 program match, and so does the ROM
+symbols    passed   15000 names, and every reference
+gcc        passed   250 sources compile with GCC 16.2.0 and link
+format     passed   600 files
+lint       failed   250 sources, 1 problem
+source     passed   600 sources and headers
+names      passed   9000 names are the same in names.yaml, no replaced word in 1200 files
+libraries  passed   300 files from 5 libraries
 data       skipped  the game has no formats for its data
-docs       passed   2165 links, 2192 files
+docs       passed   800 links, 1300 files
 
 lint failed. When it passes: clang-tidy has nothing to say about the game's own code.
 src/farm/chicken.cpp:41: variable name 'n' is too short, expected at least 3 characters [readability-identifier-length]

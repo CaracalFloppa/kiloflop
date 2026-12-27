@@ -1,6 +1,6 @@
 """`kiloflop rename OLD NEW`: give something another name, everywhere at once.
 
-    kiloflop rename func_ov002_0218d204 count_eggs
+    kiloflop rename func_ov002_02123456 count_eggs
     kiloflop rename Chicken Hen                         a class: every function of it gets a new name in symbols.txt
     kiloflop rename Chicken::lay Chicken::lay_egg       a member
 

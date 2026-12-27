@@ -12,7 +12,7 @@ that `kiloflop rename` changes. A setting that this page doesn't describe is an 
 name = "farm"                           # short, for file names: build/farm.nds
 title = "The Farm Game"
 rom = "roms/farm.nds"                   # where your own dump goes
-rom_sha1 = "5b30601c..."                # which ROM it must be
+rom_sha1 = "0123abcd..."                # which ROM it must be
 dsd_config = "config/arm9/config.yaml"  # dsd's config of the main CPU
 ```
 
@@ -129,7 +129,7 @@ without `data_formats`, `names` without `names` and `words`.
 
 ```toml
 [mods]
-memory_to_spare = 214712                # bytes
+memory_to_spare = 200000                # bytes
 ```
 
 How much of the memory that the game works with it can do without. [Mods](mods.md) that take more are an error. To find

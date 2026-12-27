@@ -55,7 +55,7 @@ difference in the terminal.
 [clangd](https://clangd.llvm.org), such as VSCodium, reads it, and then "Go to definition" and "Find all references"
 work, into the libraries as well.
 
-**Give things names.** `kiloflop rename func_ov002_0218d204 count_eggs`, `kiloflop rename Chicken Hen` for a class, or
+**Give things names.** `kiloflop rename func_ov002_02123456 count_eggs`, `kiloflop rename Chicken Hen` for a class, or
 `kiloflop rename Chicken::lay Chicken::lay_egg` for a member. It replaces the word in all the project's own code, so a
 local variable of that name changes too: look at `git diff` afterwards. When another class has a `lay` as well, it
 changes nothing and tells you how to rename just the one, in a code editor and then with `--symbols-only`. Run `ninja`
