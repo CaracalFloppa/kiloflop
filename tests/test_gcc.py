@@ -19,7 +19,7 @@ from kiloflop.formats.elf import (
     Symbol,
     write_object,
 )
-from kiloflop.gcc.compile import TARGET, language_flags
+from kiloflop.gcc.compile import TARGET, gcc_flags, language_flags
 from kiloflop.gcc.link import SWITCH_HELPERS, assemble, check_inline_functions, make_runtime
 from kiloflop.gcc.objects import ADDRESS, ARM_BRANCH, ARM_CALL, ARM_JUMP, put_addends_in_place, write_for_gnu
 from kiloflop.gcc.script import OwnObject, translate
@@ -211,6 +211,34 @@ class CopyTest(unittest.TestCase):
             copy = assemble("runtime_copy.s", Path(folder))
             subprocess.run([GCC, *TARGET, "-O1", "-fno-tree-loop-distribute-patterns", "-fno-exceptions", "-nostdlib",
                             "-Wl,--wrap=memcpy,-Ttext=0x02000000", game, test, copy, "-o", program], check=True)
+            self.assertEqual(subprocess.run(["qemu-arm", program], cwd=folder).returncode, 0)
+
+
+NO_MEMORY = """
+static int made;
+struct Hen {
+    static void *operator new(unsigned int size);
+    Hen() { made++; }
+};
+__attribute__((noinline)) void *Hen::operator new(unsigned int) { return 0; }
+extern "C" void _start()
+{
+    new Hen;
+    register int result asm("r0") = made;
+    register int call asm("r7") = 1;
+    asm volatile("svc 0" : : "r"(result), "r"(call));
+}
+"""
+
+
+class NewTest(unittest.TestCase):
+    @unittest.skipIf(missing_version() or not shutil.which("qemu-arm"), "needs GCC and qemu-arm")
+    def test_without_memory_no_constructor_runs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, program = Path(folder, "hen.cpp"), Path(folder, "hen")
+            source.write_text(NO_MEMORY, encoding="utf-8")
+            flags = gcc_flags("hen.cpp", ["-lang", "c++"])
+            subprocess.run([GCC, *flags, "-nostdlib", "-Wl,-Ttext=0x02000000", source, "-o", program], check=True)
             self.assertEqual(subprocess.run(["qemu-arm", program], cwd=folder).returncode, 0)
 
 

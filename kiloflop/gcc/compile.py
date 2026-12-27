@@ -33,7 +33,10 @@ GCC_ONLY = [
     "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
     "-ffunction-sections", "-fdata-sections",           # the linker places or leaves out each by itself
 ]
-GCC_ONLY_CPP = ["-Wno-template-body", "-fpermissive", "-fno-threadsafe-statics", "-fno-use-cxa-atexit"]
+GCC_ONLY_CPP = [
+    "-Wno-template-body", "-fpermissive", "-fno-threadsafe-statics", "-fno-use-cxa-atexit",
+    "-fcheck-new",          # a game's `new` can return 0 when no memory is left: no constructor then
+]
 
 
 def language_flags(source: str, flags: list[str], headers: str = "build/gcc/include") -> list[str]:
