@@ -13,6 +13,7 @@ that call others, change memory or read tables are not for this.
 """
 from __future__ import annotations
 
+import itertools
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -28,7 +29,7 @@ WRAP = 1 << 32
 HALF = 1 << 31
 MEMBER_TYPES = {"ldr": "s32", "ldrh": "u16", "ldrsh": "s16", "ldrb": "u8", "ldrsb": "s8"}
 MOST_STEPS = 2000                       # of one run
-MOST_RUNS = 5000                        # for one argument
+MOST_RUNS = 5000                        # of one function. Those that calculate need another one for each number
 LONGEST_TABLE = 1 << 16                 # rows of jumps
 MOST_LABELS = 64                        # that a stretch of numbers gets. A longer one is an `if`
 Point = tuple[str, int]                 # an argument, and a number from which on it goes another way
@@ -148,10 +149,22 @@ class Run:
         if isinstance(right, Sum) and name == "add" and isinstance(left, int):
             return replace(right, plus=(right.plus + left) % WRAP)
         left, right = self.number(left), self.number(right)
-        if name == "asr":
-            return ((left ^ HALF) - HALF >> right) % WRAP
-        return {"add": left + right, "sub": left - right, "rsb": right - left, "and": left & right,
-                "lsl": left << right, "lsr": left >> right}[name] % WRAP
+        match name:
+            case "add":
+                result = left + right
+            case "sub":
+                result = left - right
+            case "rsb":
+                result = right - left
+            case "and":
+                result = left & right
+            case "lsl":
+                result = left << right if right < 32 else 0
+            case "lsr":
+                result = left >> right
+            case "asr":
+                result = (left ^ HALF) - HALF >> right
+        return result % WRAP
 
     def value(self, operand: object) -> Value:
         match operand:
@@ -226,7 +239,11 @@ def follow(rom: Rom, function: Function) -> Tree:
     if call := next((step for step in code.values() if step.is_call), None):
         raise CannotFollow(f"it calls another function: `{call.text}`")
 
+    runs = itertools.count()
+
     def explore(chosen: dict[str, int]) -> tuple[Tree | None, set[Point]]:
+        if next(runs) == MOST_RUNS:
+            raise CannotFollow("it calculates, so it goes another way for each number")
         run = Run(rom, function, code, chosen)
         try:
             return run.result(), run.points | run.alone
@@ -234,15 +251,14 @@ def follow(rom: Rom, function: Function) -> Tree:
             return None, run.points                 # its neighbours go astray with it
         except NeedsArgument as need:
             argument, block, address = need.argument, need.block, need.address
-        points, results = {0}, {}
+        waiting, results = [0], {}
         elsewhere = run.points | run.alone                         # for the arguments that are chosen already
-        while waiting := points - results.keys():
-            if len(results) > MOST_RUNS:
-                raise CannotFollow(f"{argument} goes another way for each number")
-            for number in waiting:
-                results[number], found = explore({**chosen, argument: number})
-                points |= {point for name, point in found if name == argument}
-                elsewhere |= {(name, point) for name, point in found if name != argument}
+        while waiting:
+            if (number := waiting.pop()) in results:
+                continue
+            results[number], found = explore({**chosen, argument: number})
+            waiting += [point for name, point in found if name == argument and point not in results]
+            elsewhere |= {(name, point) for name, point in found if name != argument}
         stretches: dict[Tree, list[tuple[int, int]]] = {}
         starts = sorted(results)
         for start, end in zip(starts, [*starts[1:], WRAP], strict=True):

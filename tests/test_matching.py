@@ -22,6 +22,7 @@ from kiloflop.matching.forms import Form, Forms, search
 from kiloflop.matching.layout import Layout
 from kiloflop.matching.rom import Rom, literal
 from kiloflop.matching.score import exchanged, score
+from kiloflop.matching.switch import show_switch
 from kiloflop.matching.tables import Finder
 from kiloflop.matching.trial import Wanted
 
@@ -230,9 +231,16 @@ int hen_price(int a0, int a1)
 
     def test_another_function(self):
         with self.assertRaisesRegex(UserError, "it calls another function"):
-            from kiloflop.matching.switch import show_switch
             rom = self.rom()
             show_switch(rom, rom.find("cow_feed"), {})
+
+    def test_one_that_calculates(self):
+        """It ends, though each pair of numbers gives another result."""
+        rom = self.rom()
+        add = bytes.fromhex("010080e01eff2fe1")                     # add r0, r0, r1; bx lr
+        rom.contents["main"] = add + rom.contents["main"][len(add):]
+        with self.assertRaisesRegex(UserError, "calculates"):
+            show_switch(rom, rom.find("hen_price"), {})
 
 
 @needs_capstone
