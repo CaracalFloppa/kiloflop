@@ -111,9 +111,13 @@ class Rom:
 
     def section(self, place: Address) -> str:
         """`.rodata`, also where dsd's config divides it into `.rodata.first` and so on."""
-        module, address = place
-        name = next((area.section for area in self.sections.get(module, ()) if area.start <= address < area.end), "")
+        name = self.section_name(place)
         return "." + name.split(".")[1] if name else ""
+
+    def section_name(self, place: Address) -> str:
+        """The section as delinks.txt calls it."""
+        module, address = place
+        return next((area.section for area in self.sections.get(module, ()) if area.start <= address < area.end), "")
 
     def vtables(self, module: str) -> frozenset[int]:
         return frozenset(place[1] for place in self.names if place[0] == module and self.is_vtable(place))

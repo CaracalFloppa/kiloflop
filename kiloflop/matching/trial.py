@@ -70,8 +70,8 @@ class Trial:
         function = self.wanted.function
         module = rom.modules[function.module]
         layout = Layout(module.delinks.read_text(encoding="utf-8"))
-        layout.begin(self.source, ".text", function.address, function.end)
-        for area in Finder(rom).find([function]).free_ranges(rom, self.source):
+        layout.begin(self.source, rom.section_name(function.place), function.address, function.end)
+        for area in Finder(rom).find([function]).free_ranges(rom, function.module, self.source):
             layout.add(self.source, area.section, area.start, area.end)
         delinks = self.folder / "delinks.txt"
         delinks.write_text(layout.text, encoding="utf-8")

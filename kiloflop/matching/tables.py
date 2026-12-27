@@ -58,29 +58,39 @@ class Found:
     tables: list[Table] = field(default_factory=list)
     texts: list[Address] = field(default_factory=list)
     headers: list[HeaderData] = field(default_factory=list)
-    elsewhere: list[tuple[Address, str]] = field(default_factory=list)      # what another source has, and which
+    elsewhere: list[tuple[Address, str]] = field(default_factory=list)      # what another source has, and why it has it
 
-    def ranges(self, rom: Rom) -> list[tuple[str, Range]]:
-        """What a source with all of this takes up, with the module. Two pieces with nothing between them are one."""
-        areas = [(table.module, table.section, table.start, table.end) for table in self.tables]
-        areas += [(module, rom.section((module, text)), text, text + len(rom.text((module, text))) + 1)
+    def ranges(self, rom: Rom) -> list[Range]:
+        """What a source with all of this takes up. Two pieces with nothing between them are one."""
+        areas = [(table.start, table.end, rom.section_name(table.place)) for table in self.tables]
+        areas += [(text, text + len(rom.text((module, text))) + 1, rom.section_name((module, text)))
                   for module, text in self.texts]
-        areas += [(copy.module, rom.section((copy.module, copy.start)), copy.start, copy.end) for copy in self.headers]
-        joined: list[tuple[str, Range]] = []
-        for module, section, start, end in sorted(areas, key=lambda area: (area[0], area[2])):
+        areas += [(copy.start, copy.end, rom.section_name((copy.module, copy.start))) for copy in self.headers]
+        joined: list[Range] = []
+        for start, end, section in sorted(areas):
             end = end + 3 & ~3
-            last = joined[-1][1] if joined and joined[-1][0] == module else None
-            if last and last.section == section and last.end >= start:
-                joined[-1] = module, Range(section, last.start, max(end, last.end))
+            if joined and joined[-1].section == section and joined[-1].end >= start:
+                joined[-1] = Range(section, joined[-1].start, max(end, joined[-1].end))
             else:
-                joined.append((module, Range(section, start, end)))
+                joined.append(Range(section, start, end))
         return joined
 
-    def free_ranges(self, rom: Rom, source: str) -> list[Range]:
-        """Those that no other source has, and this one only in an entry that isn't `complete`."""
-        return [area for module, area in self.ranges(rom) if not any(
-            other.start < area.end and area.start < other.end for file in rom.files[module]
-            if file.complete or file.source != source for other in file.ranges)]
+    def free_ranges(self, rom: Rom, module: str, source: str) -> list[Range]:
+        """What of it no source has yet. An entry of this source that isn't `complete` doesn't count."""
+        taken = sorted((area.start, area.end) for file in rom.files[module]
+                       if file.complete or file.source != source for area in file.ranges)
+        free = []
+        for area in self.ranges(rom):
+            start = area.start
+            for other_start, other_end in taken:
+                if other_end <= start or area.end <= other_start:
+                    continue
+                if start < other_start:
+                    free.append(Range(area.section, start, other_start))
+                start = other_end
+            if start < area.end:
+                free.append(Range(area.section, start, area.end))
+        return free
 
 
 class Finder:
@@ -105,19 +115,22 @@ class Finder:
             waiting |= self.between(module, waiting, places)
         own, is_open = {function.source for function in functions}, any(function.is_open for function in functions)
         for place in sorted(waiting):
-            if copy := self.header_copy(place):
+            if place[0] != module:
+                found.elsewhere.append((place, f"in {place[0]}, another module"))
+            elif copy := self.header_copy(place):
                 found.headers += [copy] if copy not in found.headers else []
             elif is_open and (source := self.rom.data_source(place)):
-                found.elsewhere.append((place, source))
+                found.elsewhere.append((place, f"in {source}"))
             elif source := self.owner(place, own):
-                found.elsewhere.append((place, source))
+                found.elsewhere.append((place, f"which {source} uses as well"))
             elif self.rom.is_text(place):
                 found.texts.append(place)
             elif not any(table.module == place[0] and table.start <= place[1] < table.end for table in found.tables):
                 table = self.table(place)
                 found.tables.append(table)
                 found.texts += [target for address in range(table.start, table.end, 4)
-                                if (target := self.rom.references.get((module, address))) and self.rom.is_text(target)]
+                                if (target := self.rom.references.get((module, address))) and target[0] == module
+                                and self.rom.is_text(target)]
         found.texts = sorted(set(found.texts))
         return found
 
@@ -335,8 +348,8 @@ def show_data(rom: Rom, first: Function, last: Function | None) -> str:
         lines += ["// Not sure:", *(f"//   {rom.name(table.place)}: {note}" for table, note in notes), ""]
     if found.elsewhere:
         lines += ["// Only declare these, unless it is in your source:",
-                  *(f"//   {rom.name(place)}, in {source}" for place, source in found.elsewhere), ""]
+                  *(f"//   {rom.name(place)}, {where}" for place, where in found.elsewhere), ""]
     if ranges := found.ranges(rom):
         lines += ["// For delinks.txt, when the source has all of this:",
-                  *(f"//     {area.section} start:0x{area.start:08x} end:0x{area.end:08x}" for _, area in ranges)]
+                  *(f"//     {area.section} start:0x{area.start:08x} end:0x{area.end:08x}" for area in ranges)]
     return "\n".join(lines).rstrip() or f"{first.name} reads no data of its own."

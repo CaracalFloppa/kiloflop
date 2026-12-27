@@ -49,13 +49,13 @@ class Claim:
         """The new text of each file that changes."""
         layout = Layout(self.module.delinks.read_text(encoding="utf-8"), self.rom.vtables(self.module.name))
         for function in self.begun:
-            layout.begin(self.source, ".text", function.address, function.end)
+            layout.begin(self.source, self.rom.section_name(function.place), function.address, function.end)
         for function in self.matching:
-            layout.add(self.source, ".text", function.address, function.end)
+            layout.add(self.source, self.rom.section_name(function.place), function.address, function.end)
         places, tables = [], []
         if with_data:
             tables = self.data.tables
-            for area in self.data.free_ranges(self.rom, self.source):
+            for area in self.data.free_ranges(self.rom, self.module.name, self.source):
                 layout.add(self.source, area.section, area.start, area.end, texts_first)
                 places += [area.start, area.end]
         return {self.module.delinks: layout.text, **renamed(self.rom, self.module, self.names, places, tables)}
@@ -94,7 +94,7 @@ def claim(game: Game, source: Path, functions: list[str]) -> None:
 
 def write_what_matches(game: Game, new: Claim) -> None:
     """Try the ways in which the data can belong to the source, the usual one first, until all of it matches."""
-    areas = new.data.free_ranges(new.rom, new.source)
+    areas = new.data.free_ranges(new.rom, new.module.name, new.source)
     ways = [{"with_data": True}, {"with_data": True, "texts_first": True}] if areas else []
     problem = ""
     for way in (*ways, {"with_data": False}):

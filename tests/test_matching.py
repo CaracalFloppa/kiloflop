@@ -15,8 +15,9 @@ from unittest.mock import Mock, patch
 
 from kiloflop import cli
 from kiloflop.errors import UserError
+from kiloflop.formats.dsd import Range
 from kiloflop.game import Game
-from kiloflop.matching.claim import renamed, write_all
+from kiloflop.matching.claim import Claim, renamed, write_all
 from kiloflop.matching.definition import find_definition
 from kiloflop.matching.forms import Form, Forms, search
 from kiloflop.matching.layout import Layout
@@ -253,6 +254,16 @@ class DataTest(RomCase):
         self.assertIn("feeds: nothing is seen to read +0x2", shown)
         self.assertIn("//     .rodata start:0x02000100 end:0x02000118", shown)
 
+    def test_data_that_is_partly_in_the_source(self):
+        """Only the rest of it is new."""
+        self.write("farm/config/delinks.txt", FILES["farm/config/delinks.txt"]
+                   + "\nsrc/hen.cpp:\n    complete\n    .data start:0x02000138 end:0x0200013c\n")
+        rom = self.rom()
+        found = Finder(rom).find([rom.find("0x02000048")])
+        self.assertEqual(found.free_ranges(rom, "main", "src/hen.cpp"),
+                         [Range(".rodata", FEEDS, COW_FEEDS), Range(".data", TEXTS, TEXTS + 8),
+                          Range(".data", TEXTS + 12, TEXTS + 20)])
+
     def test_constants_of_a_header(self):
         """The second table starts like the header's constants, so it is taken for a copy of them."""
         self.write("kiloflop.toml", FILES["kiloflop.toml"]
@@ -295,6 +306,26 @@ class OverlayTest(OverlayCase):
     def test_the_last_thing_of_a_module(self):
         """It goes on to the end of its section."""
         self.assertEqual(self.rom().next_mark(("ov002", self.EGGS)), self.EGGS + 8)
+
+    def test_data_of_another_module(self):
+        """A source in an overlay can't have the main program's data."""
+        shown = self.match("data", "pick_egg")
+        self.assertIn("//   feeds, in main, another module\n", shown)
+        self.assertNotIn("0x02000100", shown)
+        rom = self.rom()
+        found = Finder(rom).find([rom.find("pick_egg")])
+        self.assertEqual([table.start for table in found.tables], [self.EGGS])
+        self.assertEqual(found.free_ranges(rom, "ov002", "src/egg.cpp"),
+                         [Range(".rodata.eggs", self.EGGS, self.EGGS + 8)])
+
+    def test_a_section_with_a_longer_name(self):
+        rom = self.rom()
+        function = rom.find("pick_egg")
+        new = Claim(rom, "src/egg.cpp", rom.modules["ov002"], {function.address: "pick_egg"}, [function])
+        new.find_data()
+        delinks = new.texts(with_data=True)[rom.modules["ov002"].delinks]
+        self.assertIn("src/egg.cpp:\n    complete\n    .text start:0x02000200 end:0x02000218\n"
+                      "    .rodata.eggs start:0x02000218 end:0x02000220\n", delinks)
 
 
 class ClaimTest(RomCase):
