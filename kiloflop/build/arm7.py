@@ -11,6 +11,9 @@ The layout file says what goes where, one line each:
       object SOURCE (.wram) ...     only these sections of it
       function SOURCE NAME          one function of it
       library FILE.a                what the program uses of a library that has no source
+
+The first block is the static one, and there is only one. Two autoloads have to be called MAIN and WRAM, because the
+script gives NitroSDK the free memory behind them.
 """
 from __future__ import annotations
 
@@ -77,13 +80,22 @@ def read_layout(path: Path) -> Layout:
         match line.split("#")[0].split():
             case []:
                 pass
-            case ["static" | "autoload", name, address]:
+            case ["static", name, address] if not blocks:
                 blocks.append(Block(name, address))
-            case ["object" | "function" | "library" as kind, path_of_item, *names] if blocks:
-                blocks[-1].items.append(Item(kind, path_of_item, [name.strip("()") for name in names]))
+            case ["autoload", name, address] if blocks:
+                blocks.append(Block(name, address))
+            case ["object", source, *sections] if blocks:
+                blocks[-1].items.append(Item("object", source, [section.strip("()") for section in sections]))
+            case ["function", source, name] if blocks:
+                blocks[-1].items.append(Item("function", source, [name]))
+            case ["library", file] if blocks:
+                blocks[-1].items.append(Item("library", file, []))
             case _:
-                raise UserError(f'{path}: "{line.strip()}" is not a line of a layout file.',
+                raise UserError(f'{path}: "{line.strip()}" is not a line of a layout file, or not in its place.',
                                 "Kiloflop's build/arm7.py describes them.")
+    if missing := {"MAIN", "WRAM"} - {block.name for block in blocks[1:]}:
+        raise UserError(f"{path} has no autoload called {' and none called '.join(sorted(missing))}.",
+                        "Kiloflop's build/arm7.py says what the file needs.")
     return Layout(blocks[0], blocks[1:])
 
 
