@@ -27,7 +27,7 @@ BEST = "build/match"                    # where `try` leaves the best form
 ADVICE = {
     "instructions": "Look at the first one: what comes after it may only follow from it.",
     "order": "Exchange statements, or give a value to a local variable earlier or later.",
-    "names": "The source calls or reads something else there.",
+    "names": "The source calls or reads something else there, or symbols.txt has another name for it.",
     "numbers": "Look for a wrong constant, or a member at another offset.",
     "stack": "The locals that live on the stack have another order: they get their places as they are declared.",
     "registers": "The declarations of the locals decide the registers. Try them all: kiloflop match try {} {} --locals",
@@ -36,7 +36,7 @@ _trial: Trial | None = None             # one for each process that compiles
 
 
 def show_comparison(game: Game, source: Path, function: str) -> None:
-    name = game.path_inside(source)
+    name = path_of_source(game, source)
     rom = Rom(game)
     wanted = Wanted.parse(rom, function, name)
     with prepared(rom, name, wanted) as trial:
@@ -46,11 +46,18 @@ def show_comparison(game: Game, source: Path, function: str) -> None:
     if not found.total:
         return
     print(f"\nWhat differs, by its kind: {found}")
-    if pairs := exchanged(original, yours):
+    if pairs := exchanged(original, yours)[:SHOWN]:
         print("  the ROM's registers and yours: "
               + ", ".join(f"{one} is {other} ({count})" for one, other, count in pairs))
     worst = next(kind for kind, count in zip(KINDS, found.counts, strict=True) if count)
     print(ADVICE[worst].format(name, function))
+
+
+def path_of_source(game: Game, source: Path) -> str:
+    name = game.path_inside(source)
+    if not (game.root / name).is_file():
+        raise UserError(f"There is no {name}.", "Make the source first. It can have nothing but this function.")
+    return name
 
 
 @contextmanager
@@ -68,7 +75,9 @@ def try_forms(game: Game, source: Path, function: str, file: Path | None, move_l
     if file is None and not move_locals:
         raise UserError("There is nothing to try.",
                         "Give a file with the function and choices in it, or --locals. See: kiloflop match try --help")
-    name = game.path_inside(source)
+    if file and not file.is_file():
+        raise UserError(f"There is no {file}.", "It is the text of the function, with choices in it.")
+    name = path_of_source(game, source)
     rom = Rom(game)
     wanted = Wanted.parse(rom, function, name)
     text = (game.root / name).read_text(encoding="utf-8")

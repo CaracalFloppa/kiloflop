@@ -30,7 +30,7 @@ from kiloflop.errors import UserError
 from kiloflop.files import write_if_changed
 from kiloflop.formats.dsd import AUTOMATIC_NAME, DsdSymbol, Module, read_symbols
 from kiloflop.game import Game
-from kiloflop.matching.attempts import prepared
+from kiloflop.matching.attempts import path_of_source, prepared
 from kiloflop.matching.layout import Layout
 from kiloflop.matching.rom import Function, Rom, automatic_name
 from kiloflop.matching.score import score
@@ -69,9 +69,7 @@ class Claim:
 
 
 def claim(game: Game, source: Path, functions: list[str]) -> None:
-    name = game.path_inside(source)
-    if not (game.root / name).is_file():
-        raise UserError(f"There is no {name}.")
+    name = path_of_source(game, source)
     rom = Rom(game)
     parsed = [Wanted.parse(rom, text, name) for text in functions]
     wanted = list({each.function.place: each for each in parsed}.values())

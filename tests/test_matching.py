@@ -19,6 +19,7 @@ from kiloflop.errors import UserError
 from kiloflop.formats.dsd import Range
 from kiloflop.formats.elf import Section, Symbol, SymbolKind
 from kiloflop.game import Game
+from kiloflop.matching.attempts import show_comparison, try_forms
 from kiloflop.matching.claim import Claim, renamed, written
 from kiloflop.matching.code import decode
 from kiloflop.matching.definition import find_definition
@@ -726,6 +727,14 @@ int Hen::feed() const { return ::feed(1); }
         place = find_definition(self.TEXT.replace("int Hen::feed", "int Hen::eat"), "feed")
         self.assertTrue(self.TEXT[place.start:].startswith("static int feed(int a)\n{"))
         self.assertTrue(self.TEXT[:place.end].endswith("return 0;\n}"))
+
+    def test_what_is_no_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = Mock(root=Path(folder), path_inside=lambda path: path.as_posix())
+            with self.assertRaisesRegex(UserError, "There is no src/goat.cpp"):
+                show_comparison(game, Path("src/goat.cpp"), "goat")
+            with self.assertRaisesRegex(UserError, "There is no .*forms.cpp"):
+                try_forms(game, Path("src/goat.cpp"), "goat", Path(folder, "forms.cpp"), False, 1, 1, False)
 
     def test_two_with_one_name(self):
         text = "int f(int a) { return a; }\nint f(int a, int b)\n{\n    return b;\n}\n"
