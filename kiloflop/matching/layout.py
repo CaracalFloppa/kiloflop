@@ -1,7 +1,7 @@
 """A module's delinks.txt, to add what a source has.
 
 An entry is a source with one range of each section. A source whose code or data isn't in one piece has several, and
-from the second on their names end with the address: `chicken@0218d204.cpp`.
+from the second on their names end with the address: `chicken@02123456.cpp`.
 
 The order of a source's entries counts for its data. The build puts what the compiler wrote into their ranges one after
 the other. So they stand in the order of their addresses, except where the compiler writes a file's texts before its

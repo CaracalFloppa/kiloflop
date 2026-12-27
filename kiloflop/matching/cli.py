@@ -9,8 +9,8 @@ from textwrap import dedent
 from kiloflop.errors import UserError
 from kiloflop.game import Game
 
-FUNCTION = "its name in the source or in symbols.txt, a part of that, or its address: 0x0218d204"
-IN_SOURCE = "Chicken::lay, or Chicken::lay=0x0218d204 while the ROM's function has no name yet"
+FUNCTION = "its name in the source or in symbols.txt, a part of that, or its address: 0x02123456"
+IN_SOURCE = "Chicken::lay, or Chicken::lay=0x02123456 while the ROM's function has no name yet"
 
 
 def add_arguments(match: argparse.ArgumentParser) -> None:
@@ -19,12 +19,12 @@ def add_arguments(match: argparse.ArgumentParser) -> None:
         Help with the work on one function, from the ROM's instructions to a source that matches:
 
             kiloflop match list                             what has no source yet, and what is easy
-            kiloflop match show 0x0218d204                  read it
-            kiloflop match near 0x0218d204                  is there one like it that has a source?
-            kiloflop match data 0x0218d204                  its tables and texts, as C++
-            kiloflop match compare chicken.cpp Chicken::lay=0x0218d204
-            kiloflop match try chicken.cpp Chicken::lay=0x0218d204 --locals
-            kiloflop match claim chicken.cpp Chicken::lay=0x0218d204
+            kiloflop match show 0x02123456                  read it
+            kiloflop match near 0x02123456                  is there one like it that has a source?
+            kiloflop match data 0x02123456                  its tables and texts, as C++
+            kiloflop match compare chicken.cpp Chicken::lay=0x02123456
+            kiloflop match try chicken.cpp Chicken::lay=0x02123456 --locals
+            kiloflop match claim chicken.cpp Chicken::lay=0x02123456
     """)
     match.epilog = "docs/matching.md goes through one function with all of them."
     commands = match.add_subparsers(metavar="COMMAND", required=True)

@@ -205,7 +205,7 @@ class Rom:
         return found[0] if found else automatic_name("data", place)
 
     def find(self, wanted: str, source: str = "") -> Function:
-        """The function that the user means: 0x0218d204, ov002:0x0218d204, its name or a part of it. One that
+        """The function that the user means: 0x02123456, ov002:0x02123456, its name or a part of it. One that
         another source than `source` has is only meant if there is no other."""
         if typed := re.fullmatch(r"(?:(\w+):)?0x([0-9a-fA-F]+)", wanted):
             address = int(typed[2], 16)
@@ -224,7 +224,7 @@ class Rom:
             return found[0]
         if not found:
             raise UserError(f"The game has no function {wanted}.",
-                            "Write its name as in symbols.txt or in the source, or its address: 0x0218d204.")
+                            "Write its name as in symbols.txt or in the source, or its address: 0x02123456.")
         lines = [f"  {function.module}:0x{function.address:08x}  {function.name}" for function in found[:SHOWN]]
         more = [f"  and {len(found) - SHOWN} more"] if len(found) > SHOWN else []
         raise UserError(f"{len(found)} functions could be {wanted}. Write the address of the one you mean:",

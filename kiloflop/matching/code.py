@@ -6,7 +6,7 @@ and operands that Python's `match` can look into:
     addne r0, r1, r2, lsl #3    Instruction("add", "ne", ("r0", "r1", Shifted("r2", "lsl", 3)))
     ldrh  r0, [r4, #0x12]       Instruction("ldrh", "", ("r0", Memory("r4", offset=0x12)))
     lsl   r0, r1, #2            Instruction("lsl", "", ("r0", "r1", 2))
-    ldr   r0, [pc, #0x40]       Instruction("ldr", "", ("r0", Constant(0x0218d2f4)))
+    ldr   r0, [pc, #0x40]       Instruction("ldr", "", ("r0", Constant(0x02123546)))
 
 Two things stand between a function's instructions that are none: the constants behind the code, which `ldr` reads, and
 in Thumb code the table of a `switch`.

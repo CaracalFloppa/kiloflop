@@ -593,13 +593,13 @@ class TrialTest(unittest.TestCase):
         section = Section(".text", 1, 6, 4, 4)
         yours = Mock(symbols=[Symbol(name, section=section, kind=SymbolKind.FUNCTION)
                               for name in ("$a", "_ZN3Hen3layEv", "_ZN3Hen3layEi", "_ZN3Hen4feedEv")])
-        function = Function("ov002", 0x0218D204, 8, "func_ov002_0218d204", False, None, True)
+        function = Function("ov002", 0x02123456, 8, "func_ov002_02123456", False, None, True)
         for name, found in (("Hen::feed", "_ZN3Hen4feedEv"), ("_ZN3Hen3layEi", "_ZN3Hen3layEi")):
             trial = self.trial(wanted=Wanted(function, name), one=Mock(addresses={}))
             self.assertEqual(trial.your_function(yours).name, found)
-        for name, problem in (("Hen::lay", "2 functions with the name Hen::lay.*\\n  _ZN3Hen3layEv=ov002:0x0218d204"),
+        for name, problem in (("Hen::lay", "2 functions with the name Hen::lay.*\\n  _ZN3Hen3layEv=ov002:0x02123456"),
                               ("Hen::sit", "no function Hen::sit.\\n.*in it:\\n  Hen::lay\\n  Hen::feed\\n"
-                                           "Say .*=ov002:0x0218d204")):
+                                           "Say .*=ov002:0x02123456")):
             trial = self.trial(wanted=Wanted(function, name), one=Mock(addresses={}))
             with self.assertRaisesRegex(UserError, problem):
                 trial.your_function(yours)

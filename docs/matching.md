@@ -18,8 +18,8 @@ game should have it, write `kiloflop[match]` in place of `kiloflop` in the game'
 | `kiloflop match try SOURCE FUNCTION [FILE]` | Compiles many forms of a function and lists the nearest |
 | `kiloflop match claim SOURCE FUNCTION...` | Writes into the game's config that the source has the function |
 
-A function is given by its name, a part of that, or its address. `ov002:0x0218d204` is the one in that overlay.
-`Chicken::lay=0x0218d204` says what your source calls a function that has no name in `symbols.txt` yet. `--version`
+A function is given by its name, a part of that, or its address. `ov002:0x02123456` is the one in that overlay.
+`Chicken::lay=0x02123456` says what your source calls a function that has no name in `symbols.txt` yet. `--version`
 works on another [version](config.md#versions) of the game.
 
 Only `claim` changes the game's config, and only `try --keep` changes a source.
@@ -29,13 +29,13 @@ Only `claim` changes the game's config, and only `try --keep` changes a source.
 **Choose one.** `kiloflop match list` puts functions first that need the least. One whose twin has a source is nearly
 written. Then come those with nothing in the way, and the others say what they wait for.
 
-**Look for a model.** `kiloflop match near 0x0218d204` finds the twin:
+**Look for a model.** `kiloflop match near 0x02123456` finds the twin:
 
 ```
-func_ov002_0218d204, 96 bytes, in no source
+func_ov002_02123456, 96 bytes, in no source
 
 The same code, but for what it calls and reads:
-  Cow::moo   0x0218e010, src/farm/cow.cpp
+  Cow::moo   0x02124262, src/farm/cow.cpp
 
   here               in Cow::moo
   chicken_sounds     cow_sounds
@@ -58,7 +58,7 @@ in an overlay, belongs to a source there. Only declare it.
 **Write it, and compare.** The config doesn't have to know about the function yet:
 
 ```sh
-kiloflop match compare src/farm/chicken.cpp Chicken::lay=0x0218d204
+kiloflop match compare src/farm/chicken.cpp Chicken::lay=0x02123456
 ```
 
 The last lines say what kind of differences are left. Work on them in this order, because each can cause those below it:
@@ -91,7 +91,7 @@ search, and it still lists what it has found.
 A form that matches can still be one that nobody would write. If it looks odd, look for the natural one that it stands
 for: often an inline function, an enum or a member of another class.
 
-**Claim it.** `kiloflop match claim src/farm/chicken.cpp Chicken::lay=0x0218d204` compares once more and writes
+**Claim it.** `kiloflop match claim src/farm/chicken.cpp Chicken::lay=0x02123456` compares once more and writes
 `delinks.txt`, `symbols.txt` and `relocs.txt`, also for the tables and texts. Then it compares the whole source, and if
 that doesn't match, the config is as it was. From then on `ninja` builds the game from your function. You can claim one
 that doesn't match, too: the build keeps the ROM's copy, and objdiff shows yours beside it.
