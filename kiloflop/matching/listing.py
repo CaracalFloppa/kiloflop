@@ -38,6 +38,7 @@ def heading(rom: Rom, function: Function) -> str:
 def listing(rom: Rom, function: Function) -> str:
     code = instructions(rom, function)
     labels = {step.goes_to for step in code if step.goes_to is not None and not step.is_call}
+    labels |= {case for step in code for case in step.cases}
     lines, line = [], ""
     for at, text, ends_line in written_out(rom, function, code):
         if at in labels:
@@ -56,7 +57,7 @@ def listing(rom: Rom, function: Function) -> str:
 
 def written_out(rom: Rom, function: Function, code: tuple[Instruction, ...]) -> Iterator[tuple[int, str, bool]]:
     """Each instruction's address, what to show for it, and whether the line ends there."""
-    targets = {step.goes_to for step in code}
+    targets = {step.goes_to for step in code}.union(*(step.cases for step in code))
     skip = False
     for step, following in zip(code, [*code[1:], None], strict=True):
         if skip:
@@ -76,6 +77,8 @@ def instruction_text(rom: Rom, function: Function, step: Instruction) -> str:
         if function.address <= step.goes_to < function.end:
             return f"{name} {step.goes_to - function.address:x}"
         return f"{name} 0x{step.goes_to:08x}"
+    if step.cases:
+        return f"{step.text} to {', '.join(f'{case - function.address:x}' for case in step.cases)}"
     if step.operands and isinstance(step.operands[-1], Constant):
         return f"{name} {step.operands[0]}, ={constant_text(rom, (function.module, step.operands[-1].address))}"
     return step.text.replace("#", "")

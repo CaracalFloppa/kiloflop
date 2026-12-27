@@ -14,8 +14,9 @@ in Thumb code the table of a `switch`.
 from __future__ import annotations
 
 import re
+import struct
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 from kiloflop.errors import UserError
@@ -60,6 +61,7 @@ class Instruction:
     operands: tuple[Operand, ...]
     sets_flags: bool
     text: str
+    cases: tuple[int, ...] = ()         # where the jump of a Thumb `switch` can lead, in the order of its table
 
     @property
     def goes_to(self) -> int | None:
@@ -97,6 +99,7 @@ def decoded(code: bytes, start: int, is_thumb: bool) -> Iterator[Instruction]:
     decoder = open_capstone(is_thumb)
     constants: set[int] = set()
     address, end, step = start, start + len(code), 2 if is_thumb else 4
+    last_case = None                                        # of a Thumb `switch`, counted from the first
     while address < end:
         if address in constants:
             address += 4
@@ -107,16 +110,25 @@ def decoded(code: bytes, start: int, is_thumb: bool) -> Iterator[Instruction]:
             continue
         instruction = take_apart(found, is_thumb)
         constants |= {operand.address for operand in instruction.operands if isinstance(operand, Constant)}
-        yield instruction
         address += found.size
+        match instruction.name, instruction.operands:
+            case "cmp", (_, number):
+                last_case = number if isinstance(number, int) else None
+            case "sub", (_, int(first)) if last_case is not None:       # the first case isn't 0
+                last_case -= first
         if is_thumb and instruction.name == "add" and instruction.operands[0] == "pc":
-            address = end_of_table(code, start, address)
+            table, address = address, end_of_table(code, start, address, last_case)
+            rows = struct.unpack_from(f"<{(address - table) // 2}h", code, table - start)
+            instruction = replace(instruction, cases=tuple(table + 2 + row for row in rows))
+        yield instruction
 
 
-def end_of_table(code: bytes, start: int, table: int) -> int:
-    """A Thumb `switch` jumps by the s16 of its case, counted from the table's second row. The first case follows the
-    table, so the nearest one says where it ends."""
+def end_of_table(code: bytes, start: int, table: int, last_case: int | None) -> int:
+    """A Thumb `switch` jumps by the s16 of its case, counted from the table's second row. The comparison before it says
+    how many rows there are. Without one, the nearest case does, though the `default` can stand in front of that."""
     place, end = table, start + len(code)
+    if last_case is not None and last_case >= 0:
+        end = min(end, table + 2 * (last_case + 1))
     while place < end:
         row = int.from_bytes(code[place - start:place - start + 2], "little", signed=True)
         if row >= 0:

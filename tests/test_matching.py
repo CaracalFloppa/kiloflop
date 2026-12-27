@@ -20,9 +20,11 @@ from kiloflop.formats.dsd import Range
 from kiloflop.formats.elf import Section, Symbol, SymbolKind
 from kiloflop.game import Game
 from kiloflop.matching.claim import Claim, renamed, written
+from kiloflop.matching.code import decode
 from kiloflop.matching.definition import find_definition
 from kiloflop.matching.forms import Form, Forms, first_form, search
 from kiloflop.matching.layout import Layout
+from kiloflop.matching.listing import listing
 from kiloflop.matching.rom import Function, Rom, literal
 from kiloflop.matching.score import exchanged, score
 from kiloflop.matching.switch import Return, Switch, Writer, show_switch
@@ -552,6 +554,25 @@ class TrialTest(unittest.TestCase):
             trial = self.trial(wanted=Wanted(function, name), one=Mock(addresses={}))
             with self.assertRaisesRegex(UserError, problem):
                 trial.your_function(yours)
+
+
+@needs_capstone
+class ThumbTest(RomCase):
+    def test_a_switch(self):
+        """`add pc, r0` is followed by a table of distances, and here by the `default` in front of the cases."""
+        rows = (4, 8)                                   # from the table's second row to `movs r0, #1`, and to #2
+        for before, texts in (((0x2801,), ["cmp r0, #1"]),
+                              ((0x2806, 0x3805), ["cmp r0, #6", "subs r0, #5"])):      # case 5 and case 6
+            code = struct.pack(f"<{len(before)}H", *before) + struct.pack(
+                "<2H2h5H", 0x0040, 0x4487, *rows, 0x4770, 0x2001, 0x4770, 0x2002, 0x4770)
+            steps = decode(code, START, is_thumb=True)
+            self.assertEqual([step.text for step in steps], [
+                *texts, "lsls r0, r0, #1", "add pc, r0", "bx lr", "movs r0, #1", "bx lr", "movs r0, #2", "bx lr"])
+            self.assertEqual(steps[len(texts) + 1].cases, (steps[-4].address, steps[-2].address))
+        rom = self.rom()
+        rom.contents["main"] = code + rom.contents["main"][len(code):]
+        shown = listing(rom, Function("main", START, len(code), "pick", True, None, True))
+        self.assertIn("add pc, r0 to e, 12; bx lr;\n\n    e: movs r0, 1; bx lr;\n\n   12: movs r0, 2; bx lr;", shown)
 
 
 class ScoreTest(unittest.TestCase):

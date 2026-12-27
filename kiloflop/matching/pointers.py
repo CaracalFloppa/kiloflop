@@ -83,9 +83,9 @@ class Reader:
                 state = dict(arriving.get(step.address, {}))
             is_reached = not step.ends_here
             if step.name == "add" and step.operands[0] == "pc":     # a switch: the jumps of its cases follow
-                is_reached = True
-                for case in range(limit + 2):
-                    arriving.setdefault(step.address + 4 + 4 * case, dict(state))
+                is_reached = not step.cases
+                for place in step.cases or range(step.address + 4, step.address + 4 * limit + 12, 4):
+                    arriving.setdefault(place, dict(state))
             elif step.name == "cmp":
                 limit = step.operands[1] if isinstance(step.operands[1], int) else 0
                 for held in state.values():
