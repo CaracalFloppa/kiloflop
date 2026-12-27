@@ -332,6 +332,16 @@ class MemoryTest(ModTest):
         with self.assertRaisesRegex(UserError, "neither the game nor a mod has such a function"):
             fill_fast_memory(program, [self.with_list("moo")], 0)
 
+    def test_the_name_of_a_wrapped_function_is_for_the_one_that_gets_its_calls(self):
+        """With GCC, a list that has memcpy means Kiloflop's: the calls go there."""
+        copy = made(("__wrap_memcpy", ["memcpy"], 60))
+        program = self.program({"src/Hen.cpp": made(("memcpy", (), 40)), "": copy}, {})
+        program.wrapped = {"memcpy": "__wrap_memcpy"}
+        report = fill_fast_memory(program, [self.with_list("memcpy")], 0x8000 - 64 - 100)
+        self.assertEqual([each.contents.sections[0].name for each in program.game], [".text", ".text.new.itcm"])
+        self.assertEqual([each.changed for each in program.game], [False, True])
+        self.assertEqual(report[1], "40 bytes of the fast memory are left")
+
     def test_code_order(self):
         contents = made(("lay", (), 100), ("walk", (), 400), ("count", (), 20))
         program = self.placed(contents)

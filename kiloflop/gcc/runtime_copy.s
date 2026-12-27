@@ -9,7 +9,7 @@
 
         .syntax unified
         .arm
-        .text
+        .section .text.__wrap_memcpy, "ax", %progbits
 
         .equ    MAIN_MEMORY, 0x02               @ the first byte of its addresses
 

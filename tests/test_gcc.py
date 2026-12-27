@@ -20,7 +20,7 @@ from kiloflop.formats.elf import (
     write_object,
 )
 from kiloflop.gcc.compile import TARGET, language_flags
-from kiloflop.gcc.link import SWITCH_HELPERS, check_inline_functions, make_runtime
+from kiloflop.gcc.link import SWITCH_HELPERS, assemble, check_inline_functions, make_runtime
 from kiloflop.gcc.objects import ADDRESS, ARM_BRANCH, ARM_CALL, ARM_JUMP, put_addends_in_place, write_for_gnu
 from kiloflop.gcc.script import OwnObject, translate
 from kiloflop.gcc.version import GCC, missing_version
@@ -110,7 +110,7 @@ class RuntimeTest(unittest.TestCase):
     @unittest.skipIf(missing_version(), "needs GCC")
     def test_what_thumb_code_calls_for_a_switch_is_gcc_s_own(self):
         with tempfile.TemporaryDirectory() as folder:
-            runtime = {path.name: ObjectFile.read(path) for path in make_runtime(Path(folder), True, False)}
+            runtime = {path.name: ObjectFile.read(path) for path in make_runtime(Path(folder), True)}
         defined = {name: {symbol.name for symbol in made.symbols if symbol.section and symbol.is_named
                           and symbol.binding != Binding.LOCAL} for name, made in runtime.items()}
         self.assertEqual(defined["libgcc_switch.o"], set(SWITCH_HELPERS))
@@ -208,7 +208,7 @@ class CopyTest(unittest.TestCase):
             game, test, program = Path(folder, "game.cpp"), Path(folder, "test.cpp"), Path(folder, "test")
             game.write_text(GAMES_COPY, encoding="utf-8")
             test.write_text(COPY_TEST, encoding="utf-8")
-            copy = next(path for path in make_runtime(Path(folder), False, True) if path.stem == "runtime_copy")
+            copy = assemble("runtime_copy.s", Path(folder))
             subprocess.run([GCC, *TARGET, "-O1", "-fno-tree-loop-distribute-patterns", "-fno-exceptions", "-nostdlib",
                             "-Wl,--wrap=memcpy,-Ttext=0x02000000", game, test, copy, "-o", program], check=True)
             self.assertEqual(subprocess.run(["qemu-arm", program], cwd=folder).returncode, 0)

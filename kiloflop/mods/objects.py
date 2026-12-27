@@ -45,6 +45,7 @@ class Program:
     game: list[GameObject]
     mods: dict[Source, ObjectFile]
     owners: dict[str, tuple[GameObject, Symbol]] = field(default_factory=dict)      # of what the game defines
+    wrapped: dict[str, str] = field(default_factory=dict)       # a function -> the one that gets the calls of it
 
     @classmethod
     def read(cls, game: Game, mods: dict[Source, ObjectFile]) -> Program:

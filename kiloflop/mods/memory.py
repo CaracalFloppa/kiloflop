@@ -129,6 +129,7 @@ def fill_fast_memory(program: Program, mods: list[Mod], used: int) -> list[str]:
 
 def find_function(program: Program, name: str, mod: Mod) -> tuple[ObjectFile, Symbol]:
     """A function's object, which counts as changed from now on."""
+    name = program.wrapped.get(name, name)
     if own := program.owner_of(name):
         return program.mods[own[0]], own[1]
     for each in program.game:
@@ -171,7 +172,7 @@ def order_code(program: Program, mods: list[Mod], script: str, in_fast_memory: s
     names = list(dict.fromkeys(name for mod in mods for name in mod.code_order if name not in in_fast_memory))
     if not names:
         return script, []
-    place, found = {name: number for number, name in enumerate(names)}, set()
+    place, found = {program.wrapped.get(name, name): number for number, name in enumerate(names)}, set()
 
     def put_in_order(made: ObjectFile, kind: str) -> bool:
         listed = [symbol for symbol in made.symbols if symbol.name in place and symbol.section

@@ -21,7 +21,7 @@ from kiloflop.formats.elf import ObjectFile, Section, write_object
 from kiloflop.game import Game
 from kiloflop.gcc.compile import compile_with_gcc, gcc_flags
 from kiloflop.gcc.headers import write_headers
-from kiloflop.gcc.link import COPY, link_objects, own_objects, write_module, write_modules
+from kiloflop.gcc.link import COPY, WRAPPED_COPY, fast_copy, link_objects, own_objects, write_module, write_modules
 from kiloflop.gcc.objects import write_for_gnu
 from kiloflop.gcc.script import LOADED, OwnObject
 from kiloflop.gcc.version import missing_version
@@ -48,14 +48,14 @@ class GccGame:
     options: GccOptions
     own: list[OwnObject] = field(default_factory=list)
     replaced: dict[str, OwnObject] = field(default_factory=dict)    # the original compiler's object -> GCC's
-    replaced_by_mods: set[str] = field(default_factory=set)         # functions
+    fast_copy: OwnObject | None = None                              # Kiloflop's memcpy, unless a mod has its own
 
     def compile(self, mods: list[Mod], declared: Declarations) -> None:
         if missing := missing_version():
             raise UserError(f"--gcc {missing}.", "Arm's website and most Linux distributions have it.")
         write_headers(self.game, self.folder / "include")
         self.own, self.replaced = own_objects(self.folder, self.game)
-        self.replaced_by_mods = set(declared.replaced)
+        self.fast_copy = None if COPY in declared.replaced else fast_copy(self.folder, self.game)
         fast = {name for mod in mods for name in mod.fast_memory}
         jobs = []
         for source in own_sources(self.game, linked_files(self.game.modules)):
@@ -98,7 +98,11 @@ class GccGame:
                 source = Path(own.path).relative_to(self.folder / "obj").as_posix().removesuffix(".o")
                 objects.append(GameObject(own.path, read_plain(Path(own.path)), source,
                                           "main" if own.module == "ARM9" else own.module.lower(), by_gcc=True))
-        return Program(objects, mods).with_owners()
+        if self.fast_copy:
+            self.own.append(self.fast_copy)
+            contents = read_plain(Path(self.fast_copy.path))
+            objects.append(GameObject(self.fast_copy.path, contents, "", "main", by_gcc=True))
+        return Program(objects, mods, wrapped={COPY: WRAPPED_COPY} if self.fast_copy else {}).with_owners()
 
     def module_of(self, name: str) -> str:
         return self.modules_by_object.get(name) or self.modules_by_object.get(name.removeprefix("delinks/"), "")
@@ -138,9 +142,7 @@ class GccGame:
         own = [replace(each, path=moved.get(each.path, each.path)) for each in self.own]
         with_thumb = "-mthumb" in (*self.options.flags, *self.options.fast_flags)
         objects |= {path.as_posix(): in_script(module) for path, module in mods.items()}
-        # A mod's own memcpy is for all calls.
-        with_fast_copy = self.game.gcc_fast_copy and COPY not in self.replaced_by_mods
-        link_objects(self.folder, self.game, script, objects, others, own, with_thumb, with_fast_copy)
+        link_objects(self.folder, self.game, script, objects, others, own, with_thumb, bool(self.fast_copy))
         linked = ObjectFile.read(self.folder / "game.elf")
         end = next(symbol.offset for symbol in linked.symbols if symbol.name == "ITCM_TEXT_END")
         if end > ITCM_END:                      # GNU ld doesn't check this

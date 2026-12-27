@@ -186,7 +186,8 @@ GCC copies a larger structure by calling `memcpy`, where the original compiler p
 compiler's library copies one byte at a time, which can cost a game milliseconds in every picture. So `ninja gcc` and
 `kiloflop mod --gcc` link a faster one of Kiloflop's, `kiloflop/gcc/runtime_copy.s`. It copies whole words, only from
 main memory to main memory, and calls the game's own `memcpy` for all else, such as hardware registers. A game whose own
-is as fast can keep it with this setting.
+is as fast can keep it with this setting. In a mod's `fast_memory` and `code_order`, `memcpy` means the faster one while
+it is linked.
 
 ### Mods
 
