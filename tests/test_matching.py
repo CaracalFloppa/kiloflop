@@ -603,6 +603,15 @@ class FormsTest(unittest.TestCase):
         self.assertIn("short hen(short a) { a--; return a; }", written)
         self.assertFalse([text for text in written if "int" in text and "short" in text])
 
+    def test_a_choice_inside_another(self):
+        """It counts only where it is in the text."""
+        forms = Forms("@a{x@|y@b{1@|2@|3@}@}")
+        self.assertEqual([forms.write(form) for form in forms.all()], ["x", "y1", "y2", "y3"])
+        chance, seen = random.Random(3), set()
+        for _ in range(200):
+            seen.add(forms.neighbor(forms.first, chance))
+        self.assertLessEqual(seen, set(forms.all()))
+
     def test_choices_that_are_wrong(self):
         for text, problem in (("@{a", "no @}"), ("a @| b", "Line 1"), ("@a{1@|2@} @a{1@}", "number of options")):
             with self.assertRaisesRegex(UserError, problem):

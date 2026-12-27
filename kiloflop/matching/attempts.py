@@ -79,7 +79,10 @@ def try_forms(game: Game, source: Path, function: str, file: Path | None, move_l
     def whole(form) -> str:
         return text[:place.start] + forms.write(form) + text[place.end:]
 
-    print(f"{min(forms.count, most)} of {forms.count} forms of {wanted.name}")
+    if forms.count > most:
+        print(f"{most} of {forms.count} forms of {wanted.name}")
+    else:
+        print(f"All {sum(1 for _ in forms.all())} forms of {wanted.name}")
     scores: dict = {}
     with prepared(rom, name, wanted) as trial, ProcessPoolExecutor(jobs, initializer=start, initargs=(trial,)) as pool:
         try:

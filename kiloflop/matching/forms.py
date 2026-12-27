@@ -25,6 +25,7 @@ import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from textwrap import shorten
 
 from kiloflop.checks.text import without_comments
 from kiloflop.errors import UserError
@@ -38,6 +39,7 @@ WITH_VALUE = re.compile(rf"^([ \t]+)({PLAIN_TYPE})(\w+)(?= = )", re.M)
 # Any declaration, also in a `for` or among the parameters. `a *b` is one, and `a * b` is not.
 DECLARED = re.compile(r"(?:^|[(,;{])[ \t]*(?:const[ ]+)?(?!(?:return|else|goto|case|delete|new)\b)[\w:<>]+(?:[ ]+\w+)?"
                       r"(?:[ ]+[*&]*|[*&]+[ ]*)(\w+)(?=\s*[=;,)\[:])", re.M)
+SHOWN = 60                              # characters of an option
 SEED = 1                                # the same search each time
 
 
@@ -92,7 +94,7 @@ class Forms:
 
     @property
     def count(self) -> int:
-        """How many forms there are."""
+        """How many forms there are, or a few more: those that only differ in a choice that they don't have."""
         with_value = sum(not each.is_bare for each in self.locals)
         bare = len(self.locals) - with_value
         orders = sum(math.comb(with_value, moved) * math.factorial(bare + moved) for moved in range(with_value + 1))
@@ -117,7 +119,7 @@ class Forms:
         for (name, _), pick, usual in zip(self.choices.items(), form.picks, first.picks, strict=True):
             if pick != usual:
                 shown = "".join(part if isinstance(part, str) else "..." for part in options[name][pick])
-                text = " ".join(shown.split())
+                text = shorten(shown, SHOWN)
                 found.append(f"{name}: {text or '(nothing)'}")
         if form.top != first.top:
             found.append(f"at the top: {', '.join(self.locals[index].name for index in form.top)}")
@@ -128,6 +130,8 @@ class Forms:
         bare = self.first.top
         others = [index for index, each in enumerate(self.locals) if not each.is_bare]
         for picks in itertools.product(*(range(count) for count in self.choices.values())):
+            if self.settled(picks) != picks:
+                continue
             for size in range(len(others) + 1):
                 for moved in itertools.combinations(others, size):
                     for top in itertools.permutations((*bare, *moved)):
@@ -148,7 +152,20 @@ class Forms:
                     if not self.locals[index].is_bare and chance.random() < 0.3:
                         continue
                 top.insert(chance.randrange(len(top) + 1), index)
-        return Form(tuple(picks), tuple(top))
+        return Form(self.settled(tuple(picks)), tuple(top))
+
+    def settled(self, picks: tuple[int, ...]) -> tuple[int, ...]:
+        """With the first option for each choice that stands inside an option that wasn't taken."""
+        picked, reached = dict(zip(self.choices, picks, strict=True)), set()
+
+        def look(parts: Text) -> None:
+            for part in parts:
+                if isinstance(part, Choice):
+                    reached.add(part.name)
+                    look(part.options[picked[part.name]])
+
+        look(self.parts)
+        return tuple(pick if name in reached else 0 for name, pick in picked.items())
 
 
 def first_form(text: str) -> str:
