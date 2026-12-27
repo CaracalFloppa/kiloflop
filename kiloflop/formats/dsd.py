@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kiloflop.errors import UserError
-from kiloflop.formats.yamlfile import read_yaml
 
 
 @dataclass(frozen=True)
@@ -69,11 +68,10 @@ def read_lines(path: Path, expected: re.Pattern[str]) -> str:
     return text
 
 
-def read_modules(config: Path) -> list[Module]:
-    """The modules config.yaml lists, in the order the linker places them."""
+def modules_in(config: dict, folder: Path) -> list[Module]:
+    """The modules that a config.yaml lists, in the order the linker places them. `folder` is the one it is in."""
     files = ("object", "delinks", "symbols", "relocations")
-    return [Module(entry["name"], *(config.parent / entry[key] for key in files))
-            for entry in module_entries(read_yaml(config))]
+    return [Module(entry["name"], *(folder / entry[key] for key in files)) for entry in module_entries(config)]
 
 
 def module_entries(config: dict) -> list[dict]:

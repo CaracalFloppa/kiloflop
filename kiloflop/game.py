@@ -16,7 +16,8 @@ from importlib.metadata import version
 from pathlib import Path, PurePosixPath
 
 from kiloflop.errors import UserError
-from kiloflop.formats.dsd import Module, read_modules
+from kiloflop.formats.dsd import Module, modules_in
+from kiloflop.formats.yamlfile import read_yaml
 
 GAME_FILE = "kiloflop.toml"
 LIBRARIES_FILE = "libraries.toml"
@@ -198,9 +199,16 @@ class Game:
             raise UserError(f"{path} is not inside {self.root}.")
         return absolute.relative_to(self.root).as_posix()
 
+    def read_dsd_config(self) -> dict:
+        if not self.dsd_config.is_file():
+            raise UserError(f"{self.dsd_config} does not exist: dsd has not described this game yet.",
+                            f"For a new game, go on with step 3 of Kiloflop's docs/start.md. If the file is somewhere "
+                            f"else, correct `dsd_config` in {GAME_FILE}.")
+        return read_yaml(self.dsd_config)
+
     @property
     def modules(self) -> list[Module]:
-        return read_modules(self.dsd_config)
+        return modules_in(self.read_dsd_config(), self.dsd_config.parent)
 
     def read_rom(self, dump: Path | None = None) -> bytes:
         """The original ROM, from the game's folder or from another file, if it is the right one."""
@@ -219,8 +227,8 @@ class Game:
     @property
     def unpacked_rom(self) -> Path:
         """The folder dsd unpacked the ROM into."""
-        location = re.search(r"^rom_config: (\S+)$", self.dsd_config.read_text(encoding="utf-8"), re.M)
-        return Path(os.path.normpath(self.dsd_config.parent / location[1])).parent
+        location = self.read_dsd_config()["rom_config"]
+        return Path(os.path.normpath(self.dsd_config.parent / location)).parent
 
     @property
     def has_rom(self) -> bool:

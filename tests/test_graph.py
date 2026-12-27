@@ -65,14 +65,27 @@ class StepCodeTest(unittest.TestCase):
         self.assertNotIn("build/fit.py", code)
 
 
+def load_game(folder: str, flags: str = '["@common"]') -> Game:
+    Path(folder, "kiloflop.toml").write_text(GAME.format(flags=flags))
+    return Game.load(Path(folder))
+
+
 class ConfigTest(unittest.TestCase):
-    def load(self, folder: str, flags: str = '["@common"]') -> Game:
-        Path(folder, "kiloflop.toml").write_text(GAME.format(flags=flags))
-        return Game.load(Path(folder))
+    def test_a_game_that_dsd_has_not_described(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = load_game(folder)
+            for look in (lambda: game.has_rom, lambda: game.modules):
+                with self.assertRaisesRegex(UserError, "(?s)config.yaml does not exist: .*docs/start.md"):
+                    look()
+
+    def test_a_long_path_that_dsd_folds(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "config.yaml").write_text("rom_config: >-\n  ../my games/extract/config.yaml\nbuild_path: b\n")
+            self.assertEqual(load_game(folder).unpacked_rom, Path(folder).parent / "my games" / "extract")
 
     def test_the_wrong_rom(self):
         with tempfile.TemporaryDirectory() as folder:
-            game = self.load(folder)
+            game = load_game(folder)
             with self.assertRaisesRegex(UserError, "There is no ROM at .*farm.nds"):
                 game.read_rom()
             game.rom.write_bytes(b"bar")
@@ -83,7 +96,7 @@ class ConfigTest(unittest.TestCase):
 
     def test_flags_that_do_not_exist(self):
         with tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(UserError, '"@comon" are used'):
-            self.load(folder, '["@comon"]')
+            load_game(folder, '["@comon"]')
 
     def test_later_rules_win(self):
         rules = (CompileRule(("*",), "2.0/sp1p5", ("-O4,p",)),

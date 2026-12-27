@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from kiloflop.build.place import write_link_config
 from kiloflop.errors import UserError
-from kiloflop.formats.dsd import read_modules
+from kiloflop.formats.dsd import modules_in
 from kiloflop.formats.yamlfile import Tagged, read_yaml, write_yaml
 
 # As dsd writes a long path.
@@ -72,7 +72,7 @@ class YamlTest(unittest.TestCase):
         (self.folder / "extra").mkdir()
         for path in ("delinks.txt", "extra/delinks.txt"):
             (self.folder / path).write_text("    .text start:0x02000000 end:0x02000004\n")
-        modules = read_modules(self.file)
+        modules = modules_in(read_yaml(self.file), self.file.parent)
         self.assertEqual([module.name for module in modules], ["main", "autoload_2"])
         self.assertEqual(modules[0].relocations, self.folder / "relocs.txt")
         link = self.folder / "my mods/link/config"
