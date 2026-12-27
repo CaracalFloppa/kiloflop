@@ -114,6 +114,10 @@ class GccGame:
                    if (Path(each.path).name, section.name) in listed and not each.by_gcc
                    or any(section.name == f"{kind}.{name}" for name in names.get(each.path, ()) for kind in LOADED))
 
+    @property
+    def names_in_fast_memory(self) -> set[str]:
+        return {name for own in self.own for names in own.in_fast_memory.values() for name in names}
+
     def link(self, program: Program, mods: dict[Path, str], script: str, overlays: list[str]) -> None:
         """Write what changed, and link everything."""
         objects, others, moved = {}, {}, {}

@@ -53,6 +53,7 @@ class Mod:
     macros: tuple[str, ...]
     extra_flags: tuple[str, ...]
     fast_memory: tuple[str, ...]                # functions for the ITCM, the most important first
+    code_order: tuple[str, ...]                 # functions of the main program that lie one after another
     overlays_after: str | None                  # the module its own overlays go after
     patches: tuple[str, ...]                    # the game's files it changes
 
@@ -139,6 +140,7 @@ def read_mod(folder: Path, settings: dict, on: set[str], macros: tuple[str, ...]
                tuple(source for source in found if source.module == SECOND_CPU), settings.get("arm7_block", "WRAM"),
                folder / settings.get("include", "code/include"), macros, tuple(settings.get("extra_flags", ())),
                tuple(line for each in lists if each for line in read_list(folder / each)),
+               tuple(read_list(folder / settings["code_order"])) if "code_order" in settings else (),
                settings.get("overlays_after"),
                tuple(sorted(path.relative_to(patches).as_posix().removesuffix(".patch")
                             for path in patches.rglob("*.patch"))))

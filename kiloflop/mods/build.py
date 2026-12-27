@@ -25,7 +25,15 @@ from kiloflop.mods.arm7 import build_arm7
 from kiloflop.mods.compile import compile_mods
 from kiloflop.mods.declarations import read_declarations
 from kiloflop.mods.description import Mod, read_mods
-from kiloflop.mods.memory import add_block, cache_padding, check_memory, fill_fast_memory, have_block_loaded, place_mods
+from kiloflop.mods.memory import (
+    add_block,
+    cache_padding,
+    check_memory,
+    fill_fast_memory,
+    have_block_loaded,
+    order_code,
+    place_mods,
+)
 from kiloflop.mods.objects import Program, add_mods, check_thumb_calls, write_changed
 from kiloflop.mods.overlays import add_overlays, add_to_table, check_room, overlay_before, overlay_count, own_overlays
 from kiloflop.mods.with_gcc import GccGame, GccOptions, write_plain
@@ -99,6 +107,9 @@ def build_mods(game: Game, options: argparse.Namespace) -> None:
         used = (gcc_game.fast_memory_used(program, script) if options.gcc
                 else original["ITCM_TEXT_END"] - original["ITCM_TEXT_START"])
         say(fill_fast_memory(program, mods, used))
+    if options.gcc:
+        script, report = order_code(program, mods, script, gcc_game.names_in_fast_memory)
+        say(report)
 
     # The link, and the ROM.
     link_folder = out / "link"

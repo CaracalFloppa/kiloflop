@@ -85,6 +85,7 @@ namespace Barn_cpp { extern int s_doors[4]; }
   "id": "loud-hens",
   "decomp": "4f1c2ab",
   "fast_memory": "code/fast.txt",
+  "code_order": "code/order.txt",
   "switches": {
     "debug": {"sources": ["*/debug*"]},
     "feathers": {"sources": ["arm9/feathers.cpp"], "needs": ["debug"], "macro": "FEATHERS"}
@@ -100,6 +101,7 @@ namespace Barn_cpp { extern int s_doors[4]; }
 | `src`, `include` | Where the sources and headers are, if not in `code/src` and `code/include`. `src` can be `.`, the mod's folder itself. What is outside the folders of modules is then not looked at |
 | `extra_flags` | Compiler flags on top of the game's |
 | `fast_memory` | A file with a function's name on each line, of the game or the mod. They go into the fast memory in this order, while they fit |
+| `code_order` | A file with a function's name on each line, of the game or the mod. With `--gcc` they lie in the main program in this order: see [below](#the-order-of-the-code) |
 | `switches` | Parts of the mod that can be off. `sources` are theirs alone, `needs` names switches that come on with them, `macro` is defined while they are on (`MOD_DEBUG` if you don't say), and `fast_memory` is one more list |
 | `build_switches` | The switches that are on without asking. A name that `switches` doesn't have only defines its macro |
 | `leave_out` | Sources that never take part, or with `"with": "debug"`, not while that switch is on: `[{"sources": ["arm9/old*"], "reason": "..."}]` |
@@ -158,6 +160,18 @@ kiloflop mod ../loud-hens --out build/mod --gcc --gcc-flags="-mthumb -Os" --gcc-
 GCC may work out at build time what a `static const` table says, and then not keep the table. A mod can read such a
 table with `MOD_SHARES`, or get the error that it isn't there, but it should not write to one in any kind of build.
 Replace the function that uses it.
+
+### The order of the code
+
+The CPU keeps the last 8 KB of code that it used in its cache. Functions that run in turn can push each other out of it,
+and which ones do depends on their addresses. With `--gcc` the game's functions have other sizes, so any change to the
+code can make something else slower, where nobody would look for it. The functions of `code_order` always lie one after
+another, in the list's order, so what they do to each other stays the same from build to build.
+
+The list has the names that the linker sees, such as `_ZN7Chicken4walkEv`. It can have functions that a build doesn't
+have, for example of a switch that is off. They are left out, and so is what lies in the fast memory. `kiloflop mod`
+says how many it found. The functions that run most belong in the list. A good order for them comes from measuring:
+record in an emulator which code the CPU fetches, and try orders against a model of the cache.
 
 ## Overlays of your own
 

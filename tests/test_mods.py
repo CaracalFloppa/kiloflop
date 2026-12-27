@@ -6,6 +6,7 @@ import json
 import re
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,7 +26,15 @@ from kiloflop.formats.elf import (
 from kiloflop.mods.build import add_arguments, build_mods
 from kiloflop.mods.declarations import read_declarations
 from kiloflop.mods.description import Mod, Source, read_mods
-from kiloflop.mods.memory import CACHE_PART, add_block, cache_padding, check_memory, fill_fast_memory, place_mods
+from kiloflop.mods.memory import (
+    CACHE_PART,
+    add_block,
+    cache_padding,
+    check_memory,
+    fill_fast_memory,
+    order_code,
+    place_mods,
+)
 from kiloflop.mods.names import native_name, plain_name
 from kiloflop.mods.objects import GameObject, Program, add_mods, defined_in
 from kiloflop.mods.overlays import add_overlays
@@ -276,7 +285,7 @@ class MemoryTest(ModTest):
         return program
 
     def with_list(self, *names: str) -> Mod:
-        return Mod("hens", self.folder, "", (), (), "WRAM", self.folder, (), (), names, None, ())
+        return Mod("hens", self.folder, "", (), (), "WRAM", self.folder, (), (), names, (), None, ())
 
     def test_fast_memory(self):
         contents = made(("lay", ["count"], 100), ("count", (), 20, Binding.LOCAL), ("walk", (), 400))
@@ -289,6 +298,29 @@ class MemoryTest(ModTest):
                                   "walk (400)", "40 bytes of the fast memory are left"])
         with self.assertRaisesRegex(UserError, "neither the game nor a mod has such a function"):
             fill_fast_memory(program, [self.with_list("moo")], 0)
+
+    def test_code_order(self):
+        contents = made(("lay", (), 100), ("walk", (), 400), ("count", (), 20))
+        program = self.placed(contents)
+        program.game = [GameObject(f"obj/{name}.o", each, f"src/{name}.cpp", module, by_gcc=by_gcc)
+                        for name, each, module, by_gcc in (
+                            ("Hen", made(("wake", ()), ("eat", ())), "main", True),
+                            ("Barn", made(("open", ())), "ov001", True), ("Egg", made(("roll", ())), "main", False),
+                            ("Nest", made(("build", ()), ("warm", ())), "main", True))]
+        fill_fast_memory(program, [self.with_list("count")], 0)
+        mod = replace(self.with_list(), code_order=("eat", "moo", "warm", "walk", "count", "open", "roll", "eat"))
+        script, report = order_code(program, [mod], SCRIPT, {"warm"})
+        self.assertEqual([section.name for section in contents.sections],
+                         [".text.new.main", ".text.ordered.2", ".text.new.itcm"])
+        self.assertEqual([[section.name for section in each.contents.sections] for each in program.game],
+                         [[".text", ".text.ordered.0"], [".text"], [".text"], [".text", ".text"]])
+        self.assertEqual([each.changed for each in program.game], [True, False, False, False])
+        self.assertEqual(report, ["2 of 6 functions are in the order of the mods' lists"])
+        before, after = script.split("*(.text.new.main)")
+        self.assertEqual(before.splitlines()[:4],
+                         [". = ALIGN(32);", "*(.text.ordered.0)", ". = ALIGN(4);", "*(.text.ordered.1)"])
+        self.assertEqual("*(.text.new.main)" + after, SCRIPT)
+        self.assertEqual(order_code(program, [self.with_list()], SCRIPT, set()), (SCRIPT, []))
 
     def test_padding(self):
         """The game's own .bss ends at 0x100c, so aligning the second variable takes 16 bytes. That leaves

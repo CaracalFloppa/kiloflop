@@ -33,12 +33,14 @@ from kiloflop.mods.objects import Program, defined_in
 BLOCK = "mod"                                   # the block behind all modules
 CONSTRUCTORS = (".init", ".ctor")               # functions that make variables, and the list of them
 FAST_CODE = ".text.new.itcm"
+ORDERED_CODE = ".text.ordered"                  # and the function's number in the mods' lists
 FAST_MEMORY = 0x8000                            # the ITCM's size
 FAST_MEMORY_SPARE = 64                          # for alignment
 # A cache looks for an address in one of its sets, and which one depends on the address within a part of this size: 2 KB
 # for code, 1 KB for data. If the game's code moves by a multiple of it, no two parts of the game that had a set each
 # have to share one now. That can cost a frame.
 CACHE_PART = 0x800
+CACHE_LINE = 32                                 # what a cache reads at a time
 
 
 def place_mods(program: Program, script: str, blocked: list[str]) -> None:
@@ -161,6 +163,38 @@ def rounded(size: int, multiple: int = 4) -> int:
 
 
 # ---------------------------------------------------------------------------------------------------------- the cache
+
+def order_code(program: Program, mods: list[Mod], script: str, in_fast_memory: set[str]) -> tuple[str, list[str]]:
+    """Put the functions of the mods' lists one after another, in front of what the mods add to the main program. What
+    is in a fast memory stays there: the mods' lists for it have been used already, and `in_fast_memory` are the
+    game's own functions. Returns the linker script with places for them, and what to tell the user."""
+    names = list(dict.fromkeys(name for mod in mods for name in mod.code_order if name not in in_fast_memory))
+    if not names:
+        return script, []
+    place, found = {name: number for number, name in enumerate(names)}, set()
+
+    def put_in_order(made: ObjectFile, kind: str) -> bool:
+        listed = [symbol for symbol in made.symbols if symbol.name in place and symbol.section
+                  and symbol.section.name.startswith(kind) and symbol.section.name != FAST_CODE]
+        for symbol in listed:
+            if not symbol.section.name.startswith(ORDERED_CODE):        # it has the place of another of its names
+                symbol.section.name = f"{ORDERED_CODE}.{place[symbol.name]}"
+            found.add(symbol.name)
+        return bool(listed)
+
+    mods_code = "*(.text.new.main)"
+    for made in program.mods.values():
+        put_in_order(made, ".text.new.main")
+    for each in program.game:
+        if each.module == "main" and each.by_gcc and put_in_order(each.contents, ".text"):
+            each.changed = True
+    # A function starts at a multiple of 4, whatever its section asks for, so the distances don't depend on that.
+    lines = [f". = ALIGN({CACHE_LINE});"]
+    for number in range(len(names)):
+        lines += [f"*({ORDERED_CODE}.{number})", ". = ALIGN(4);"]
+    return (script.replace(mods_code, "\n".join([*lines, mods_code]), 1),
+            [f"{len(found)} of {len(names)} functions are in the order of the mods' lists"])
+
 
 def cache_padding(program: Program, original: list[Symbol], modules: list[str]) -> ObjectFile:
     """An object with nothing in it, that fills what the mods add to each module up to a multiple of CACHE_PART.
