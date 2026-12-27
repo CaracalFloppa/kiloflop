@@ -133,7 +133,8 @@ class Rom:
         module, address = place
         marks = self.marks[module]
         index = bisect_right(marks, address)
-        return min(marks[index] if index < len(marks) else address + 4, self.section_end(place))
+        end = self.section_end(place)
+        return min(marks[index], end) if index < len(marks) else end
 
     def bytes(self, place: Address, size: int) -> bytes:
         """Fewer than `size` where the module's file ends, as it does before .bss."""

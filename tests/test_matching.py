@@ -262,6 +262,41 @@ class DataTest(RomCase):
         self.assertEqual(found.tables, [])
 
 
+class OverlayCase(RomCase):
+    """The same game with two overlays that take turns at one place. `pick_egg` in ov002 reads `feeds`, which is in the
+    main program, and a table of its own. The function in ov003 reaches over the address at which `pick_egg` starts."""
+    PICK, EGGS = 0x02000200, 0x02000218
+
+    def setUp(self):
+        super().setUp()
+        entries = ""
+        for name, contents, delinks, symbols, references in (
+                ("ov002", struct.pack("<8I", 0xE59F1008, 0xE59F0008, 0xE5900000, 0xE12FFF1E, FEEDS, self.EGGS, 5, 6),
+                 "    .text start:0x02000200 end:0x02000218\n    .rodata.eggs start:0x02000218 end:0x02000220\n",
+                 "pick_egg kind:function(arm,size=0x18) addr:0x02000200\neggs kind:data(any) addr:0x02000218\n",
+                 "from:0x02000210 kind:load to:0x02000100 module:main\n"
+                 "from:0x02000214 kind:load to:0x02000218 module:overlay(2)\n"),
+                ("ov003", struct.pack("<8I", *[0xE1A00000] * 7, 0xE12FFF1E),
+                 "    .text start:0x020001f8 end:0x02000218\n",
+                 "wait kind:function(arm,size=0x20) addr:0x020001f8\n", "")):
+            for file, text in (("delinks", delinks), ("symbols", symbols), ("relocs", references)):
+                self.write(f"farm/config/{name}/{file}.txt", text)
+            (self.folder / "farm/extract/arm9_overlays").mkdir(exist_ok=True)
+            (self.folder / f"farm/extract/arm9_overlays/{name}.bin").write_bytes(contents)
+            entries += (f"  - id: {int(name[2:])}\n    name: {name}\n    object: {name}.bin\n"
+                        f"    delinks: {name}/delinks.txt\n    symbols: {name}/symbols.txt\n"
+                        f"    relocations: {name}/relocs.txt\n")
+        self.write("farm/config/config.yaml",
+                   FILES["farm/config/config.yaml"].replace("overlays: []\n", f"overlays:\n{entries}"))
+
+
+@needs_capstone
+class OverlayTest(OverlayCase):
+    def test_the_last_thing_of_a_module(self):
+        """It goes on to the end of its section."""
+        self.assertEqual(self.rom().next_mark(("ov002", self.EGGS)), self.EGGS + 8)
+
+
 class ClaimTest(RomCase):
     def layout(self, *vtables: int) -> Layout:
         return Layout((self.folder / "farm/config/delinks.txt").read_text(encoding="utf-8"), frozenset(vtables))
