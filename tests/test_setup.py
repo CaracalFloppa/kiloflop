@@ -18,7 +18,7 @@ from kiloflop.setup.folders import is_current, new_folder
 from kiloflop.setup.libraries import fetch
 from kiloflop.setup.programs import install_archive, install_file, install_programs, sha256
 from kiloflop.setup.run import setup
-from kiloflop.setup.sources import Recipe, read_recipes, recipe_steps, record_library_file
+from kiloflop.setup.sources import Recipe, read_recipes, recipe_steps, record_library_file, with_recipe
 
 PROGRAM = {"name": "tool", "version": "1.0"}
 
@@ -206,6 +206,27 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual(read[0].steps, [])
         self.assertEqual(read[3].steps, ["= 6-8", "+", "= 1-4"])
         self.assertIn("= 3 indent 2 tabs", read[4].steps)
+
+    def test_a_step_that_says_nothing(self):
+        for step in ("=1-2", "= 2 - 3", "= 3-2", "= 0", "= 9", "= 7-9", "= 1-3 indent 1 tabs", "+int x;", "\\", "& 2"):
+            with self.subTest(step), self.assertRaisesRegex(UserError, "The recipe for ours.c has `"):
+                Recipe("ours.c", "lib/two.c", ["= 1", step, "= 2"]).make(self.ORIGINAL)
+
+    def test_a_file_of_recipes_that_starts_in_the_middle(self):
+        with tempfile.TemporaryDirectory() as name:
+            Path(name, "library.txt").write_text("  from lib/two.c\n")
+            with self.assertRaisesRegex(UserError, "The path of the game's file comes first"):
+                read_recipes(Path(name, "library.txt"))
+
+    def test_a_new_recipe_leaves_the_others_and_the_comments_alone(self):
+        text = "# The library.\n\nb.c\n  from b.c\n\n# Why d.c is odd.\nd.c\n  from d.c\n  = 1\n"
+        recipes = {path: Recipe(path, path, ["= 2", "+"]) for path in ("a.c", "c.c", "d.c", "e.c")}
+        self.assertEqual(with_recipe("", recipes["a.c"]), recipes["a.c"].text())
+        for new, before in (("a.c", "b.c\n"), ("c.c", "# Why")):
+            expected = text.replace(before, f"{new}\n  from {new}\n  = 2\n  +\n\n{before}", 1)
+            self.assertEqual(with_recipe(text, recipes[new]), expected)
+        self.assertEqual(with_recipe(text, recipes["d.c"]), text.replace("  = 1\n", "  = 2\n  +\n"))
+        self.assertEqual(with_recipe(text, recipes["e.c"]), text + "\ne.c\n  from e.c\n  = 2\n  +\n")
 
     def test_a_file_can_have_lines_of_a_second_library(self):
         second = b"void not_wanted(void);\nint third(void)\n{\n    return third_value;\n}\n"

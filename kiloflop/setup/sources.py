@@ -58,16 +58,23 @@ class Recipe:
         if not self.steps:
             return original
         sources, made = {"=": split_lines(original), "&": split_lines(second)}, []
-        for step in self.steps:
-            if step.startswith("+"):
+        steps = self.steps[:-1] if self.steps[-1] == NO_LINE_END else self.steps
+        for step in steps:
+            if step == "+" or step.startswith("+ "):
                 made.append(step[2:])
-            elif taken := re.fullmatch(r"([=&]) (\d+)(?:-(\d+))?(?: indent (\d+) (tabs|spaces))?", step):
+            elif taken := re.fullmatch(r"([=&]) (\d+)(?:-(\d+)| indent (\d+) (tabs|spaces))?", step):
                 lines, first, last = sources[taken[1]], int(taken[2]), int(taken[3] or taken[2])
+                if not 0 < first <= last <= len(lines):
+                    raise UserError(f"The recipe for {self.path} has `{step}`, but that file has {len(lines)} lines.",
+                                    "Correct the recipe.")
                 if taken[4]:
                     indentation = ("\t" if taken[5] == "tabs" else " ") * int(taken[4])
                     made.append(indentation + lines[first - 1].lstrip())
                 else:
                     made += lines[first - 1:last]
+            else:
+                raise UserError(f"The recipe for {self.path} has `{step}`, which is not a step of a recipe.",
+                                "Correct it. Kiloflop's setup/sources.py describes the steps.")
         end = "" if self.steps[-1] == NO_LINE_END else "\n"
         return ("\n".join(made) + end).encode(ENCODING)
 
@@ -83,6 +90,8 @@ def split_lines(contents: bytes) -> list[str]:
 def read_recipes(path: Path) -> list[Recipe]:
     recipes: list[Recipe] = []
     for line in path.read_text(encoding=ENCODING).split("\n") if path.is_file() else []:
+        if line.startswith("  ") and not recipes:
+            raise UserError(f"{path} starts with `{line.strip()}`.", "The path of the game's file comes first.")
         if line.startswith("  from "):
             recipes[-1].original = line.removeprefix("  from ")
         elif line.startswith("  with "):
@@ -194,11 +203,21 @@ def record_library_file(game: Game, file: Path, original: Path | None = None, se
         print(f"{path} has LF line ends now, as every file that a recipe makes")
     steps = recipe_steps(library_file, contents, read_original(game, other) if other else b"")
     recipe = Recipe(path, inside, steps, other)
-    others = [other for other in read_recipes(library.sources) if other.path != path]
-    texts = [other.text() for other in sorted([*others, recipe], key=lambda other: other.path)]
-    write_if_changed(library.sources, "\n".join(texts).encode(ENCODING))
+    text = library.sources.read_text(encoding=ENCODING) if library.sources.is_file() else ""
+    write_if_changed(library.sources, with_recipe(text, recipe).encode(ENCODING))
     hide_from_git(game)
     print(f"{library.sources.relative_to(game.root).as_posix()} has the recipe for {path}")
+
+
+def with_recipe(text: str, recipe: Recipe) -> str:
+    """The file of recipes with this one in it: in place of its last version, or where its path comes in the order of
+    the alphabet. All else stays as it is, comments included."""
+    for old in re.finditer(r"^((?:#.*\n)*)([^\s#].*)\n(?:  .*(?:\n|\Z))*", text, re.M):
+        if old[2] == recipe.path:
+            return text[:old.end(1)] + recipe.text() + text[old.end():]
+        if old[2] > recipe.path:
+            return f"{text[:old.start()]}{recipe.text()}\n{text[old.start():]}"
+    return f"{text.rstrip()}\n\n{recipe.text()}".lstrip()
 
 
 def recipe_steps(original: bytes, contents: bytes, second: bytes = b"") -> list[str]:
