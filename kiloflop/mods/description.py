@@ -28,6 +28,7 @@ class Switch:
     needs: tuple[str, ...]                      # switches that come on with it
     macro: str                                  # defined while it is on
     fast_memory: str | None                     # a file that lists functions for the ITCM
+    code_order: str | None                      # one with the order for the builds that have the switch
 
 
 @dataclass(frozen=True)
@@ -98,7 +99,8 @@ def read_description(folder: Path) -> dict:
 
 def read_switches(settings: dict) -> dict[str, Switch]:
     return {name: Switch(name, tuple(each.get("sources", ())), tuple(each.get("needs", ())),
-                         each.get("macro", macro_of(name)), each.get("fast_memory"))
+                         each.get("macro", macro_of(name)), each.get("fast_memory"),
+                         each.get("code_order"))
             for name, each in settings.get("switches", {}).items()}
 
 
@@ -134,13 +136,15 @@ def read_mod(folder: Path, settings: dict, on: set[str], macros: tuple[str, ...]
                         + "\n  ".join(misplaced), f"Put them in {MAIN_PROGRAM}/, itcm/, {SECOND_CPU}/ or an overlay's "
                         "folder such as ov002/, and not in a folder inside those.")
     lists = [settings.get("fast_memory"), *(switch.fast_memory for switch in own.values() if switch.name in on)]
+    orders = [settings.get("code_order"), *(switch.code_order for switch in own.values() if switch.name in on)]
+    order = next((each for each in reversed(orders) if each), None)     # one was made for one kind of build
     patches = folder / "code/patches"
     return Mod(name, folder, settings.get("decomp", ""),
                tuple(source for source in found if source.module != SECOND_CPU),
                tuple(source for source in found if source.module == SECOND_CPU), settings.get("arm7_block", "WRAM"),
                folder / settings.get("include", "code/include"), macros, tuple(settings.get("extra_flags", ())),
                tuple(line for each in lists if each for line in read_list(folder / each)),
-               tuple(read_list(folder / settings["code_order"])) if "code_order" in settings else (),
+               tuple(read_list(folder / order)) if order else (),
                settings.get("overlays_after"),
                tuple(sorted(path.relative_to(patches).as_posix().removesuffix(".patch")
                             for path in patches.rglob("*.patch"))))

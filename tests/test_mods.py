@@ -127,6 +127,18 @@ class DescriptionTest(ModTest):
         mod, = read_mods([self.mod("hens", {}, build_switches=["loud"])], set(), set(), None)
         self.assertEqual(mod.macros, ("MOD_LOUD",))
 
+    def test_a_switch_has_an_order_of_its_own(self):
+        """It takes the place of the mod's, and lists for the fast memory add up."""
+        folder = self.mod("hens", {}, code_order="usual.txt", fast_memory="usual.txt", switches={
+            "speed": {"code_order": "speed.txt", "fast_memory": "speed.txt"}, "quiet": {},
+            "smooth": {"code_order": "smooth.txt", "needs": ["speed"]}})
+        for name in ("usual", "speed", "smooth"):
+            (folder / f"{name}.txt").write_text(f"{name}  # a function\n", encoding="utf-8")
+        for extra, order in (((), "usual"), (("quiet",), "usual"), (("speed",), "speed"), (("smooth",), "smooth")):
+            with self.subTest(extra):
+                self.assertEqual(read_mods([folder], set(extra), set(), None)[0].code_order, (order,))
+        self.assertEqual(read_mods([folder], {"speed"}, set(), None)[0].fast_memory, ("usual", "speed"))
+
     def test_only_a_source_of_the_second_cpu(self):
         mod, = read_mods([self.mod("hens", {"arm9/hens.cpp": "", "arm7/sound.c": ""})], set(), set(), {"sound"})
         self.assertEqual((mod.sources, [source.name for source in mod.second_cpu]), ((), ["arm7/sound.c"]))

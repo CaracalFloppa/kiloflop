@@ -102,7 +102,7 @@ namespace Barn_cpp { extern int s_doors[4]; }
 | `extra_flags` | Compiler flags on top of the game's |
 | `fast_memory` | A file with a function's name on each line, of the game or the mod. They go into the fast memory in this order, while they fit |
 | `code_order` | A file with a function's name on each line, of the game or the mod. With `--gcc` they lie in the main program in this order: see [below](#the-order-of-the-code) |
-| `switches` | Parts of the mod that can be off. `sources` are theirs alone, `needs` names switches that come on with them, `macro` is defined while they are on (`MOD_DEBUG` if you don't say), and `fast_memory` is one more list |
+| `switches` | Parts of the mod that can be off. `sources` are theirs alone, `needs` names switches that come on with them, `macro` is defined while they are on (`MOD_DEBUG` if you don't say), `fast_memory` is one more list, and `code_order` is a list that takes the place of the mod's own |
 | `build_switches` | The switches that are on without asking. A name that `switches` doesn't have only defines its macro |
 | `leave_out` | Sources that never take part, or with `"with": "debug"`, not while that switch is on: `[{"sources": ["arm9/old*"], "reason": "..."}]` |
 | `overlays_after` | The game's overlay that the mod's own overlays lie behind |
@@ -172,6 +172,10 @@ The list has the names that the linker sees, such as `_ZN7Chicken4walkEv`. It ca
 have, for example of a switch that is off. They are left out, and so is what lies in the fast memory. `kiloflop mod`
 says how many it found. The functions that run most belong in the list. A good order for them comes from measuring:
 record in an emulator which code the CPU fetches, and try orders against a model of the cache.
+
+Builds with different code need different orders: one that is good for the first can be worse than none for the second.
+So a switch can have a `code_order` of its own, which counts while the switch is on, and the mod's own list doesn't. If
+several such switches are on, the last one in `mod.json` counts.
 
 ## Overlays of your own
 
