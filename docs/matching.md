@@ -45,12 +45,15 @@ The same code, but for what it calls and reads:
 Copy `Cow::moo`, put the left side in place of the right, and it matches. Without a twin, a function that shares half of
 the code shows you which classes and helpers to expect.
 
-**Read it.** `kiloflop match show` for the instructions. For a first draft from them, use a decompiler such as
-[m2c](https://github.com/matt-kempster/m2c), or the decomp.me button of objdiff, which sends the function there. If
-the function is one big `switch` that returns numbers, `kiloflop match switch` writes all of it.
+**Read it.** `kiloflop match show` for the instructions. If the function is one big `switch` that returns numbers,
+`kiloflop match switch` writes all of it. For a first draft of any other, use the decompiler
+[m2c](https://github.com/matt-kempster/m2c), which [decomp.me](https://decomp.me) runs for you. objdiff's decomp.me
+button sends the function there, but only one that an entry in [`delinks.txt`](config.md) gives to a source. The entry
+doesn't need `complete`.
 
 **Give it its data.** `kiloflop match data` prints the tables and texts. They have to stand in your source in the ROM's
-order. Read what it lists under "Not sure".
+order. Read what it lists under "Not sure". A table in another module, such as the main program's when the function is
+in an overlay, belongs to a source there. Only declare it.
 
 **Write it, and compare.** The config doesn't have to know about the function yet:
 
@@ -82,7 +85,8 @@ void Chicken::lay(@{int@|s16@|u32@} count)
 `kiloflop match try src/farm/chicken.cpp Chicken::lay lay.cpp` compiles the twelve forms and lists the nearest. When only
 registers differ, `--locals` alone is often enough. It moves the locals' declarations and keeps the statements as they
 are, so the function always does the same. With more forms than `--most`, the search goes on from the best ones. The
-nearest form is in `build/match/`, and with `--keep` one that matches goes right into the source.
+nearest form is in `build/match/`, and with `--keep` one that matches goes right into the source. Ctrl-C ends the
+search, and it still lists what it has found.
 
 A form that matches can still be one that nobody would write. If it looks odd, look for the natural one that it stands
 for: often an inline function, an enum or a member of another class.
@@ -92,8 +96,20 @@ for: often an inline function, an enum or a member of another class.
 that doesn't match, the config is as it was. From then on `ninja` builds the game from your function. You can claim one
 that doesn't match, too: the build keeps the ROM's copy, and objdiff shows yours beside it.
 
+Only functions get their names from your source. A table that other sources can use has to have the name that is in
+`symbols.txt`. `kiloflop rename data_0218f000 egg_prices` changes it there.
+
 Several functions can go in one command, and sometimes they have to: the compiler can write all constants of a source as
 one piece, and then the functions that read them match together or not at all.
+
+## Beside the tools you may know
+
+| If you know | Here |
+| --- | --- |
+| [asm-differ](https://github.com/simonlindholm/asm-differ) | `compare` says of what kind the differences are, but has no colors and doesn't wait for you to save. objdiff's window has both, for a source with an entry in `delinks.txt` |
+| [decomp-permuter](https://github.com/simonlindholm/decomp-permuter) | `try` compiles the forms that you wrote, and moves locals. It makes no random changes of its own, so it finds nothing that you didn't think of. Nothing here runs the permuter for you |
+| [m2c](https://github.com/matt-kempster/m2c) | There is no decompiler here, except for a `switch`. What `show` prints is for people, and m2c can't read it |
+| [decomp.me](https://decomp.me) | It is the place to ask others for help. What you find there you copy into the source yourself |
 
 ## What decides the code
 
