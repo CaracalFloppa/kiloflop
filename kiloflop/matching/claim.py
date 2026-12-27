@@ -73,7 +73,8 @@ def claim(game: Game, source: Path, functions: list[str]) -> None:
     if not (game.root / name).is_file():
         raise UserError(f"There is no {name}.")
     rom = Rom(game)
-    wanted = list({each.function.place: each for each in (Wanted.parse(rom, text) for text in functions)}.values())
+    parsed = [Wanted.parse(rom, text, name) for text in functions]
+    wanted = list({each.function.place: each for each in parsed}.values())
     if len({each.function.module for each in wanted}) > 1:
         raise UserError("These functions are in several modules.", "Claim those of each module by themselves.")
     new = Claim(rom, name, rom.modules[wanted[0].function.module])

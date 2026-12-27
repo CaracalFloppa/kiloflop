@@ -215,6 +215,16 @@ class ReadingTest(RomCase):
         self.assertIn('ldr r0, =data_02000104 + 72 "R";', self.match("show", "hen_price"))
 
     @needs_capstone
+    def test_a_place_that_belongs_to_a_table(self):
+        """relocs.txt gives it as the table and a distance. So it is no second table, and doesn't end the first."""
+        self.write("farm/config/symbols.txt", re.sub("data_02000104.*\n", "", FILES["farm/config/symbols.txt"]))
+        self.write("farm/config/relocs.txt", FILES["farm/config/relocs.txt"].replace(
+            "to:0x02000104", "to:0x02000100 add:0x4"))
+        rom = self.rom()
+        self.assertEqual(rom.references["main", START + 0xB4], ("main", FEEDS + 4))
+        self.assertEqual(rom.next_mark(("main", FEEDS)), COW_FEEDS)
+
+    @needs_capstone
     def test_an_address_in_a_table_is_no_second_table(self):
         self.write("farm/config/delinks.txt", FILES["farm/config/delinks.txt"].partition("src/")[0])
         self.write("farm/config/relocs.txt", FILES["farm/config/relocs.txt"].replace(
@@ -416,6 +426,13 @@ class ClaimTest(RomCase):
             "src/hen@02000104.cpp": (False, (FEEDS + 4, FEEDS + 8)),
             "src/hen.cpp": (True, (FEEDS + 8, FEEDS + 16)),
             "src/hen@02000110.cpp": (False, (FEEDS + 16, START + 0x130))})
+
+    def test_the_order_of_data_that_is_partly_begun(self):
+        layout = self.layout()
+        layout.begin("src/cow.cpp", ".rodata", FEEDS, FEEDS + 8)
+        layout.add("src/cow.cpp", ".rodata", FEEDS + 8, FEEDS + 16)
+        self.assertEqual([entry.path for entry in layout.entries if ".rodata" in entry.ranges],
+                         ["src/cow@02000100.cpp", "src/cow@02000108.cpp"])
 
     def test_pieces_that_do_not_touch(self):
         layout = self.layout()
@@ -728,6 +745,10 @@ class WantedTest(RomCase):
         wanted = Wanted.parse(rom, "Hen::feed=0x02000048")
         self.assertEqual((wanted.name, wanted.function.address), ("Hen::feed", START + 0x48))
         self.assertEqual(Wanted.parse(rom, "price").name, "hen_price")
+        self.assertEqual(Wanted.parse(rom, "feed", "src/cow.cpp").name, "cow_feed")
+        rom.functions["main", 0] = Function("main", 0, 4, "hen_feed", False, "src/hen.cpp", True)
+        with self.assertRaisesRegex(UserError, "2 functions could be feed"):
+            Wanted.parse(rom, "feed", "src/egg.cpp")
         self.assertEqual(Wanted.parse(rom, "Egg::operator===0x02000048").name, "Egg::operator==")
         with self.assertRaisesRegex(UserError, "no function Egg::operator==."):
             Wanted.parse(rom, "Egg::operator==")

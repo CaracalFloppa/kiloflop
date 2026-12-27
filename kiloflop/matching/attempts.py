@@ -38,7 +38,7 @@ _trial: Trial | None = None             # one for each process that compiles
 def show_comparison(game: Game, source: Path, function: str) -> None:
     name = game.path_inside(source)
     rom = Rom(game)
-    wanted = Wanted.parse(rom, function)
+    wanted = Wanted.parse(rom, function, name)
     with prepared(rom, name, wanted) as trial:
         original, yours = trial.pair()
     print(function_listing(original, yours))
@@ -70,7 +70,7 @@ def try_forms(game: Game, source: Path, function: str, file: Path | None, move_l
                         "Give a file with the function and choices in it, or --locals. See: kiloflop match try --help")
     name = game.path_inside(source)
     rom = Rom(game)
-    wanted = Wanted.parse(rom, function)
+    wanted = Wanted.parse(rom, function, name)
     text = (game.root / name).read_text(encoding="utf-8")
     own = file.read_text(encoding="utf-8").strip() if file else None
     place = find_definition(text, wanted.name, own and first_form(own))

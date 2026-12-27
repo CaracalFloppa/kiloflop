@@ -78,8 +78,8 @@ class Found:
                 joined.append(Range(section, start, end))
         return joined
 
-    def free_ranges(self, rom: Rom, module: str, source: str) -> list[Range]:
-        """What of it no source has yet. An entry of this source that isn't `complete` doesn't count."""
+    def free_ranges(self, rom: Rom, module: str, source: str = "") -> list[Range]:
+        """What of it no source has yet. An entry of the given `source` that isn't `complete` doesn't count."""
         taken = sorted((area.start, area.end) for file in rom.files[module]
                        if file.complete or file.source != source for area in file.ranges)
         free = []
@@ -114,6 +114,7 @@ class Finder:
             waiting |= {target for target in targets
                         if self.rom.section(target) in DATA and not self.rom.is_vtable(target)}
         waiting |= {place for place, users in self.reader.reached.items() if users & places}
+        waiting = {self.rom.part_of.get(place, place) for place in waiting}
         if len(functions) > 1:
             waiting |= self.between(module, waiting, places)
         own, is_open = {function.source for function in functions}, any(function.is_open for function in functions)
@@ -138,12 +139,12 @@ class Finder:
         return found
 
     def is_number(self, place: Address) -> bool:
-        """82 is the text "R" as well. The code loads it whole, and a text byte by byte."""
+        """82 is the text "R" as well. The code loads all of it, and a text byte by byte."""
         if len(self.rom.text(place)) > 3:
             return False
         self.read_users(place)
         uses = self.reader.uses[place]
-        return bool(uses.reads) and not uses.passed_to and all(access.size == 4 for access in uses.reads)
+        return bool(uses.reads) and not uses.passed_to and all(access.size > 1 for access in uses.reads)
 
     def between(self, module: str, known: set[Address], functions: set[Address]) -> set[Address]:
         """What stands between the first and the last of each section, unless other functions use it."""
@@ -193,6 +194,9 @@ class Finder:
             self.read_users((module, end))              # an address inside the first entry is a member of it
             reads += [(end - start + access.offset, access) for access in self.reader.uses[module, end].reads]
             end = self.next_mark((module, end))
+        for inside in [part for part, whole in self.rom.part_of.items() if whole == place and part[1] < end]:
+            self.read_users(inside)
+            reads += [(inside[1] - start + access.offset, access) for access in self.reader.uses[inside].reads]
         if len(steps) > 1:
             notes.append(f"read with the steps {sorted(steps)}: a larger one can be a table of tables")
         size, is_one = end - start, not step

@@ -34,10 +34,10 @@ class Wanted:
     name: str
 
     @classmethod
-    def parse(cls, rom: Rom, text: str) -> Wanted:
+    def parse(cls, rom: Rom, text: str, source: str = "") -> Wanted:
         """`Chicken::lay`, or `Chicken::lay=0x0218d204` while the ROM's function has no name yet."""
         typed = re.fullmatch(r"(.+)=([\w:]+)", text)            # `Egg::operator==` has no address behind its last sign
-        function = rom.find(typed[2] if typed else text)
+        function = rom.find(typed[2] if typed else text, source)
         return cls(function, typed[1] if typed else function.name)
 
 
@@ -71,7 +71,7 @@ class Trial:
         module = rom.modules[function.module]
         layout = Layout(module.delinks.read_text(encoding="utf-8"))
         layout.begin(self.source, rom.section_name(function.place), function.address, function.end)
-        for area in Finder(rom).find([function]).free_ranges(rom, function.module, self.source):
+        for area in Finder(rom).find([function]).free_ranges(rom, function.module):
             layout.add(self.source, area.section, area.start, area.end)
         delinks = self.folder / "delinks.txt"
         delinks.write_text(layout.text, encoding="utf-8")

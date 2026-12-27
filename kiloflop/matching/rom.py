@@ -73,15 +73,18 @@ class Rom:
             self.read_symbols(name, read_symbols(module.symbols))
         self.starts = {name: sorted(address for module, address in self.functions if module == name)
                        for name in self.modules}
+        self.part_of: dict[Address, Address] = {}               # a place inside a table -> the table, by relocs.txt
         for name, module in self.modules.items():
             for reference in read_references(module.relocations):
                 place, target = (name, reference.address), self.target(name, reference.target, reference.modules)
                 user = self.function_at(place)
                 self.references[place] = target
+                if reference.distance and target not in self.names:
+                    self.part_of[target] = target[0], target[1] - reference.distance
                 self.users[target].add(user.place if user else place)
                 if reference.kind == "load":
                     self.data_users[target].add(user.place if user else place)
-        known = {*self.names, *self.data_users}
+        known = {*self.names, *self.data_users} - self.part_of.keys()
         self.marks = {name: sorted({address for module, address in known if module == name}) for name in self.modules}
 
     def read_symbols(self, module: str, symbols: list[DsdSymbol]) -> None:
@@ -201,17 +204,22 @@ class Rom:
         found = re.match(r"[A-Za-z_][\w:]*", readable(self.names.get(place, "")))
         return found[0] if found else automatic_name("data", place)
 
-    def find(self, wanted: str) -> Function:
-        """The function that the user means: 0x0218d204, ov002:0x0218d204, its name or a part of it."""
+    def find(self, wanted: str, source: str = "") -> Function:
+        """The function that the user means: 0x0218d204, ov002:0x0218d204, its name or a part of it. One that
+        another source than `source` has is only meant if there is no other."""
         if typed := re.fullmatch(r"(?:(\w+):)?0x([0-9a-fA-F]+)", wanted):
             address = int(typed[2], 16)
             found = [self.function_at((module, address)) for module in self.modules if typed[1] in (None, module)]
             found = [function for function in found if function]
             found = [function for function in found if function.address == address] or found
         else:
-            functions = list(self.functions.values())
-            found = [function for function in functions if wanted in (function.symbol, function.name)]
-            found = found or [each for each in functions if wanted in each.name or wanted in each.symbol]
+            everything = list(self.functions.values())
+            near = [each for each in everything if source and each.source in (None, source)]
+            for functions in (near, everything):
+                found = [each for each in functions if wanted in (each.symbol, each.name)]
+                found = found or [each for each in functions if wanted in each.name or wanted in each.symbol]
+                if found:
+                    break
         if len(found) == 1:
             return found[0]
         if not found:

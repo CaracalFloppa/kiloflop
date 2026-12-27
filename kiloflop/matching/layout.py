@@ -74,8 +74,8 @@ class Layout:
         self.insert(source, Entry(named_after(source, start), False), section, start, end)
 
     def drop_begun(self, source: str, start: int, end: int) -> None:
-        """Take these addresses out of the source's entries that aren't `complete`. What is left of a range on both sides
-        of them makes two entries."""
+        """Take these addresses out of the source's entries that aren't `complete`. What is left of a range on both
+        sides of them makes two entries."""
         entries = []
         for entry in self.entries:
             entries.append(entry)
@@ -105,7 +105,8 @@ class Layout:
                 del entry.ranges[section]
             beside[0].ranges[section] = start, end
             self.entries = [entry for entry in self.entries if entry.ranges]
-        elif own and section != ".text" and not any(section in entry.ranges for entry in own):
+        elif own and section != ".text" and not any(section in entry.ranges for entry in self.entries
+                                                    if entry.source == source):
             own[0].add_section(section, start, end)
         else:
             has_plain_name = any(entry.path == source for entry in self.entries)
