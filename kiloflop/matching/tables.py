@@ -266,13 +266,18 @@ def header_copies(rom: Rom) -> list[HeaderData]:
         if not {"header", "words"} <= table.keys():
             raise UserError(f"A [[match.header_data]] in {GAME_FILE} needs a `header` and its `words`.",
                             "Kiloflop's docs/matching.md describes them.")
-        pattern = struct.pack(f"<{len(table['words'])}I", *table["words"])
+        try:
+            pattern = struct.pack(f"<{len(table['words'])}I", *table["words"])
+        except (struct.error, TypeError):
+            raise UserError(f"The `words` of {table['header']} in {GAME_FILE} have to be numbers from 0 to 0xffffffff.",
+                            "Write a negative one as the ROM has it: 0xffffffff for -1.") from None
         for module, contents in rom.contents.items():
             place = contents.find(pattern)
             while place >= 0:
                 start = rom.base[module] + place
-                copies.append(HeaderData(module, start, start + len(pattern), table["header"]))
-                place = contents.find(pattern, place + 4)
+                if start % 4 == 0:
+                    copies.append(HeaderData(module, start, start + len(pattern), table["header"]))
+                place = contents.find(pattern, place + 1)
     return sorted(copies, key=lambda copy: (copy.module, copy.start))
 
 

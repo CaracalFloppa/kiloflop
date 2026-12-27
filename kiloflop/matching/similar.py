@@ -122,7 +122,7 @@ def differences(rom: Rom, function: Function, twin: Function) -> list[tuple[str,
         targets = rom.references.get(here), rom.references.get(there)
         if any(targets):
             pair = tuple(described(rom, target, place) for target, place in zip(targets, (here, there), strict=True))
-        elif offset % 4 or own[offset:offset + 4] == other[offset:offset + 4]:
+        elif here[1] % 4 or own[offset:offset + 4] == other[offset:offset + 4]:
             continue
         else:
             pair = hexadecimal(rom.word(here)), hexadecimal(rom.word(there))

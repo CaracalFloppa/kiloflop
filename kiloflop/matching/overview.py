@@ -64,7 +64,8 @@ def show_open(rom: Rom, beside: Path | None, everything: bool) -> str:
     if beside:
         functions = beside_source(rom, functions, rom.game.path_inside(beside))
     if not functions:
-        return "Every function has a source."
+        where = f" around those of {rom.game.path_inside(beside)}" if beside else ""
+        return f"Every function{where} has a source."
     similarity, finder = Similarity(rom), Finder(rom)
     found = [look_at(rom, similarity, finder, function) for function in functions]
     groups = {

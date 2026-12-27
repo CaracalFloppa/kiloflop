@@ -29,7 +29,7 @@ from kiloflop.matching.listing import listing
 from kiloflop.matching.rom import Function, Rom, literal
 from kiloflop.matching.score import exchanged, score
 from kiloflop.matching.switch import Return, Switch, Writer, show_switch
-from kiloflop.matching.tables import Finder
+from kiloflop.matching.tables import Finder, header_copies
 from kiloflop.matching.trial import Trial, Wanted
 
 START = 0x02000000
@@ -333,6 +333,21 @@ class DataTest(RomCase):
         found = Finder(self.rom()).find([self.rom().find("cow_feed")])
         self.assertEqual([(copy.header, copy.start) for copy in found.headers], [("feeds.hpp", COW_FEEDS)])
         self.assertEqual(found.tables, [])
+
+    def test_words_that_are_none(self):
+        for words in ("[-1]", "[0x100000000]", '["a"]', "3"):
+            self.write("kiloflop.toml", FILES["kiloflop.toml"]
+                       + f'[[match.header_data]]\nheader = "feeds.hpp"\nwords = {words}\n')
+            with self.assertRaisesRegex(UserError, "from 0 to 0xffffffff"):
+                Finder(self.rom())
+
+    def test_a_copy_starts_at_a_whole_word(self):
+        """The same bytes one place further on are no copy, and don't hide one that comes after them."""
+        self.write("kiloflop.toml", FILES["kiloflop.toml"]
+                   + '[[match.header_data]]\nheader = "feeds.hpp"\nwords = [0x01010101]\n')
+        rom = self.rom()
+        rom.contents["main"] = bytes([0, 1, 1, 1, 1, 1, 1, 1])
+        self.assertEqual([copy.start for copy in header_copies(rom)], [START + 4])
 
 
 class OverlayCase(RomCase):
