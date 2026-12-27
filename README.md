@@ -23,6 +23,8 @@ ninja                                               # builds the game and compar
 because only what depends on your change is built again. `ninja check` asks more: whether the names, the documents and
 the code itself are in order, too.
 
+To start on a game that nobody has begun, follow [docs/start.md](docs/start.md).
+
 Without a dump you can still work on names and documents. `kiloflop setup --without-rom` gets the rest, and `ninja
 check` runs every check that needs no ROM.
 
@@ -89,6 +91,7 @@ object files). `cli.py` lists the commands. `setup/__init__.py` names the parts 
 does for the build, and `diff.py`, `fix.py`, `rename.py` and `progress.py` are the commands of those names. `codecs/`
 reads and writes Nintendo's file formats, for a game's own data tools.
 
+- [docs/start.md](docs/start.md): how to start on a new game
 - [docs/build.md](docs/build.md): what the build needs, and the way of one function from source to ROM
 - [docs/design.md](docs/design.md): the few rules that all of this follows, and why
 - [docs/checks.md](docs/checks.md): what each check asks, and how to write an exception
