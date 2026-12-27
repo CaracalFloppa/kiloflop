@@ -38,6 +38,7 @@ check` runs every check that needs no ROM.
 | `ninja progress` | Counts what matches, and writes the files to publish |
 | `kiloflop diff FILE [FUNCTION]` | Shows how a source, or one function of it, differs from the original |
 | `kiloflop diff` | Compares every source like this, and lists those that differ |
+| `ninja VERSION` | Builds another version of the game, if its config has one: [docs/config.md](docs/config.md#versions) |
 | `kiloflop mod FOLDER... --out BUILD` | Builds the game with your own changes, from folders of their own: [docs/mods.md](docs/mods.md) |
 | `kiloflop fix [FILE]` | Lays out the code as the `format` check wants it |
 | `kiloflop rename OLD NEW` | Renames a function, variable or class in the sources, `symbols.txt` and the file of names |

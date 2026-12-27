@@ -60,7 +60,8 @@ def check(tree: Tree) -> Report:
 
 
 def unused_sources(tree: Tree, files: list[str]) -> list[str]:
-    built = {entry.source for module in tree.game.modules for entry in read_delinks(module.delinks)[1]}
-    tree.seen |= {module.delinks.relative_to(tree.game.root).as_posix() for module in tree.game.modules}
+    modules = [module for game in tree.game.versions for module in game.modules]        # a source can be in one only
+    built = {entry.source for module in modules for entry in read_delinks(module.delinks)[1]}
+    tree.seen |= {module.delinks.relative_to(tree.game.root).as_posix() for module in modules}
     return [f"{path}: no delinks.txt has an entry for this source, so it is not in the game" for path in files
             if path.endswith((".c", ".cpp", ".s")) and path not in built]

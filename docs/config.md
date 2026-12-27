@@ -34,6 +34,7 @@ this order, and a later one wins:
 1. `[compile]`: every source
 2. each `[[library.build]]` of `libraries.toml`, in order
 3. each `[[exception]]`, in order
+4. for a further [version](#versions) of the game, each `[[version.build]]` of its table
 
 ```toml
 [compile]
@@ -117,13 +118,62 @@ count_only = ["gcc", "lint"]                    # checks that say how many probl
 | Setting | What it does |
 | --- | --- |
 | `own_code` | The code that `gcc`, `format`, `lint` and `source` look at. Without it, all of `src/` |
-| `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. Anything else in it, such as a comment with the evidence, is for people. `kiloflop rename` keeps the old name as `aka`. It wants an entry to start with `  - addr: 0x02001234`, and the other lines of it to have four spaces in front |
+| `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. What only another [version](#versions) has also has a `version`. Anything else in it, such as a comment with the evidence, is for people. `kiloflop rename` keeps the old name as `aka`. It wants an entry to start with `  - addr: 0x02001234`, and the other lines of it to have four spaces in front |
 | `words` | A TOML file: words, names and parts of names with their replacements, and where to look for them. `checks/names.py` describes its tables |
 | `data_formats` | A package of the game's own: [data.md](data.md) has the smallest one |
 | `count_only` | Checks to work towards, while there is much left to do. It can't have `modules`, `symbols`, `source` and `names`, which say whether the code is the game's |
 
 A check with nothing to go by is skipped: `format` without a `.clang-format`, `lint` without a `.clang-tidy`, `data`
 without `data_formats`, `names` without `names` and `words`.
+
+### Versions
+
+A game that came out more than once, as a second revision or in another region, can have all of its versions built from
+one source. `[game]` describes the first, and each further one has a table:
+
+```toml
+[flags]
+revision = ["-DREVISION=0"]             # "@revision" is in the list `game`
+
+[[version]]
+name = "rev1"
+title = "The Farm Game (revision 1)"
+rom = "roms/farm-rev1.nds"
+rom_sha1 = "0beec7b5..."
+dsd_config = "config/rev1/arm9/config.yaml"
+flags = { revision = ["-DREVISION=1"] }
+compiler = "2.0/sp2"                    # its developers had a newer one by then
+
+[[version.build]]                       # belongs to the [[version]] above it
+files = ["src/lib/nns/*"]
+compiler = "1.2/sp4"
+reason = "This revision has a newer NitroSystem."
+```
+
+| Setting | What it does |
+| --- | --- |
+| `name` | What to type after `ninja`, and the version's folder in `build/`: small letters, digits, `_` and `.` |
+| `title`, `rom`, `rom_sha1`, `dsd_config` | As in `[game]`. dsd's config is one of its own, and says where to unpack the ROM: give each version another folder |
+| `flags` | Optional. Lists of `[flags]` that are others in this version. `[flags]` has to have the list, too |
+| `compiler` | Optional. In the place of `[compile]`'s. The rules for libraries keep their own |
+| `[[version.build]]` | Optional, as many as needed. How this version compiles some of the sources, with the settings of an `[[exception]]`. What it doesn't say stays as the earlier rules have it, `{original}` too |
+
+All else is the same for every version. Where their code differs, the source says so: `#if REVISION >= 1`. A source that
+only one version has is in the `delinks.txt` of that one.
+
+| Command | What it does |
+| --- | --- |
+| `ninja rev1` | Builds this version and compares it with its ROM. A plain `ninja` builds the first version, and nothing of the others |
+| `ninja rev1-check` | The checks whose answer depends on the version: `modules` and `symbols` |
+| `ninja rev1-rom`, `ninja rev1-progress` | As `ninja rom` and `ninja progress`, in `build/rev1/` |
+| `kiloflop diff --version rev1 FILE [FUNCTION]` | Compares with this version |
+| `kiloflop setup PATH` | Takes a dump of any version, and knows by its SHA-1 which one it is |
+
+Nobody needs the ROM of every version. Without one, `ninja rev1` says that it is missing, and all else works.
+
+The other checks, the GCC build, objdiff's window, clangd and `kiloflop mod` are about the first version. Only `source`
+and `names` read the config of each: a function that the first version doesn't have needs an entry with
+`version: rev1` in the file of names. `kiloflop rename` changes a name in all versions.
 
 ### Mods
 

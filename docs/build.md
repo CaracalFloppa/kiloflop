@@ -105,6 +105,13 @@ linker script is a plain number in the ROM. So where a reference of yours and th
 `kiloflop diff` cuts the originals out of the ROM for itself, too. objdiff shows those that `ninja` made: run it after a
 change in `symbols.txt` or `delinks.txt`. While `ninja` cuts them again, about a second, objdiff may not find them.
 
+## Another version of the game
+
+A game can have [several versions](config.md#versions). `ninja VERSION` takes the same steps, with that version's ROM,
+dsd files and flags, and writes to `build/VERSION/` what is otherwise in `build/`. The two share no file there, so a
+source is compiled once for each. One `build.ninja` has the steps of all versions. A step learns which one it is for
+from its option `--version`.
+
 ## What is built again
 
 | You change | ninja runs |
@@ -138,7 +145,8 @@ once.
 
 A new part of Kiloflop needs to know three things:
 
-- `Game.find()` in `game.py` gives the game's settings. `Game.modules` lists the modules with their dsd files.
+- `Game.find()` in `game.py` gives the game's settings. `Game.modules` lists the modules with their dsd files. A step gets
+  its game from `load_for_step`, and writes below `Game.build`: both depend on the version of the game.
 - `linked_files(game.modules)` in `build/place.py` lists every part of every source: its module, its addresses and the
   object it becomes. `read_delinks` and `read_symbols` in `formats/dsd.py` read the files themselves.
 - `write_graph` in `graph.py`, here in Kiloflop, is where steps are added. A game can't add its own. A step is a Python

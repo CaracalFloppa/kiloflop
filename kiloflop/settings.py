@@ -19,6 +19,8 @@ GAME_SETTINGS = {
              "system_stack_size": int, "build": [RULE]},
     "checks": {"own_code": list, "names": str, "words": str, "data_formats": str, "count_only": list},
     "mods": {"memory_to_spare": int},
+    "version": [{"name": str, "title": str, "rom": str, "rom_sha1": str, "dsd_config": str, "flags": {"*": list},
+                 "compiler": str, "build": [RULE]}],
 }
 LIBRARY_SETTINGS = {
     "library": [{"name": str, "repository": str, "commit": str, "folder": str, "sparse": list, "generate": list,

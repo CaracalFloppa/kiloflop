@@ -36,7 +36,7 @@ def show_diff(game: Game, source: Path | None, function: str | None) -> None:
                         f"Run `kiloflop setup PATH` with the path of your own dump of {game.title}.")
 
     os.chdir(game.root)
-    game.build.mkdir(exist_ok=True)
+    game.build.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=game.build) as folder:
         write_link_config(game, linked_files(game.modules), Path(folder, "config"))
         cut(dsd_path(game.toolchain), Path(folder, "config", "config.yaml"))

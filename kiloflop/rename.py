@@ -60,7 +60,9 @@ def rename(game: Game, old_text: str, new_text: str, symbols_only: bool = False)
     if new.scope not in ("", old.scope):
         raise UserError(f"{old_text} would move to {new.scope}, and this only gives it another name.",
                         "Change the class in the source first.")
-    symbols = {module: read_symbols(module.symbols) for module in game.modules}
+    # One source defines the name in every version of the game.
+    version_of = {module: each.version for each in game.versions for module in each.modules}
+    symbols = {module: read_symbols(module.symbols) for module in version_of}
     check_scope(old, symbols, symbols_only)
     changes = [Change(module, symbol, new_name) for module, rows in symbols.items() for symbol in rows
                if (new_name := renamed(symbol.name, old, new.word)) != symbol.name]
@@ -70,8 +72,8 @@ def rename(game: Game, old_text: str, new_text: str, symbols_only: bool = False)
     texts = {path_in(game, module.symbols): with_new_symbols(module, changes) for module in symbols}
     names = game.checks.names
     if names and names.is_file():
-        texts[path_in(game, names)] = with_new_entries(names.read_text(encoding="utf-8"), changes)
-        check_entries(path_in(game, names), texts[path_in(game, names)], changes)
+        texts[path_in(game, names)] = with_new_entries(names.read_text(encoding="utf-8"), changes, version_of)
+        check_entries(path_in(game, names), texts[path_in(game, names)], changes, version_of)
     uncertain: list[str] = []
     if not symbols_only:
         sources, uncertain = with_new_words(game, old.word, new.word, set(texts))
@@ -160,16 +162,18 @@ def with_new_symbols(module: Module, changes: list[Change]) -> str:
                   flags=re.M)
 
 
-def with_new_entries(text: str, changes: list[Change]) -> str:
+def with_new_entries(text: str, changes: list[Change], version_of: dict[Module, str]) -> str:
     """The project's file of names, with the old name kept in `aka`. It is written by hand, so all else stays as it is:
     the comments, the order, the spaces."""
-    new_names = {(change.module.name, change.symbol.address, change.symbol.name): change.new_name for change in changes}
+    new_names = {(version_of[change.module], change.module.name, change.symbol.address, change.symbol.name):
+                 change.new_name for change in changes}
 
     def new_entry(entry: re.Match) -> str:
         program = re.search(r"^    program: (\S+)", entry[0], re.M)
         module = program[1].replace("arm9", "main") if program else "main"
+        version = re.search(r"^    version: (\S+)", entry[0], re.M)
         name = re.search(r"^    name: (\S+)$", entry[0], re.M)
-        new_name = name and new_names.get((module, int(entry[1], 16), name[1]))
+        new_name = name and new_names.get((version[1] if version else "", module, int(entry[1], 16), name[1]))
         if not new_name:
             return entry[0]
         old_name, rest = name[1], entry[0][name.end():]
@@ -187,13 +191,14 @@ def with_new_entries(text: str, changes: list[Change]) -> str:
     return re.sub(r"^  - addr: (0x[0-9A-Fa-f]+)\n(?:    .*\n)+", new_entry, text, flags=re.M)
 
 
-def check_entries(path: str, text: str, changes: list[Change]) -> None:
+def check_entries(path: str, text: str, changes: list[Change], version_of: dict[Module, str]) -> None:
     """Stop if the file of names has an old name in a layout that with_new_entries doesn't know."""
     left = [change for change in changes
             if re.search(rf"\bname[\"']?\s*:\s*[\"']?{re.escape(change.symbol.name)}(?![\w$@])", text)]
     entries = entries_in(text) if left else {}              # reading it takes a second
     for change in left:
-        if entries.get((change.module.name, change.symbol.address)) == change.symbol.name:
+        entries_of_version = entries.get(version_of[change.module], {})
+        if entries_of_version.get((change.module.name, change.symbol.address)) == change.symbol.name:
             raise UserError(f"{path} has {change.symbol.name}, but not in the layout that this can change.",
                             f"Nothing was renamed. Write its entry like this, and what else it has below, with four "
                             f"spaces before it:\n  - addr: 0x{change.symbol.address:08x}\n"
@@ -205,7 +210,7 @@ def with_new_words(game: Game, old: str, new: str, done: set[str]) -> tuple[dict
     part of the game. In prose, "lay" may be no name at all, so such places are only listed, as the second result."""
     tree = Tree(game)
     own_code = set(tree.own_code())
-    config = path_in(game, game.dsd_config.parent)
+    config = tuple(f"{path_in(game, each.dsd_config.parent)}/" for each in game.versions)
     done = done | ({path_in(game, game.checks.words)} if game.checks.words else set())
     is_surely_a_name = re.search(r"[_\d]|[a-z][A-Z]", old) is not None
     word = re.compile(rf"\b{old}\b")
@@ -217,7 +222,7 @@ def with_new_words(game: Game, old: str, new: str, done: set[str]) -> tuple[dict
         return word.sub(new, found[0]) if found[0].startswith("/") and is_surely_a_name else found[0]
 
     for path in tree.files("*"):
-        if path in done or path.startswith(f"{config}/"):
+        if path in done or path.startswith(config):
             continue
         try:
             text = (game.root / path).read_text(encoding="utf-8")

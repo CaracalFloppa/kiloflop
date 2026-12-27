@@ -19,9 +19,10 @@ def check(tree: Tree) -> Report:
         config = game.dsd_config.relative_to(game.root).as_posix()
         wrong = [line for line in str(error).splitlines() if not line.endswith(": OK")]
         return Report(0, "", [f"Every module matches, but a `hash` in {config} is out of date. dsd says:", *wrong])
-    if (game.build / f"{game.name}.nds").read_bytes() != game.read_rom():
-        unpacked = game.unpacked_rom.relative_to(game.root).as_posix()
-        return Report(0, "", [f"build/{game.name}.nds is not the original ROM, although every program in it is. Its "
+    rom = game.build / f"{game.name}.nds"
+    if rom.read_bytes() != game.read_rom():
+        rom, unpacked = (path.relative_to(game.root).as_posix() for path in (rom, game.unpacked_rom))
+        return Report(0, "", [f"{rom} is not the original ROM, although every program in it is. Its "
                               f"other files come from {unpacked}: delete that folder, and run `kiloflop setup` to "
                               "unpack your ROM again."])
     programs = f"{len(game.modules)} modules{' and the ARM7 program' if game.arm7 else ''}"

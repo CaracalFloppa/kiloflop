@@ -18,7 +18,7 @@ from pathlib import Path
 
 from kiloflop.errors import UserError, run
 from kiloflop.formats.elf import Binding, ObjectFile, Section, Symbol, write_object
-from kiloflop.game import GAME_FILE, Game
+from kiloflop.game import GAME_FILE, Game, load_for_step
 from kiloflop.tools import run_metrowerks, write_object_list
 
 PACK = 200                              # objects in one
@@ -127,8 +127,7 @@ def link(game: Game, folder: Path) -> None:
 
 
 def main() -> None:
-    argparse.ArgumentParser(description="Link the game.").parse_args()
-    game = Game.load(Path.cwd())
+    game, _ = load_for_step(argparse.ArgumentParser(description="Link the game."))
     link(game, game.build / "link")
 
 

@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 from kiloflop.build.place import linked_files
 from kiloflop.errors import run
 from kiloflop.formats.dsd import read_delinks, read_symbols
-from kiloflop.game import Game
+from kiloflop.game import Game, load_for_step
 from kiloflop.tools import dsd_path, run_program
 
 # What NitroSDK's own linker script defines and its code reads. ARM9 is the main program, ITCM and DTCM are the CPU's
@@ -115,8 +115,7 @@ def object_list(text: str, folder: Path) -> str:
 
 
 def main() -> None:
-    argparse.ArgumentParser(description="Write the linker script, build/link/arm9.lcf.").parse_args()
-    game = Game.load(Path.cwd())
+    game, _ = load_for_step(argparse.ArgumentParser(description="Write the linker script, build/link/arm9.lcf."))
     folder = game.build / "link"
     run_program(dsd_path(game.toolchain), "lcf", "--config-path", folder / "config" / "config.yaml")
     for path, finished in ((folder / "arm9.lcf", lambda text: complete_script(text, game)),

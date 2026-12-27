@@ -6,6 +6,7 @@ files or in dsd's own config, never in Kiloflop's code.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import os
 import re
@@ -22,6 +23,9 @@ from kiloflop.settings import GAME_SETTINGS, LIBRARY_SETTINGS, check_settings
 
 GAME_FILE = "kiloflop.toml"
 LIBRARIES_FILE = "libraries.toml"
+OF_EACH_VERSION = ("title", "rom", "rom_sha1", "dsd_config")     # what a [[version]] has in the place of [game]'s
+# Folders in build/ and names for `ninja` that a version can't have.
+TAKEN_NAMES = ("arm7", "check", "context", "gcc", "link", "lint", "obj", "objdiff", "plan", "progress", "rom")
 
 
 @dataclass(frozen=True)
@@ -29,7 +33,7 @@ class CompileRule:
     """How the sources that match a pattern are compiled.
 
     Rules are tried in order and later ones win: `flags` replaces the flags so far, `extra_flags` adds to them, and a
-    missing `compiler` keeps the one so far.
+    missing `compiler` or `original` keeps the one so far.
     """
     files: tuple[str, ...]              # patterns such as "src/lib/msl/*.c", where * also matches folders
     compiler: str | None = None         # a folder of the compiler package, "2.0/sp1p5"
@@ -56,14 +60,16 @@ class CompileSettings:
 
 
 def settings_for(source: str, rules: tuple[CompileRule, ...]) -> CompileSettings:
-    compiler, flags, drop_unused = "", [], False
+    compiler, flags, drop_unused, original = "", [], False, None
     for rule in rules:
         pattern = rule.matching_pattern(source)
         if pattern is None:
             continue
         added = [*(rule.flags or ()), *rule.extra_flags]
         if rule.original:
-            added = [flag.replace("{original}", rule.original_folder(source, pattern)) for flag in added]
+            original = rule.original_folder(source, pattern)
+        if original:
+            added = [flag.replace("{original}", original) for flag in added]
         flags = added if rule.flags is not None else flags + added
         compiler = rule.compiler or compiler
         drop_unused = drop_unused if rule.drop_unused is None else rule.drop_unused
@@ -130,10 +136,12 @@ class Game:
     startup: tuple[StartupSection, ...]
     arm7: Arm7 | None
     compile_rules: tuple[CompileRule, ...]
-    exceptions: tuple[CompileRule, ...]     # those of compile_rules that are for certain files of this game
+    exceptions: tuple[CompileRule, ...]     # those of compile_rules from [[exception]] and [[version.build]]
     libraries: tuple[Library, ...]          # those with a public source
     checks: CheckSettings
     memory_for_mods: int | None             # how much of the memory it takes from while it runs the game can spare
+    version: str = ""                       # the name of its [[version]] table, "" for the one that [game] describes
+    other_versions: tuple[str, ...] = ()    # the names of all [[version]] tables
 
     @classmethod
     def find(cls) -> Game:
@@ -146,10 +154,15 @@ class Game:
         raise UserError(f"No {GAME_FILE} in {folder} or any folder above it.", "Run this in a game's repository.")
 
     @classmethod
-    def load(cls, root: Path) -> Game:
+    def load(cls, root: Path, version: str = "") -> Game:
         settings = read_toml(root / GAME_FILE)
-        libraries = read_toml(root / LIBRARIES_FILE) if (root / LIBRARIES_FILE).is_file() else {}
         check_settings(settings, GAME_SETTINGS, GAME_FILE)
+        other_versions = version_names(settings)
+        version_rules = []
+        if version:
+            version_rules = table_of_version(settings, version).get("build", [])
+            settings = settings_of_version(settings, version)
+        libraries = read_toml(root / LIBRARIES_FILE) if (root / LIBRARIES_FILE).is_file() else {}
         check_settings(libraries, LIBRARY_SETTINGS, LIBRARIES_FILE)
         flag_sets = settings.get("flags", {})
 
@@ -164,7 +177,7 @@ class Game:
             rules = [rule({"files": ["*"], **settings["compile"]})]
             rules += [rule(table, drop_unused=True) for library in libraries.get("library", ())
                       for table in library.get("build", ())]
-            exceptions = [rule(table) for table in settings.get("exception", ())]
+            exceptions = [rule(table) for table in (*settings.get("exception", ()), *version_rules)]
             arm7 = settings.get("arm7")
             checks = settings.get("checks", {})
             return cls(
@@ -186,10 +199,20 @@ class Game:
                                      *(root / checks[key] if key in checks else None
                                        for key in ("names", "words", "data_formats")),
                                      count_only=tuple(checks.get("count_only", ()))),
-                memory_for_mods=settings.get("mods", {}).get("memory_to_spare"))
+                memory_for_mods=settings.get("mods", {}).get("memory_to_spare"),
+                version=version, other_versions=other_versions)
         except KeyError as missing:
             raise UserError(f"{GAME_FILE} or {LIBRARIES_FILE} lacks the setting {missing}.",
                             "Kiloflop's docs/config.md describes every setting.") from None
+
+    def in_version(self, name: str) -> Game:
+        """The same game in another of its versions."""
+        return self if name == self.version else Game.load(self.root, name)
+
+    @property
+    def versions(self) -> list[Game]:
+        """The game in each of its versions, the one that [game] describes first."""
+        return [self.in_version(name) for name in ("", *self.other_versions)]
 
     def path_inside(self, path: Path) -> str:
         """A path the user typed, relative to the game's folder and with forward slashes, as the config has it."""
@@ -242,7 +265,7 @@ class Game:
 
     @property
     def build(self) -> Path:
-        return self.root / "build"
+        return self.root / "build" / self.version
 
     @property
     def toolchain(self) -> Path:
@@ -254,6 +277,47 @@ class Game:
     def is_own_code(self, path: str) -> bool:
         """Whether a source or header is the game's own, and not a library's."""
         return any(fnmatchcase(path, pattern) for pattern in self.checks.own_code)
+
+
+def version_names(settings: dict) -> tuple[str, ...]:
+    tables = settings.get("version", ())
+    if missing := next((key for table in tables for key in ("name", *OF_EACH_VERSION) if key not in table), None):
+        raise UserError(f"A [[version]] in {GAME_FILE} lacks the setting '{missing}'.",
+                        "Kiloflop's docs/config.md describes every setting.")
+    names = tuple(table["name"] for table in tables)
+    for name in names:
+        if not re.fullmatch(r"[a-z0-9_.]*[a-z0-9_]", name) or name in TAKEN_NAMES or names.count(name) > 1:
+            raise UserError(f'A [[version]] in {GAME_FILE} can\'t have the name "{name}".',
+                            "Take small letters and digits, such as rev1. Every version needs a name of its own, and "
+                            f"these have a meaning already: {', '.join(TAKEN_NAMES)}.")
+    return names
+
+
+def table_of_version(settings: dict, name: str) -> dict:
+    table = next((table for table in settings.get("version", ()) if table["name"] == name), None)
+    if table is None:
+        raise UserError(f"The game has no version {name}.", f"A [[version]] table in {GAME_FILE} makes one.")
+    return table
+
+
+def settings_of_version(settings: dict, name: str) -> dict:
+    """The settings of kiloflop.toml, with those of a [[version]] in the place of the ones it replaces."""
+    table = table_of_version(settings, name)
+    flag_sets = settings.get("flags", {})
+    if unknown := [key for key in table.get("flags", {}) if key not in flag_sets]:
+        raise UserError(f'The version {name} replaces the flags "{unknown[0]}", but [flags] in {GAME_FILE} does not '
+                        "list them.", "Add the list there, with what the first version has.")
+    own = {key: table[key] for key in OF_EACH_VERSION}
+    compiler = {"compiler": table["compiler"]} if "compiler" in table else {}
+    return {**settings, "game": {**settings["game"], **own, "name": f"{settings['game']['name']}-{name}"},
+            "flags": {**flag_sets, **table.get("flags", {})}, "compile": {**settings["compile"], **compiler}}
+
+
+def load_for_step(arguments: argparse.ArgumentParser) -> tuple[Game, argparse.Namespace]:
+    """What a step of the build starts with: the game, in the version that the step is for, and its own arguments."""
+    arguments.add_argument("--version", default="", help="the name of a [[version]] in the game's config")
+    options = arguments.parse_args()
+    return Game.load(Path.cwd(), options.version), options
 
 
 def check_version(requirements: Path) -> None:
