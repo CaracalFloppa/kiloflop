@@ -216,7 +216,7 @@ def write_graph(game: Game) -> None:
 
     sources = own_sources(game, files)
     original_link = ["build/link/delinks.stamp", *script, *fitted_objects]
-    gcc_errors = add_gcc(ninja, game, sources, original_link if game.has_rom else [])
+    gcc_errors = add_gcc(ninja, game, sources, original_link if game.has_rom else [], arm7_program)
     findings = add_lint(ninja, game, sources)
     add_checks(ninja, game, [*settings, *layout],
                {"link": [program], "arm7": arm7_program, "rom": [rom], "gcc": [gcc_errors], "lint": findings})
@@ -259,7 +259,8 @@ def add_progress(ninja: NinjaFile, game: Game, objects: list[str]) -> None:
     ninja.edge(["progress"], "progress", [report])      # not the name of a file, so ninja prints the totals every time
 
 
-def add_gcc(ninja: NinjaFile, game: Game, sources: list[str], original_link: list[str]) -> str:
+def add_gcc(ninja: NinjaFile, game: Game, sources: list[str], original_link: list[str], arm7_program: list[str]
+            ) -> str:
     """The build with GCC. Returns the file that says what went wrong in it."""
     # Nothing makes `always`, so ninja runs this step every time. The others follow only if the answer is a new one.
     version, headers, errors = "build/gcc/version.txt", "build/gcc/include.stamp", "build/gcc/errors.txt"
@@ -286,8 +287,8 @@ def add_gcc(ninja: NinjaFile, game: Game, sources: list[str], original_link: lis
 
     rom = f"build/{game.name}-gcc.nds"
     ninja.rule("gcc-rom", [*step("gcc/rom"), "$out"], "Pack $out")
-    ninja.edge([rom], "gcc-rom", [errors],
-               [unpacked_config(game), *step_code("gcc/rom.py")])
+    ninja.edge([rom], "gcc-rom", [errors, *arm7_program],
+               [path_of(game, dsd_path(game.toolchain)), GAME_FILE, unpacked_config(game), *step_code("gcc/rom.py")])
     ninja.edge(["gcc"], "phony", [rom])
     return errors
 

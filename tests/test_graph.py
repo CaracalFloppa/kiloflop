@@ -11,7 +11,7 @@ from pathlib import Path
 from kiloflop.build.compile import write_header_list
 from kiloflop.errors import UserError
 from kiloflop.game import CompileRule, Game, settings_for
-from kiloflop.graph import NinjaFile, step_code
+from kiloflop.graph import NinjaFile, add_gcc, step_code
 
 GAME = """
 [game]
@@ -68,6 +68,16 @@ class StepCodeTest(unittest.TestCase):
 def load_game(folder: str, flags: str = '["@common"]') -> Game:
     Path(folder, "kiloflop.toml").write_text(GAME.format(flags=flags))
     return Game.load(Path(folder))
+
+
+class GccTest(unittest.TestCase):
+    def test_the_rom_waits_for_the_program_of_the_second_cpu(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "config.yaml").write_text("rom_config: extract/config.yaml\n")
+            ninja = NinjaFile()
+            add_gcc(ninja, load_game(folder), [], [], ["build/arm7/arm7.bin"])
+        edge = next(line for line in ninja.lines if line.startswith("build build/farm-gcc.nds:"))
+        self.assertIn(" build/arm7/arm7.bin ", edge)
 
 
 class ConfigTest(unittest.TestCase):
