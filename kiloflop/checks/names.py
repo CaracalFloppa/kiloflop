@@ -61,8 +61,12 @@ def check(tree: Tree) -> Report:
 
 
 def read_entries(tree: Tree) -> dict[tuple[str, int], str]:
+    return entries_in(tree.read(tree.configured("names")))
+
+
+def entries_in(text: str) -> dict[tuple[str, int], str]:
     """The file of names: the name of what is at an address of a module."""
-    entries = yaml.load(tree.read(tree.configured("names")), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    entries = yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     return {(entry.get("program", "arm9").replace("arm9", "main"), entry["addr"]): entry["name"]
             for entry in [*(entries.get("functions") or ()), *(entries.get("data") or ())]}
 

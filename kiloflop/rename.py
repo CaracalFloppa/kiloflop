@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from kiloflop.checks.names import entries_in
 from kiloflop.checks.text import COMMENT, LITERAL
 from kiloflop.checks.tree import Tree, path_in
 from kiloflop.errors import UserError
@@ -70,6 +71,7 @@ def rename(game: Game, old_text: str, new_text: str, symbols_only: bool = False)
     names = game.checks.names
     if names and names.is_file():
         texts[path_in(game, names)] = with_new_entries(names.read_text(encoding="utf-8"), changes)
+        check_entries(path_in(game, names), texts[path_in(game, names)], changes)
     uncertain: list[str] = []
     if not symbols_only:
         sources, uncertain = with_new_words(game, old.word, new.word, set(texts))
@@ -183,6 +185,19 @@ def with_new_entries(text: str, changes: list[Change]) -> str:
         return f"{entry[0][:name.start()]}    name: {new_name}\n    aka: [{', '.join(aka)}]{rest}"
 
     return re.sub(r"^  - addr: (0x[0-9A-Fa-f]+)\n(?:    .*\n)+", new_entry, text, flags=re.M)
+
+
+def check_entries(path: str, text: str, changes: list[Change]) -> None:
+    """Stop if the file of names has an old name in a layout that with_new_entries doesn't know."""
+    left = [change for change in changes
+            if re.search(rf"\bname[\"']?\s*:\s*[\"']?{re.escape(change.symbol.name)}(?![\w$@])", text)]
+    entries = entries_in(text) if left else {}              # reading it takes a second
+    for change in left:
+        if entries.get((change.module.name, change.symbol.address)) == change.symbol.name:
+            raise UserError(f"{path} has {change.symbol.name}, but not in the layout that this can change.",
+                            f"Nothing was renamed. Write its entry like this, and what else it has below, with four "
+                            f"spaces before it:\n  - addr: 0x{change.symbol.address:08x}\n"
+                            f"    name: {change.symbol.name}")
 
 
 def with_new_words(game: Game, old: str, new: str, done: set[str]) -> tuple[dict[str, str], list[str]]:

@@ -107,6 +107,14 @@ class SmallGameTest(unittest.TestCase):
                 self.rename(old, new)
         self.assertEqual(before, {name: self.text(name) for name in FILES})
 
+    def test_a_file_of_names_in_another_layout(self):
+        for entry in ("- addr: 33554432\n  name: _ZN3Hen3layEi\n", "  - name: _ZN3Hen3layEi\n    addr: 0x02000000\n",
+                      "  - {addr: 0x02000000, name: _ZN3Hen3layEi}\n"):
+            (self.folder / "names.yaml").write_text(f"functions:\n{entry}")
+            with self.subTest(entry), self.assertRaisesRegex(UserError, "names.yaml has _ZN3Hen3layEi, but not in the"):
+                self.rename("Hen::lay", "Hen::lay_eggs")
+            self.assertEqual(self.text("config/symbols.txt"), FILES["config/symbols.txt"])
+
     def test_only_the_symbols(self):
         self.rename("Hen::feed", "Hen::eat", True)
         self.assertIn("_ZN3Hen3eatEv", self.text("config/symbols.txt"))
