@@ -60,11 +60,15 @@ def build_mods(game: Game, options: argparse.Namespace) -> None:
     """Build the ROM into the folder `options.out`."""
     mods = read_mods([folder.resolve() for folder in options.mods], options.extra, options.without, options.only)
     out = options.out.resolve()
-    if out == game.build or game.root in (out, *(mod.folder for mod in mods)):
-        raise UserError(f"{out} is a folder of the game's own.", "Give --out a new one.")
+    if out == game.build or out.is_relative_to(game.root) and not out.is_relative_to(game.build):
+        raise UserError(f"{out} is a folder of the game's own.", "Give --out a new one, such as build/mod.")
+    if game.root in (mod.folder for mod in mods):
+        raise UserError(f"{game.root} is the game's own folder, and not a mod's.", "Move the mod to one of its own.")
     if (options.gcc_flags or options.gcc_fast_flags) and not options.gcc:
         raise UserError("--gcc-flags and --gcc-fast-flags are for --gcc.", "Add --gcc.")
     check_patches(mods, options)
+    if not (game.build / "link" / "game.elf").is_file():
+        raise UserError(f"{game.root} is not built yet.", "Run `ninja` there first.")
     os.chdir(game.root)                         # the flags of the compiler have paths from there
 
     # The game and the mods, with everything changed that the mods declare.

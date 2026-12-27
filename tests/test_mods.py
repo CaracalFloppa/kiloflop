@@ -1,11 +1,13 @@
 """How a mod takes its place in the game's objects. No compiler is needed: the objects are made here."""
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from kiloflop.errors import UserError
 from kiloflop.formats.elf import (
@@ -20,6 +22,7 @@ from kiloflop.formats.elf import (
     Symbol,
     SymbolKind,
 )
+from kiloflop.mods.build import add_arguments, build_mods
 from kiloflop.mods.declarations import read_declarations
 from kiloflop.mods.description import Mod, Source, read_mods
 from kiloflop.mods.memory import CACHE_PART, add_block, cache_padding, check_memory, fill_fast_memory, place_mods
@@ -146,6 +149,25 @@ class DescriptionTest(ModTest):
                               ("arm7/sound.cpp", "is C++, and the second CPU's sources are C")):
             with self.subTest(path), self.assertRaisesRegex(UserError, re.escape(message)):
                 read_mods([self.mod(path.replace("/", "-"), {path: ""})], set(), set(), None)
+
+
+class BuildTest(ModTest):
+    def test_what_has_to_be_there_first(self):
+        root = self.folder / "game"
+        game = SimpleNamespace(root=root, build=root / "build")
+        folder = self.folder / "hens"
+        for each in (folder, root):
+            each.mkdir()
+            (each / "mod.json").write_text('{"id": "hens"}')
+        parser = argparse.ArgumentParser()
+        add_arguments(parser)
+        for arguments, message in (([folder, "--out", root / "src"], "src is a folder of the game's own"),
+                                   ([folder, "--out", root / "build"], "build is a folder of the game's own"),
+                                   ([root, "--out", root / "build/mod"], "is the game's own folder, and not a mod's"),
+                                   ([folder, "--out", root / "build/mod"], "is not built yet.\nRun `ninja` there"),
+                                   ([folder, "--out", root / "build/mod", "--gcc"], "is not built yet")):
+            with self.subTest(message), self.assertRaisesRegex(UserError, message):
+                build_mods(game, parser.parse_args(list(map(str, arguments))))
 
 
 class ReplaceTest(ModTest):

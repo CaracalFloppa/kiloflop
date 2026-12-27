@@ -49,8 +49,6 @@ class Program:
     @classmethod
     def read(cls, game: Game, mods: dict[Source, ObjectFile]) -> Program:
         folder = game.build / "link"
-        if not (folder / "game.elf").is_file():
-            raise UserError(f"{game.root} is not built yet.", "Run `ninja` there first.")
         files = {file.object_path: file for file in linked_files(game.modules)}
         objects = []
         for path in (folder / "objects.txt").read_text(encoding="utf-8").splitlines():
