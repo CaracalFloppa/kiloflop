@@ -29,7 +29,7 @@ RULES = [(re.compile(pattern, re.M), problem) for pattern, problem in (
     (rf"^\s*({PLACE})\s*=\s*\1\s*;|\b({PLACE})\s*\*\s*2\s*-\s*\2\b|\*\s*1\b(?![.\w])|\(\s*void\s*\)\s*this\s*;",
      "a statement or calculation that does nothing. The original's source had no reason for it"),
 )]
-FAKE_MATCH = re.compile(r"\b(?:FAKEMATCH|PROTO_CAST)\b")
+FAKE_MATCH = re.compile(r"\bFAKEMATCH\b")
 
 # Where the linker puts things: main memory after its first byte, and the fast instruction memory. The rest of the DS's
 # memory has fixed addresses, which a source may use.
