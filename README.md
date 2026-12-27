@@ -39,6 +39,7 @@ check` runs every check that needs no ROM.
 | `kiloflop diff FILE [FUNCTION]` | Shows how a source, or one function of it, differs from the original |
 | `kiloflop diff` | Compares every source like this, and lists those that differ |
 | `ninja VERSION` | Builds another version of the game, if its config has one: [docs/config.md](docs/config.md#versions) |
+| `kiloflop match COMMAND` | Helps with the work on one function that has no source yet: [docs/matching.md](docs/matching.md) |
 | `kiloflop mod FOLDER... --out BUILD` | Builds the game with your own changes, from folders of their own: [docs/mods.md](docs/mods.md) |
 | `kiloflop fix [FILE]` | Lays out the code as the `format` check wants it |
 | `kiloflop rename OLD NEW` | Renames a function, variable or class in the sources, `symbols.txt` and the file of names |
@@ -52,6 +53,9 @@ choose a source. It shows the original beside yours, and a second after you save
 also while `ninja` is running in a terminal. `ninja` wrote its project file, `objdiff.json`. Its decomp.me button makes
 a scratch of a function, with the compiler, the flags and the headers filled in. `kiloflop diff` shows the same
 difference in the terminal.
+
+**Match a function.** `kiloflop match list` shows what has no source yet, and which of it is easy.
+[docs/matching.md](docs/matching.md) goes from there to a function that matches.
 
 **Find your way.** `ninja` also writes `compile_commands.json`. A code editor with an extension for
 [clangd](https://clangd.llvm.org), such as VSCodium, reads it, and then "Go to definition" and "Find all references"
@@ -85,9 +89,9 @@ Start with [kiloflop/graph.py](kiloflop/graph.py): it names every step of the bu
 | | `build/rom.py` | Packs the ROM |
 | | `build/one_source.py` | Steps 1 to 3 for one source, without ninja: for objdiff and `kiloflop diff`. `editor/alike.py` then gives the object the names that the original has |
 
-Four more folders are laid out the same way, each with its parts listed in its `__init__.py`: `checks/`, with a file for
-each check of `ninja check`, `gcc/`, the build with GCC, `mods/`, for `kiloflop mod`, and `editor/`, the files for
-objdiff and code editors.
+Five more folders are laid out the same way, each with its parts listed in its `__init__.py`: `checks/`, with a file for
+each check of `ninja check`, `gcc/`, the build with GCC, `mods/`, for `kiloflop mod`, `matching/`, for `kiloflop match`,
+and `editor/`, the files for objdiff and code editors.
 
 They use `game.py` and `settings.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/`
 (dsd's text files and object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order,
@@ -101,9 +105,11 @@ names. `codecs/` reads and writes Nintendo's file formats, for a game's own data
 - [docs/checks.md](docs/checks.md): what each check asks, and how to write an exception
 - [docs/config.md](docs/config.md): every setting of a game
 - [docs/data.md](docs/data.md): how to read a game's data files, and prove it on every one
+- [docs/matching.md](docs/matching.md): how to write a function that matches, with `kiloflop match`
 - [docs/mods.md](docs/mods.md): how to write a mod, and to build several into one ROM
 
-`python -m unittest discover -s tests` runs the tests. They need ninja, but no compiler and no ROM.
+`python -m unittest discover -s tests` runs the tests. They need ninja, but no compiler and no ROM. Without
+capstone, those of `kiloflop match` that read instructions are skipped.
 
 Kiloflop was written with Claude, an AI model. What says that it works is its tests and the one whole game that it
 rebuilds so far, byte for byte:

@@ -13,6 +13,9 @@ license-files = ["LICENSE", "NOTICE.md"]
 requires-python = ">=3.8"
 dependencies = ["ninja==1.13.0", "clang-format==23.1.4", "clang-tidy==23.1.4", "PyYAML==6.0.5"]
 
+[project.optional-dependencies]
+match = ["capstone==5.0.9"]             # for `kiloflop match`
+
 [project.scripts]
 kiloflop = "kiloflop.cli:main"
 

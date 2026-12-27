@@ -13,6 +13,7 @@ Kiloflop downloads or runs programs that are not part of it and keep their own l
 | [clang-format and clang-tidy](https://clang.llvm.org) | Check the layout and the quality of the code |
 | [PyYAML](https://pyyaml.org) | Reads YAML files |
 | [GCC and GNU Binutils](https://gcc.gnu.org) | Compile and link the GCC build. You install these yourself |
+| [Capstone](https://www.capstone-engine.org) | Decodes instructions, for `kiloflop match`. Only installed if you ask for it |
 | Metrowerks CodeWarrior for Nintendo DS | The compiler, assembler and linker the games were built with |
 
 A ROM made by `kiloflop mod --gcc` with `-mthumb` among GCC's flags contains a part of GCC's runtime library, libgcc: the

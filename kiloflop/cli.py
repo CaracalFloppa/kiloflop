@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from kiloflop.diff import show_diff
 from kiloflop.errors import run
 from kiloflop.fix import fix
 from kiloflop.game import Game
+from kiloflop.matching.cli import add_arguments as add_match_arguments
 from kiloflop.mods.build import add_arguments, build_mods
 from kiloflop.rename import rename
 from kiloflop.setup.run import next_step, setup
@@ -33,6 +35,9 @@ def main() -> None:
     command.set_defaults(run=lambda game, options: show_diff(game.in_version(options.version), options.source,
                                                              options.function))
 
+    add_match_arguments(commands.add_parser("match", help="help with the work on one function, from the ROM's "
+                                                          "instructions to a source that matches"))
+
     command = commands.add_parser("mod", help="build the game with your own changes, from a folder of its own")
     add_arguments(command)
     command.set_defaults(run=build_mods)
@@ -56,7 +61,11 @@ def main() -> None:
 
     options = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)         # in a log too, messages and errors keep their order
-    run(lambda: options.run(Game.find(), options))
+    try:
+        run(lambda: options.run(Game.find(), options))
+    except BrokenPipeError:                             # what reads the output has enough of it, such as `head`
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())      # Python writes the rest when it ends
+        sys.exit(1)
 
 
 def run_setup(game: Game, options: argparse.Namespace) -> None:

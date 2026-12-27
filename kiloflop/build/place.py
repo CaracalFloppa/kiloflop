@@ -126,10 +126,12 @@ def range_entry(module: Module, area: Range) -> dict:
 
 
 def write_link_config(game: Game, files: list[LinkedFile], folder: Path) -> None:
-    """Copy dsd's config into `folder`, with each file's `link_path` and with all output beside that folder."""
+    """Copy dsd's config into `folder`, with each file's `link_path` and with all output beside that folder. A module's
+    delinks.txt is the one that its `files` were read from, which `kiloflop match` can have changed."""
     link_paths = {(file.module.name, file.entry.path): file.link_path for file in files}
+    delinks = {file.module.name: file.module.delinks for file in files}
     for module in game.modules:
-        lines = module.delinks.read_text(encoding="utf-8").splitlines()
+        lines = delinks.get(module.name, module.delinks).read_text(encoding="utf-8").splitlines()
         lines = [f"{link_paths[module.name, line.rstrip()[:-1]]}:" if line[:1].strip() else line for line in lines]
         write_if_changed(folder / f"{module.name}.delinks.txt", "\n".join(lines) + "\n")
 

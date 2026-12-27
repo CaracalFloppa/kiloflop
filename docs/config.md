@@ -186,12 +186,16 @@ How much of the memory that the game works with it can do without. [Mods](mods.m
 out, play the parts of the game that use the most, look for the largest free block at the worst moment, and take off
 what you want as a margin. Without this setting, `kiloflop mod` only says how much the mods take.
 
+### Matching
+
+`[[match.header_data]]` is about headers whose constants stand in every source: see [matching.md](matching.md).
+
 ## `requirements.txt`
 
 One line names the version of Kiloflop the game uses, by the address and the SHA-256 of its package:
 
 ```
-kiloflop @ https://github.com/CaracalFloppa/kiloflop/releases/download/v2.1.0/kiloflop-2.1.0-py3-none-any.whl#sha256=...
+kiloflop @ https://github.com/CaracalFloppa/kiloflop/releases/download/v2.2.0/kiloflop-2.2.0-py3-none-any.whl#sha256=...
 ```
 
 The page of each [release](https://github.com/CaracalFloppa/kiloflop/releases) has this line ready to copy. To take a

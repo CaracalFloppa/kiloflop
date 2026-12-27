@@ -8,6 +8,7 @@ from kiloflop.errors import UserError
 
 RULE = {"files": list, "compiler": str, "flags": list, "extra_flags": list, "drop_unused": bool, "original": str,
         "reason": str}
+NUMBERS = "a list of numbers, as in `[1, 2]`"
 GAME_SETTINGS = {
     "game": {"name": str, "title": str, "rom": str, "rom_sha1": str, "dsd_config": str},
     "flags": {"*": list},                                   # names that the game chooses
@@ -21,13 +22,14 @@ GAME_SETTINGS = {
     "mods": {"memory_to_spare": int},
     "version": [{"name": str, "title": str, "rom": str, "rom_sha1": str, "dsd_config": str, "flags": {"*": list},
                  "compiler": str, "build": [RULE]}],
+    "match": {"header_data": [{"header": str, "words": NUMBERS}]},
 }
 LIBRARY_SETTINGS = {
     "library": [{"name": str, "repository": str, "commit": str, "folder": str, "sparse": list, "generate": list,
                  "sources": str, "build": [RULE]}],
 }
-KINDS = {list: 'a list of texts, as in `["..."]`', str: 'a text, as in `"..."`', int: "a number, without quotes",
-         bool: "`true` or `false`"}
+KINDS = {NUMBERS: NUMBERS, list: 'a list of texts, as in `["..."]`', str: 'a text, as in `"..."`',
+         int: "a number, without quotes", bool: "`true` or `false`"}
 
 
 def check_settings(found: dict, known: dict, file: str, table: str = "") -> None:
@@ -47,5 +49,11 @@ def check_settings(found: dict, known: dict, file: str, table: str = "") -> None
         elif isinstance(kind, dict | list):
             brackets = f"[{inner}]" if isinstance(kind, dict) else f"[[{inner}]]"
             raise UserError(f"`{key}` in {place} is not a table.", f"Write it as {brackets}, with its settings below.")
-        elif type(value) is not kind or kind is list and not all(isinstance(each, str) for each in value):
+        elif not fits(value, kind):
             raise UserError(f"`{key}` in {place} is not {KINDS[kind]}.", "Correct it.")
+
+
+def fits(value: object, kind: type | str) -> bool:
+    if kind in (list, NUMBERS):
+        return isinstance(value, list) and all(type(each) is (int if kind == NUMBERS else str) for each in value)
+    return type(value) is kind

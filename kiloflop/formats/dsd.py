@@ -120,13 +120,23 @@ class Reference:
     address: int
     kind: str                           # "load" for an address, or a kind of call or jump, such as "arm_call"
     target: int
+    modules: tuple[str, ...] = ()       # where the target is. It can be several overlays, and none is unknown
+    distance: int = 0                   # of the target from the start of the thing that it is a part of
 
 
-REFERENCE = re.compile(r"^from:(\w+) kind:(\w+) to:(\w+)(?: add:(-?\w+))? module:\S+", re.M)
+REFERENCE = re.compile(r"^from:(\w+) kind:(\w+) to:(\w+)(?: add:(-?\w+))? module:(\S+)", re.M)
 RELOCATIONS_LINE = re.compile(rf"{REFERENCE.pattern}|^from:\w+ kind:link_time_const\(\w+\)|^\s*$")
 
 
 def read_references(path: Path) -> list[Reference]:
     """All but the few that stand for a number which only the linker knows."""
-    return [Reference(int(address, 16), kind, int(target, 16) + int(add or "0", 16))
-            for address, kind, target, add in REFERENCE.findall(read_lines(path, RELOCATIONS_LINE))]
+    return [Reference(int(address, 16), kind, int(target, 16) + int(add or "0", 16), named_modules(modules),
+                      int(add or "0", 16))
+            for address, kind, target, add, modules in REFERENCE.findall(read_lines(path, RELOCATIONS_LINE))]
+
+
+def named_modules(text: str) -> tuple[str, ...]:
+    """`ov002` and `ov005` for `overlays(2,5)`. The others are written by their names."""
+    if numbers := re.fullmatch(r"overlays?\(([\d,]+)\)", text):
+        return tuple(f"ov{int(number):03}" for number in numbers[1].split(","))
+    return () if text == "none" else (text,)
