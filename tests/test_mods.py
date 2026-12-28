@@ -59,7 +59,7 @@ class ModTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.folder = Path(temporary.name)
+        self.folder = Path(temporary.name).resolve()             # Windows can give it as C:\Users\RUNNER~1
         self.sources: list[Source] = []
 
     def mod(self, name: str, sources: dict[str, str], **settings) -> Path:
