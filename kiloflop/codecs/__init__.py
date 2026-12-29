@@ -10,7 +10,7 @@ They are for formats that every DS game may have. A game's own formats build on 
     nitro.py     the frame around Nintendo's resource files
     g3d.py       the textures and name dictionaries in 3D files
     sound/       the sound archive, and the sounds and music in it
-    lz.py, huffman.py    the two compressions that the DS itself can undo
+    lz.py, huffman.py    the compressions that the DS itself or NitroSDK can undo
 
     png.py, wav.py       the files that pictures and sounds are edited as
 """

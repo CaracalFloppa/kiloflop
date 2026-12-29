@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 
 import yaml
@@ -77,14 +78,25 @@ class CodecTest(unittest.TestCase):
 
     def test_compression(self):
         data = b"cluck cluck, cluck cluck cluck" * 3
-        for farthest in (False, True):
-            packed = lz.compress(data, farthest)
+        for farthest, kind in product((False, True), (lz.TYPE, lz.LONGER_TYPE)):
+            packed = lz.compress(data, farthest, kind)
             self.assertLess(len(packed), len(data) // 2)
             self.assertEqual(lz.decompress(packed), (data, len(packed)))
+            self.assertTrue(lz.compresses_to(data, packed, farthest))
+            self.assertFalse(lz.compresses_to(data[:-1], packed, farthest))
         for unit_size in (4, 8):
             unpacked, _, tree, _ = huffman.decompress(huffman.compress(data, unit_size, None))
             self.assertEqual(unpacked, data)
             self.assertIn(tree, huffman.compress(data[:5], unit_size, tree))
+
+    def test_the_longer_form_of_compression(self):
+        """One copy of each length at which its form changes, after two bytes that have to stand as they are."""
+        for length, copy in ((3, "20 01"), (16, "f0 01"), (17, "00 00 01"), (272, "0f f0 01"), (273, "10 00 00 01"),
+                             (0x111 + 0xFFFF, "1f ff f0 01")):
+            data = (b"ab" * length)[:length + 2]
+            packed = lz.compress(data, kind=lz.LONGER_TYPE)
+            self.assertEqual(packed[4:], bytes.fromhex(f"20 61 62 {copy}"))
+            self.assertEqual(lz.decompress(packed), (data, len(packed)))
 
     def test_mistakes(self):
         with self.assertRaisesRegex(DataError, r"instruments\[0\].key: this has to be a number from 0 to 255, not 999"):
