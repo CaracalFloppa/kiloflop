@@ -106,10 +106,11 @@ and `addresses` only reads the project's own code. This is what a server can run
 ## The GCC build
 
 `ninja gcc` makes `build/<game>-gcc.nds`: the game's own code compiled by a GCC of today, with the libraries as the
-original compiler made them. It doesn't match and isn't meant to. It shows that the source is real C++, and an
-emulator or a console can run it. `ninja check` only compiles and links it.
-It needs `arm-none-eabi-g++` 15 or later, from your system's package manager or from
-[Arm](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads). `kiloflop/gcc/__init__.py` lists its steps.
+original compiler made them. It doesn't match and isn't meant to. It shows that the source is real C++, and an emulator
+or a console can run it. `ninja check` only compiles and links it. It needs `arm-none-eabi-g++` 15 or later, from your
+system's package manager or from [Arm](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads).
+`kiloflop/gcc/__init__.py` lists its steps. Variables with constructors are made in the original's order, because one
+can need another: this step stops if the linked program has another one.
 
 Everything else that the checks use comes with Kiloflop in a fixed version, so the answers are the same on every
 computer. GCC is the exception, and the table shows its version.

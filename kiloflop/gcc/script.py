@@ -2,6 +2,7 @@
 
 The objects of the libraries keep their order and their modules. What GCC made of the game's own sources comes after
 them in each module, because its functions have other sizes and other sections than the original compiler's anyway.
+Only what runs at the start stays in its place: one source's variables can need what another's constructor has made.
 """
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 FAST_MEMORIES = ("ITCM", "DTCM")
 EMPTY_OR_NOTES = "*(.comment .iplt .igot.plt .rel.iplt .v4_bx .vfp11_veneer)"      # nothing here for a DS game
@@ -36,6 +38,10 @@ class OwnObject:
     path: str
     module: str                         # where it goes, as the script names it: ARM9, OV002
     in_fast_memory: dict[str, list[str]]        # ITCM or DTCM -> the functions and variables that go there instead
+    # If the source has an entry in the module's list of static constructors: the original compiler's object that the
+    # script names there, and the entry's address in the original game.
+    constructors_of: str = ""
+    list_address: int = 0
 
 
 def translate(script: str, objects: dict[str, str], own: list[OwnObject], size_names: list[str],
@@ -87,6 +93,7 @@ def origin_expression(origin: str) -> str:
 def module_lines(module: str, contents: str, origin: str, objects: dict[str, str], own: list[OwnObject]
                  ) -> Iterator[str]:
     """A module as two output sections, `ARM9` and `ARM9_BSS`. The second takes up no space in the module's file."""
+    at_start = {each.constructors_of: each for each in own if each.module == module and each.constructors_of}
     yield f"{module} {origin} : {{"
     for line in map(str.strip, contents.splitlines()):
         if line == f"{module}_TEXT_END = .;":           # to dsd, the ITCM's contents end here
@@ -100,10 +107,13 @@ def module_lines(module: str, contents: str, origin: str, objects: dict[str, str
             yield from own_sections(module, own, (".bss",))
             yield from (". = ALIGN(32);", line)
         elif line == "WRITEW(0);":                      # the end of the list of static constructors
-            yield from (f'KEEP("{each.path}"(.init_array .init_array.*))' for each in own if each.module == module)
+            # Those of a mod, and of a source for which only GCC needs one.
+            yield from (constructors(each) for each in own if each.module == module and not each.constructors_of)
             yield "LONG(0);"
         elif listed := re.fullmatch(r"(\S+\.o)\((\S+)\)", line):
-            if listed[1] in objects:
+            if listed[2] == ".ctor" and listed[1] in at_start:
+                yield constructors(at_start[listed[1]])
+            elif listed[1] in objects:
                 section = f'"{objects[listed[1]]}"({listed[2]})'
                 yield f"KEEP({section})" if listed[2] in (".ctor", ".init") else section
         elif re.fullmatch(r"\*\(\.(init|ctor)\.\S+\)", line):         # of a mod: see mods/overlays.py
@@ -113,6 +123,10 @@ def module_lines(module: str, contents: str, origin: str, objects: dict[str, str
         elif line and not line.startswith("ALIGNALL"):
             yield line
     yield from (f"end_of_{module} = .;", "}")
+
+
+def constructors(own: OwnObject) -> str:
+    return f'KEEP("{own.path}"(.init_array .init_array.*))'
 
 
 def own_sections(module: str, own: list[OwnObject], kinds: tuple[str, ...]) -> Iterator[str]:
@@ -128,11 +142,13 @@ def own_sections(module: str, own: list[OwnObject], kinds: tuple[str, ...]) -> I
 
 def own_object(path: str, plan: dict) -> OwnObject:
     """Where the parts of a source go, from its plan (build/place.py)."""
-    home, in_fast_memory = "ARM9", defaultdict(list)
+    home, in_fast_memory, listed = "ARM9", defaultdict(list), ("", 0)
     for part in reversed(plan["objects"]):
         module = "ARM9" if part["module"] == "main" else part["module"].upper()
         if module in FAST_MEMORIES:
             in_fast_memory[module] += [name for _, name, _ in part["symbols"]]
         else:
             home = module
-    return OwnObject(path, home, dict(in_fast_memory))
+            listed = next(((PurePosixPath(part["object"]).name, area["start"]) for area in part["ranges"]
+                           if area["kind"] == ".ctor"), listed)
+    return OwnObject(path, home, dict(in_fast_memory), *listed)

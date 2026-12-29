@@ -10,7 +10,9 @@ import argparse
 import json
 import re
 import shutil
+import struct
 from collections import defaultdict
+from itertools import pairwise
 from pathlib import Path
 
 from kiloflop.build.place import linked_files, own_sources
@@ -89,6 +91,7 @@ def link_objects(folder: Path, game: Game, script: str, objects: dict[str, str],
     (folder / "game.ld").write_text(f"{inputs}\n{script}", encoding="utf-8", newline="\n")
     flags = [*FLAGS, *([f"--wrap={COPY}"] if with_fast_copy else [])]
     run_gnu([LINKER, *flags, "-T", (folder / "game.ld").as_posix(), "-o", (folder / "game.elf").as_posix()])
+    check_constructors(ObjectFile.read(folder / "game.elf"), own)
 
 
 def fast_copy(folder: Path, game: Game) -> OwnObject | None:
@@ -142,6 +145,33 @@ def check_inline_functions(objects: dict[str, str]) -> None:
         raise UserError("GCC put copies of these inline functions into several overlays, not into the main program:"
                         "\n" + "\n".join(shared),
                         "Move their code out of the header, into a source of the main program.")
+
+
+def check_constructors(program: ObjectFile, own: list[OwnObject]) -> None:
+    """Stop if the sources' static constructors don't run in the original's order. That is the order of the addresses in
+    delinks.txt, and the linked program has the lists that are used."""
+    marks = {symbol.name: symbol.offset for symbol in program.symbols}
+    contents = {section.name: section.data for section in program.sections}
+    listed = sorted((each for each in own if each.list_address), key=lambda each: each.list_address)
+    for module in dict.fromkeys(each.module for each in listed):
+        start, end, base = (marks[f"{module}_{name}"] for name in ("CTOR_START", "CTOR_END", "TEXT_START"))
+        functions = [word[0] for word in struct.iter_unpack("<I", contents[module][start - base:end - base])]
+        order = []
+        for each in listed:
+            if each.module == module:
+                order += [(functions.index(marks[name]), each) for name in constructor_functions(Path(each.path))
+                          if marks[name] in functions]
+        for (place, _), (next_place, following) in pairwise(order):
+            if next_place < place:
+                raise UserError(f"{following.path} makes its variables too early: the original's list of static "
+                                f"constructors in {module} has another order.",
+                                "This is a fault in Kiloflop's linker script. Please report it.")
+
+
+def constructor_functions(path: Path) -> list[str]:
+    """What an object of GCC's has in its part of the list. GCC names it after the first thing in the source."""
+    return [relocation.symbol.name for section in ObjectFile.read(path).sections
+            if section.name.startswith(".init_array") for relocation in section.relocations if relocation.symbol.name]
 
 
 def second_names(modules: list[Module]) -> dict[str, str]:

@@ -20,9 +20,17 @@ from kiloflop.formats.elf import (
     write_object,
 )
 from kiloflop.gcc.compile import TARGET, gcc_flags, language_flags
-from kiloflop.gcc.link import FLAGS, SWITCH_HELPERS, assemble, check_inline_functions, make_runtime, run_gnu
+from kiloflop.gcc.link import (
+    FLAGS,
+    SWITCH_HELPERS,
+    assemble,
+    check_constructors,
+    check_inline_functions,
+    make_runtime,
+    run_gnu,
+)
 from kiloflop.gcc.objects import ADDRESS, ARM_BRANCH, ARM_CALL, ARM_JUMP, put_addends_in_place, write_for_gnu
-from kiloflop.gcc.script import OwnObject, translate
+from kiloflop.gcc.script import OwnObject, own_object, translate
 from kiloflop.gcc.version import GCC, LINKER, missing_version
 
 CODE = SHF_ALLOC | SHF_EXECUTE
@@ -78,6 +86,78 @@ class ScriptTest(unittest.TestCase):
         self.assertIn("__HEAP = MAX(end_of_ARM9, end_of_OV002);", lines)
         self.assertIn("PROVIDE(_Znwm = _Znwj);", lines)
         self.assertIn("PROVIDE(hen_eat = hen_feed);", lines)
+
+
+# Two of the game's own sources whose variables have constructors, and a library's between them. Overlays have lists too.
+CONSTRUCTORS = """
+ ARM9 : ORIGIN = 0x02000000
+ OV001 : ORIGIN = AFTER(ARM9)
+SECTIONS {
+ .arm9 : {
+ARM9_TEXT_START = .;
+ARM9_TEXT_END = .;
+ARM9_CTOR_START = .;
+heap.o(.ctor)
+library.o(.ctor)
+apples.o(.ctor)
+WRITEW(0);
+ARM9_CTOR_END = .;
+} > ARM9
+ .ov001 : {
+OV001_TEXT_START = .;
+OV001_TEXT_END = .;
+OV001_CTOR_START = .;
+pond.o(.ctor)
+barn.o(.ctor)
+WRITEW(0);
+OV001_CTOR_END = .;
+} > OV001
+}"""
+
+
+class ConstructorsTest(unittest.TestCase):
+    """By path, `apples` comes before `heap`, and `barn` before `pond`. The original has them the other way round."""
+
+    def own(self, folder: str = "obj") -> list[OwnObject]:
+        def one(name: str, module: str, address: int) -> OwnObject:
+            return own_object(f"{folder}/{name}.o", {"objects": [{
+                "object": f"src/farm/{name}.o", "module": module, "symbols": [],
+                "ranges": [{"kind": ".ctor", "linked_as": ".ctor", "start": address, "end": address + 4}]}]})
+        return [one("apples", "main", 0x02000108), one("barn", "ov001", 0x02000204), one("heap", "main", 0x02000100),
+                one("pond", "ov001", 0x02000200), OwnObject(f"{folder}/added.o", "ARM9", {})]
+
+    def test_the_list_keeps_the_original_s_order(self):
+        lines = translate(CONSTRUCTORS, {"library.o": "others/library.o"}, self.own(), [], {}, "Entry").splitlines()
+        self.assertEqual([line for line in lines if line.startswith("KEEP")], [
+            'KEEP("obj/heap.o"(.init_array .init_array.*))',
+            'KEEP("others/library.o"(.ctor))',
+            'KEEP("obj/apples.o"(.init_array .init_array.*))',
+            'KEEP("obj/added.o"(.init_array .init_array.*))',
+            'KEEP("obj/pond.o"(.init_array .init_array.*))',
+            'KEEP("obj/barn.o"(.init_array .init_array.*))'])
+
+    @unittest.skipIf(missing_version(), "needs GCC for the DS")
+    def test_the_linked_program_is_checked(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            own = self.own(folder.as_posix())
+            for each in own:
+                stem = Path(each.path).stem
+                source = folder / f"{stem}.cpp"
+                source.write_text(f"extern int start; int {stem} = start;\n", encoding="utf-8")
+                run_gnu([GCC, *gcc_flags(source.name, ["-lang", "c++"]), "-c", source.as_posix(), "-o", each.path])
+
+            def link(script: str) -> None:
+                text = translate(script, {}, own, [], {}, "heap")
+                (folder / "game.ld").write_text(f"{text}\nstart = 0x02000000;\n", encoding="utf-8")
+                run_gnu([LINKER, *(flag for flag in FLAGS if not flag.startswith("--orphan")), "-T",
+                         (folder / "game.ld").as_posix(), *(each.path for each in own), "-o",
+                         (folder / "game.elf").as_posix()])
+                check_constructors(ObjectFile.read(folder / "game.elf"), own)
+
+            link(CONSTRUCTORS)
+            with self.assertRaisesRegex(UserError, "barn.o makes its variables too early: .* in OV001"):
+                link(CONSTRUCTORS.replace("pond.o(.ctor)\nbarn.o(.ctor)", "barn.o(.ctor)\npond.o(.ctor)"))
 
 
 class InlineFunctionsTest(unittest.TestCase):
