@@ -102,7 +102,23 @@ class ConfigTest(unittest.TestCase):
     def test_a_long_path_that_dsd_folds(self):
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "config.yaml").write_text("rom_config: >-\n  ../my games/extract/config.yaml\nbuild_path: b\n")
-            self.assertEqual(load_game(folder).unpacked_rom, Path(folder).parent / "my games" / "extract")
+            self.assertEqual(load_game(folder).unpacked_rom, Path(folder).resolve().parent / "my games" / "extract")
+
+    def test_a_folder_with_a_second_name(self):
+        """Windows has short names, such as RUNNER~1. A link stands for one here."""
+        with tempfile.TemporaryDirectory() as folder:
+            real, link = Path(folder).resolve() / "a farm of mine", Path(folder, "AFARMO~1")
+            real.mkdir()
+            try:
+                link.symlink_to(real, target_is_directory=True)
+            except OSError:
+                self.skipTest("Windows makes links only for some users")
+            game = load_game(link)
+            self.assertEqual(game.root, real)
+            for path in (real / "src/hen.cpp", link / "src/hen.cpp"):
+                self.assertEqual(game.path_inside(path), "src/hen.cpp")
+            with self.assertRaisesRegex(UserError, "is not inside"):
+                game.path_inside(Path(folder, "hen.cpp"))
 
     def test_the_wrong_rom(self):
         with tempfile.TemporaryDirectory() as folder:

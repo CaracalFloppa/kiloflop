@@ -78,7 +78,7 @@ class VersionsTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.folder = Path(temporary.name)
+        self.folder = Path(temporary.name).resolve()
         for path, text in {"kiloflop.toml": GAME + VERSION, **FILES}.items():
             self.write(path, text)
         for name in PROGRAMS:

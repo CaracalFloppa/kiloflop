@@ -156,6 +156,7 @@ class Game:
 
     @classmethod
     def load(cls, root: Path, version: str = "") -> Game:
+        root = root.resolve()                   # Windows can say C:\Users\RUNNER~1 for a folder with a longer name
         settings = read_toml(root / GAME_FILE)
         check_settings(settings, GAME_SETTINGS, GAME_FILE)
         other_versions = version_names(settings)
@@ -219,6 +220,8 @@ class Game:
     def path_inside(self, path: Path) -> str:
         """A path the user typed, relative to the game's folder and with forward slashes, as the config has it."""
         absolute = Path(os.path.abspath(path))
+        if not absolute.is_relative_to(self.root):
+            absolute = absolute.resolve()               # the root is without links and short names, too
         if not absolute.is_relative_to(self.root):
             raise UserError(f"{path} is not inside {self.root}.")
         return absolute.relative_to(self.root).as_posix()
