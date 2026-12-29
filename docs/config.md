@@ -130,7 +130,7 @@ count_only = ["gcc", "lint"]                    # checks that say how many probl
 
 | Setting | What it does |
 | --- | --- |
-| `own_code` | The code that `gcc`, `format`, `lint` and `source` look at. Without it, all of `src/` |
+| `own_code` | The code that `gcc`, `format`, `lint` and `source` look at, and whose text `addresses` reads. Without it, all of `src/` |
 | `names` | A YAML file with two lists, `functions` and `data`. An entry has an `addr` and a `name`, and a `program` such as `ov002` when it is not in the main program. What only another [version](#versions) has also has a `version`. Anything else in it, such as a comment with the evidence, is for people. `kiloflop rename` keeps the old name as `aka`. It wants an entry to start with `  - addr: 0x02001234`, and the other lines of it to have four spaces in front |
 | `words` | A TOML file: words, names and parts of names with their replacements, and where to look for them. `checks/names.py` describes its tables |
 | `data_formats` | A package of the game's own: [data.md](data.md) has the smallest one |

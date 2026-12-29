@@ -106,6 +106,7 @@ namespace Barn_cpp { extern int s_doors[4]; }
 | `build_switches` | The switches that are on without asking. A name that `switches` doesn't have only defines its macro |
 | `leave_out` | Sources that never take part, or with `"with": "debug"`, not while that switch is on: `[{"sources": ["arm9/old*"], "reason": "..."}]` |
 | `overlays_after` | The game's overlay that the mod's own overlays lie behind |
+| `fixed_addresses` | Numbers that only look like an address, or have to be that one: see [below](#when-the-game-moves) |
 | `arm7_block` | The block of the second CPU's memory that its sources go to. `WRAM` if you don't say |
 
 Other programs may keep their own settings here. Kiloflop leaves alone what it doesn't know.
@@ -161,17 +162,24 @@ multiple of 2 KB, which leaves such places as they were.
 A mod makes functions longer and adds new ones, so the game's own code and data end up at other addresses. That is safe
 as long as the game never counts on an old one. In a game that passes `ninja check`, this is what you can rely on:
 
-- No function or variable is known by its address in the project's own code.
-- No number that the compiled game reads is the address of a function or variable, as far as the
-  [`addresses`](checks.md#addresses) check can tell: in the libraries and in what has no source yet, too.
+- The [`addresses`](checks.md#addresses) check finds no address that is written as a number: in the project's own code,
+  in the libraries and in what has no source yet. That page also says what the check can't see.
 - So code, data and variables may grow in the main program, in the fast memories and in every overlay, while the memory
   lasts.
 
 Your mod has to do its part. Use the names of the game's variables, with `MOD_SHARES` where one is `static`, and never
-an address that you saw in an emulator. Cheat codes for the original game write to fixed addresses, and stop working:
-only [`--hybrid`](#--hybrid) keeps those.
+an address that you saw in an emulator. `kiloflop mod` stops when it finds one, by the same rules as the check: in the
+mod's sources and headers, but for those in `arm7/`, and in what was compiled from them. For a number that is no
+address, `mod.json` has an exception:
 
-Whoever works on the decompilation can see it proven:
+```json
+"fixed_addresses": [{"in": "code/src/arm9/hens.cpp", "address": "0x02123456", "reason": "A color"}]
+```
+
+`in` is the file, function or variable that the message names. Cheat codes for the original game write to fixed
+addresses, and stop working. Only [`--hybrid`](#--hybrid) keeps those, so a mod may have addresses there.
+
+Whoever works on the decompilation can put it to the test:
 
 ```
 kiloflop shift
@@ -193,10 +201,10 @@ build/shift/farm-shifted.nds
 build/shift/farm-original.nds, to compare it with
 ```
 
-It checks that nothing lies in the place of something else, and lists every address that would now be wrong. If there is
-one, it ends with an error, after it has written the ROM. It also shows numbers in the game's data that happen to be
-where something starts, but that `relocs.txt` doesn't have. Those are no error: most are colors or small numbers side
-by side. Look at each once.
+It checks that nothing lies in the place of something else, and lists the addresses that the check finds, which are now
+wrong. If there is one, it ends with an error, after it has written the ROM. It also shows less likely ones, such as a
+number in the game's data that is where something starts, but that `relocs.txt` doesn't have. Those are no error: most
+are colors or small numbers side by side. Look at each once.
 
 What no program can see in the code can show when you play. Playing alone isn't enough either: a wrong address goes
 unnoticed while its old place happens to hold the right number, such as 0. Kiloflop has no emulator, so this part is

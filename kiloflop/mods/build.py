@@ -21,6 +21,7 @@ from kiloflop.errors import UserError
 from kiloflop.formats.elf import ObjectFile, write_object
 from kiloflop.game import Game
 from kiloflop.gcc.objects import EABI_VERSION_5, write_for_gnu
+from kiloflop.mods.addresses import check_addresses
 from kiloflop.mods.arm7 import build_arm7
 from kiloflop.mods.compile import compile_mods
 from kiloflop.mods.declarations import read_declarations
@@ -91,6 +92,8 @@ def build_mods(game: Game, options: argparse.Namespace) -> None:
         program = gcc_game.program(compile_mods(game, mods, out, macros, with_gcc=True, gcc_only=fast_flags))
     else:
         program = Program.read(game, compile_mods(game, mods, out, macros, with_gcc=options.hybrid))
+    if not options.hybrid:                      # there, the game's code stays where it is
+        check_addresses(game, mods, program.mods)
     say(add_mods(program, declared, mods))
     if options.hybrid:
         check_thumb_calls(program, game)
@@ -104,7 +107,7 @@ def build_mods(game: Game, options: argparse.Namespace) -> None:
     place_mods(program, script, [module.name for module in game.modules] if options.hybrid else [])
     symbols = ObjectFile.read(game.build / "link" / "game.elf").symbols
     original = {symbol.name: symbol.offset for symbol in symbols}
-    if not options.hybrid:                      # there, the game's code stays where it is
+    if not options.hybrid:
         used = (gcc_game.fast_memory_used(program, script) if options.gcc
                 else original["ITCM_TEXT_END"] - original["ITCM_TEXT_START"])
         say(fill_fast_memory(program, mods, used))

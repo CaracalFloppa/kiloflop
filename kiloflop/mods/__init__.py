@@ -8,6 +8,7 @@ The files, in the order they are used:
     names.py         C++'s names for functions in objects, and what a replaced function is called afterwards
     headers.py       declare the game's own version of each replaced function beside the function
     compile.py       compile the mod's sources, with the original compiler or with GCC
+    addresses.py     stop at addresses that a mod has as numbers
     objects.py       replace, share and subclass: rename things in copies of the game's objects
     memory.py        say where the mod's code and data go
     overlays.py      the same for overlays that the game doesn't have

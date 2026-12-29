@@ -12,6 +12,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from kiloflop.errors import UserError
+from kiloflop.game import FixedAddress
 
 DESCRIPTION = "mod.json"
 MAIN_PROGRAM = "arm9"                           # the folder for it. The others are called like their module
@@ -58,6 +59,7 @@ class Mod:
     code_order: tuple[str, ...]                 # functions of the main program that lie one after another
     overlays_after: str | None                  # the module its own overlays go after
     patches: tuple[str, ...]                    # the game's files it changes
+    fixed_addresses: tuple[FixedAddress, ...]   # numbers that only look like an address, or have to be one
 
 
 def read_mods(folders: list[Path], extra: set[str], without: set[str], only: set[str] | None,
@@ -159,7 +161,17 @@ def read_mod(folder: Path, settings: dict, on: set[str], macros: tuple[str, ...]
                tuple(read_list(folder / order)) if order else (),
                settings.get("overlays_after"),
                tuple(sorted(path.relative_to(patches).as_posix().removesuffix(".patch")
-                            for path in patches.rglob("*.patch"))))
+                            for path in patches.rglob("*.patch"))),
+               tuple(read_fixed_address(folder, each) for each in settings.get("fixed_addresses", ())))
+
+
+def read_fixed_address(folder: Path, row: dict) -> FixedAddress:
+    try:
+        return FixedAddress(row["in"], int(row["address"], 16), row["reason"])
+    except (KeyError, TypeError, ValueError):
+        raise UserError(f'{folder / DESCRIPTION}: "fixed_addresses" has {json.dumps(row)}.',
+                        'Each needs "in", "address" and "reason", as in {"in": "code/src/arm9/hens.cpp", '
+                        '"address": "0x02123456", "reason": "A color."}.') from None
 
 
 def find_sources(mod: str, folder: Path) -> list[Source]:

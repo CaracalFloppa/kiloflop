@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from kiloflop.errors import UserError
+from kiloflop.formats.dsd import Module
 from kiloflop.formats.elf import (
     SHF_ALLOC,
     SHF_EXECUTE,
@@ -23,6 +24,7 @@ from kiloflop.formats.elf import (
     Symbol,
     SymbolKind,
 )
+from kiloflop.mods.addresses import check_addresses
 from kiloflop.mods.build import add_arguments, build_mods
 from kiloflop.mods.declarations import read_declarations
 from kiloflop.mods.description import Mod, Source, read_mods
@@ -212,6 +214,55 @@ class BuildTest(ModTest):
                 build_mods(game, parser.parse_args(list(map(str, arguments))))
 
 
+class AddressesTest(ModTest):
+    """The game has `s_eggs` at 0x02000900 and the function `lay` at 0x02000810."""
+
+    def setUp(self):
+        super().setUp()
+        for name, text in (("delinks", "    .text start:0x02000000 end:0x02000a00 kind:code align:32\n"),
+                           ("symbols", "lay kind:function(arm,size=0x20) addr:0x02000810\n"
+                                       "s_eggs kind:data(any) addr:0x02000900\n"), ("relocs", "")):
+            (self.folder / f"{name}.txt").write_text(text)
+        module = Module("main", *(self.folder / f"{name}.txt" for name in ("bin", "delinks", "symbols", "relocs")))
+        self.game = SimpleNamespace(modules=[module], start_function="")
+
+    def check(self, text: str, number: int = 0, header: str = "", **settings) -> None:
+        folder = self.mod("hens", {"arm9/hens.cpp": text}, **settings)
+        (folder / "code/include").mkdir(exist_ok=True)
+        (folder / "code/include/hens.hpp").write_text(header)
+        contents = made(("table",), kind=".data")
+        contents.sections[0].data = number.to_bytes(4, "little")
+        mods = read_mods([folder], set(), set(), None)
+        check_addresses(self.game, mods, {mods[0].sources[0]: contents})
+
+    def test_a_number(self):
+        for arguments, message in ((("int *eggs = (int *)0x02000900;", 0x02000900), "cpp:1: the address 0x02000900 as"),
+                                   (("", 0x02000900), "cpp: table has the number 0x02000900, the address of s_eggs"),
+                                   (("", 0, "#define EGGS 0x2000904"), "hpp:1: the address 0x2000904 as a number")):
+            with self.subTest(message), self.assertRaises(UserError) as failure:
+                self.check(*arguments)
+            found = re.findall(r"^  hens: code/(?:src/arm9|include)/hens\.(.*)$", str(failure.exception), re.M)
+            self.assertEqual(len(found), 1)
+            self.assertTrue(found[0].startswith(message), found)
+
+    def test_sources_outside_the_mods_folder(self):
+        (self.folder / "shared/arm9").mkdir(parents=True)
+        (self.folder / "shared/arm9/cow.cpp").write_text("int *eggs = (int *)0x02000900;")
+        with self.assertRaisesRegex(UserError, "hens: ../shared/arm9/cow.cpp:1: the address 0x02000900"):
+            self.check("", src="../shared")
+
+    def test_no_address(self):
+        self.check("// 0x02000900\nu16 *screen = (u16 *)0x06000000;", 0x02000904)
+
+    def test_an_exception(self):
+        row = {"in": "code/src/arm9/hens.cpp", "address": "0x02000900", "reason": "A color."}
+        self.check("u32 color = 0x02000900;", 0x02000900, fixed_addresses=[row])
+        with self.assertRaisesRegex(UserError, "table has the number"):
+            self.check("", 0x02000900, fixed_addresses=[row | {"in": "other"}])
+        with self.assertRaisesRegex(UserError, '(?s)"fixed_addresses" has .*Each needs "in", "address" and "reason"'):
+            self.check("", fixed_addresses=[row | {"address": 0x02000900}])
+
+
 class ReplaceTest(ModTest):
     def test_names(self):
         for name, native in (("_ZN7Chicken3layEi", "_ZN7Chicken10lay_nativeEi"), ("_Z4feedv", "_Z11feed_nativev"),
@@ -328,7 +379,7 @@ class MemoryTest(ModTest):
         return program
 
     def with_list(self, *names: str) -> Mod:
-        return Mod("hens", self.folder, "", (), (), "WRAM", self.folder, (), (), names, (), None, ())
+        return Mod("hens", self.folder, "", (), (), "WRAM", self.folder, (), (), names, (), None, (), ())
 
     def test_fast_memory(self):
         contents = made(("lay", ["count"], 100), ("count", (), 20, Binding.LOCAL), ("walk", (), 400))
