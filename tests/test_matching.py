@@ -159,7 +159,7 @@ class RomCase(unittest.TestCase):
 
     def match(self, *arguments: str) -> str:
         """What `kiloflop match` prints."""
-        printed = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        printed = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="\n")
         with contextlib.redirect_stdout(printed), patch("sys.argv", ["kiloflop", "match", *arguments]):
             status = cli.main()
         printed.flush()

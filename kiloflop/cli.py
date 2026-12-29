@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import os
 import sys
 from pathlib import Path
@@ -63,9 +64,17 @@ def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)         # in a log too, messages and errors keep their order
     try:
         run(lambda: options.run(Game.find(), options))
-    except BrokenPipeError:                             # what reads the output has enough of it, such as `head`
+    except OSError as error:
+        if not output_is_closed(error):
+            raise
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())      # Python writes the rest when it ends
         sys.exit(1)
+
+
+def output_is_closed(error: OSError) -> bool:
+    """Whether what reads the output has enough of it, such as `head`. Windows only calls the write invalid."""
+    return isinstance(error, BrokenPipeError) or (
+        os.name == "nt" and error.errno == errno.EINVAL and error.filename is None)
 
 
 def run_setup(game: Game, options: argparse.Namespace) -> None:
