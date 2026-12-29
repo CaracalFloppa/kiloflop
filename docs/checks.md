@@ -69,12 +69,23 @@ Few numbers that look like an address are one. The check takes a number for an a
 it, and
 
 - it is written with all its digits in the project's own code, or
-- it is among the numbers that a function reads, and it is where a function starts, or in a variable, or
+- it is among the numbers that a function reads, and it is where a function starts, in a variable, or the end of a
+  module, or
 - it is in data, and `relocs.txt` says that the ROM has an address there. If the data is new, being where a function or
   variable starts is enough.
 
 It also finds a jump that the linker doesn't know of, and the use of an overlay's name in another overlay that takes its
-place in memory. A number that a function puts together in several instructions is only found in the text.
+place in memory.
+
+These it doesn't see:
+
+- An address that a function puts together itself: a start and a distance, two halves, or one round number such as
+  `0x02100000`, which fits into an instruction. It is found if the text has all its digits.
+- An address in data that doesn't lie on a multiple of four bytes, as in a packed structure.
+- A number in the game's own data that `relocs.txt` should have and doesn't, a number that leads inside a function, and
+  one in new data that leads inside something. Most of these are no addresses. `kiloflop shift` lists the likely ones.
+- Code that is right only because two things lie next to each other, or a certain distance apart.
+- The second CPU's program.
 
 Some addresses are right as numbers, and the check knows them: the hardware's registers, the memory that both CPUs
 share, the second CPU's own, and the starts of the main memory and of the fast memories. For another number that isn't

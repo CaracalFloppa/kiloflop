@@ -88,7 +88,8 @@ class ScriptTest(unittest.TestCase):
         self.assertIn("PROVIDE(hen_eat = hen_feed);", lines)
 
 
-# Two of the game's own sources whose variables have constructors, and a library's between them. Overlays have lists too.
+# Two of the game's own sources whose variables have constructors, and a library's between them. An overlay has a list,
+# too.
 CONSTRUCTORS = """
  ARM9 : ORIGIN = 0x02000000
  OV001 : ORIGIN = AFTER(ARM9)

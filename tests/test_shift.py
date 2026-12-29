@@ -180,21 +180,44 @@ class AddressesTest(ShiftTest):
         self.made("src/farm/hen.o", "lay", words(0xE59F0000, 0xE12FFF1E, 0), numbers_from=8, uses={8: "s_eggs"})
         self.assertEqual(self.found(), ([], []))
 
+    def test_right_behind_the_start_of_a_memory(self):
+        self.write("config/itcm/symbols.txt", "table kind:data(any) addr:0x01ff8000\n")
+        self.made("src/farm/hen.o", "lay", words(0xE59F0000, 0x01FF8004, 0x01FF802B), numbers_from=4)
+        self.assert_found("src/farm/hen.cpp: lay has the number 0x01ff8004, an address inside table.")
+
     def test_a_number_among_the_code(self):
         self.made("src/farm/hen.o", "lay", words(0xE59F0000, 0xE12FFF1E, 0x02000980, 0x02000831), numbers_from=8)
         self.assert_found("src/farm/hen.cpp: lay has the number 0x02000980, the address of s_nests.",
                           "src/farm/hen.cpp: lay has the number 0x02000831, the address of feed.")
 
     def test_a_place_inside_a_variable(self):
-        self.made("src/farm/hen.o", "lay", words(0xE59F0000, 0x02000984), numbers_from=4)
-        self.assert_found("src/farm/hen.cpp: lay has the number 0x02000984, an address inside s_nests.")
+        self.made("src/farm/hen.o", "lay", words(0xE59F0000, 0x02000984, 0x02000985), numbers_from=4)
+        self.assert_found("src/farm/hen.cpp: lay has the number 0x02000984, an address inside s_nests.",
+                          "src/farm/hen.cpp: lay has the number 0x02000985, an address inside s_nests.")
 
     def test_what_is_no_address(self):
-        """The middle of a function, the even address of a Thumb function, the start of a memory, hardware, memory that
-        both CPUs share, a memory's address with settings, and instructions."""
-        self.made("src/farm/hen.o", "lay", words(0x02000980, 0x02000814, 0x02000830, 0x02000000, 0x01FF8000,
-                                                 0x04000000, 0x027FFC00, 0x02000981), numbers_from=4)
+        """The start of a memory, hardware, memory that both CPUs share, a memory's address with settings, and
+        instructions."""
+        self.made("src/farm/hen.o", "lay", words(0x02000980, 0x02000000, 0x01FF8000, 0x04000000, 0x027FFC00,
+                                                 0x0200002B), numbers_from=4)
         self.assertEqual(self.found(), ([], []))
+
+    def test_a_place_inside_a_function(self):
+        """The even address of a Thumb function is one, too."""
+        self.made("src/farm/hen.o", "lay", words(0xE59F0000, 0x02000814, 0x02000830), numbers_from=4)
+        sure, unsure = self.found()
+        self.assertEqual((sure, [re.findall("inside .*", line)[0] for line in unsure]),
+                         ([], ["inside lay", "inside feed"]))
+
+    def test_the_end_of_a_module(self):
+        """Nothing starts there, but it moves as well."""
+        self.made("src/farm/hen.o", "lay", words(0xE59F0000, 0x02000B00), numbers_from=4)
+        self.assert_found("src/farm/hen.cpp: lay has the number 0x02000b00, the end of ov00")
+
+    def test_overlays_in_the_same_place(self):
+        """The name is of the overlay that the code is in."""
+        self.made("src/farm/barn.o", "open_barn", words(0xE59F0000, 0x02000A00), numbers_from=4)
+        self.assert_found("src/farm/barn.cpp: open_barn has the number 0x02000a00, the address of open_barn.")
 
     def test_random_bytes_in_front_of_the_program(self):
         self.write("config/main/symbols.txt", "halt kind:function(arm,size=0x10) addr:0x02000100\n"
@@ -209,7 +232,9 @@ class AddressesTest(ShiftTest):
         self.assertEqual([re.findall(r"0x\w+", line)[0] for line in (*sure, *unsure)], ["0x02000831", "0x02000810"])
         self.assertIn("take the line from:0x02000904 out of relocs.txt", sure[0])
         self.made("src/farm/cow.o", "s_new", words(0x02000810, 0x02000984), kind=".data")
-        self.assertIn("src/farm/cow.o: s_new has the number 0x02000810", "".join(self.found()[0]))
+        sure, unsure = self.found()
+        self.assertIn("src/farm/cow.o: s_new has the number 0x02000810", "".join(sure))
+        self.assertIn("src/farm/cow.o: s_new has the number 0x02000984", "".join(unsure))
 
     def test_a_name_that_is_a_number(self):
         """As `.set s_nests, 0x02000980` in an assembly file makes one."""
@@ -225,6 +250,12 @@ class AddressesTest(ShiftTest):
         self.made("src/farm/hen.o", "feed", struct.pack("<4H", 0xF7FF, 0xFFEE, 0x4770, 0x46C0), mark="$t")
         self.assert_found("src/farm/hen.cpp: feed jumps -0x20 bytes from offset 0x0")
 
+    def test_a_jump_from_arm_to_thumb_and_back(self):
+        self.made("src/farm/hen.o", "lay", words(0xFA000006, 0xE12FFF1E))
+        self.assert_found("src/farm/hen.cpp: lay jumps +0x20 bytes from offset 0x0")
+        self.made("src/farm/hen.o", "feed", struct.pack("<4H", 0xF7FF, 0xEFEE, 0x4770, 0x46C0), mark="$t")
+        self.assert_found("src/farm/hen.cpp: feed jumps -0x20 bytes from offset 0x0")
+
     def test_an_overlay_that_uses_another_in_the_same_place(self):
         self.made("src/farm/coop.o", "open_coop", words(0xE12FFF1E, 0), uses={4: "open_barn"})
         self.made("src/farm/barn.o", "open_barn", words(0xE12FFF1E, 0), uses={4: "s_eggs"})
@@ -232,9 +263,18 @@ class AddressesTest(ShiftTest):
 
     def test_the_text_of_a_source(self):
         self.write("src/farm/hen.cpp", "// 0x02000980\nint *nests = (int *)0x2000980;\nu32 main = 0x02000000;\n"
-                   "u32 video = 0x06000000, color = 0x02FF00FF, shared = 0x027FFC00;\n")
+                   "u32 video = 0x06000000, color = 0x02FF00FF, shared = 0x027FFC00, bits = 0x1FFFFFF;\n")
         self.made("src/farm/hen.o", "lay", words(0xE59F0000, 0x02000980), numbers_from=4)       # says the same again
         self.assert_found("src/farm/hen.cpp:2: the address 0x2000980 as a number.")
+
+    def test_an_exception_for_a_source_is_not_for_a_library(self):
+        self.write("kiloflop.toml", FILES["kiloflop.toml"] + '[[checks.fixed_address]]\nin = "src/farm/hen.cpp"\n'
+                   'address = 0x02000984\nreason = "The hash that hens lay by."\n')
+        self.write("src/farm/hen.cpp", "u32 hash = 0x02000984;\n")
+        self.made("src/farm/hen.o", "lay", words(0xE59F0000, 0x02000984), numbers_from=4)
+        self.assert_found()
+        self.made("src/lib/start.o", "Entry", words(0xE59F0000, 0x02000984), numbers_from=4)
+        self.assert_found("src/lib/start.c: Entry has the number 0x02000984, an address inside s_nests.")
 
     def test_without_a_rom(self):
         """Then nothing is linked, but the sources are there."""
@@ -262,6 +302,8 @@ class AddressesTest(ShiftTest):
 
 
 class CommandTest(ShiftTest):
+    stays = False                       # whether the made-up linker leaves the main program in its place
+
     def test_the_room(self):
         script = SCRIPT.replace("        cow.o(.data)\n", "".join(f"        cow{n}.o(.data)\n" for n in range(1, 10)))
         lines = leave_room(script, "start.o").splitlines()
@@ -269,6 +311,14 @@ class CommandTest(ShiftTest):
                  if ". + " in line]
         self.assertEqual(added, [(f"{FIRST};", "hen.o(.text)"), (f"{FIRST};", "hen.o(.data)"),
                                  (f"{FURTHER};", f"cow{EVERY}.o(.data)"), (f"{FURTHER};", "coop.o(.text)")])
+
+    def test_a_fast_memory_that_is_almost_full(self):
+        script = SCRIPT.replace("ARM9_", "ITCM_")
+        self.assertIn(f". + {FIRST};", leave_room(script, "start.o"))
+        self.assertNotIn(f". + {FIRST};", leave_room(script, "start.o", ("ITCM",)))
+        marks = {"ITCM_TEXT_START": 0x01FF8000, "ITCM_BSS_END": 0x01FFFF00}
+        self.assertEqual(command.full_memories(marks), ("ITCM",))
+        self.assertEqual(command.full_memories(marks | {"ITCM_BSS_END": 0x01FF9000}), ())
 
     def test_the_original_to_compare_with(self):
         """Its overlays get zeros behind them: over their own .bss, and on until something else can be there."""
@@ -304,7 +354,7 @@ class CommandTest(ShiftTest):
         def link(game: Game, folder: Path) -> None:
             self.assertIn(f". = . + {FIRST};", (folder / "arm9.lcf").read_text())
             self.assertTrue(all(Path(path).is_file() for path in (folder / "objects.txt").read_text().splitlines()))
-            self.program(folder, 0x02000890, coop, 0x02000B00, 0x02000C00)
+            self.program(folder, 0x02000810 if self.stays else 0x02000890, coop, 0x02000B00, 0x02000C00)
 
         rom = small_rom((0x02000A00, b"coop", 0), (0x02000A00, b"barn", 0))
         output = io.StringIO()
@@ -324,7 +374,7 @@ class CommandTest(ShiftTest):
         self.assertRegex(output, r"ov001 +1 functions and variables moved, by 256 to 256 bytes\n")
         self.assertIn("The game has 256 bytes less memory to work with\n", output)
         self.assertIn("\nbuild/shift/farm-shifted.nds\nbuild/shift/farm-original.nds, to compare it with\n", output)
-        self.assertIn("No address is written as a number", output)
+        self.assertIn("No address was found that is written as a number", output)
 
     def test_it_fails_after_the_rom_when_an_address_stays(self):
         self.made("src/farm/cow.o", "milk", words(0xE59F0000, 0x02000980), numbers_from=4)
@@ -335,6 +385,11 @@ class CommandTest(ShiftTest):
     def test_modules_in_the_same_place(self):
         with self.assertRaisesRegex(UserError, "ARM9 and OV000 lie in the same place"):
             self.shift(coop=0x02000900)
+
+    def test_a_module_that_stays(self):
+        self.stays = True
+        with self.assertRaisesRegex(UserError, "Nothing in main moved"):
+            self.shift()
 
     def test_a_game_that_is_not_built(self):
         with self.assertRaisesRegex(UserError, "Run `ninja` there first"):

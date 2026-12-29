@@ -41,8 +41,8 @@ from kiloflop.formats.elf import ObjectFile, SymbolKind
 from kiloflop.game import Game
 
 # Bytes in front of the first piece of a kind, and of every eighth further one. Overlays only get the small ones, for
-# they come after the main program and move with it.
-FIRST, FURTHER, EVERY = 256, 32, 8
+# they come after the main program and move with it. So does a fast memory with less than `ENOUGH` bytes left.
+FIRST, FURTHER, EVERY, ENOUGH = 256, 32, 8, 2048
 CODE, DATA = (".text", ".init"), (".rodata", ".data", ".bss")       # not .ctor, a list that has to stay in one piece
 FAST_MEMORIES = {"ITCM": 0x8000, "DTCM": 0x4000}                    # and their sizes
 START_OF_FREE_MEMORY = "SDK_MAIN_ARENA_LO"                          # as NitroSDK calls it: see build/script.py
@@ -70,11 +70,12 @@ def shift(game: Game) -> None:
     (folder / "objects.txt").write_text("".join(f"{path.as_posix()}\n" for path in objects), encoding="utf-8",
                                         newline="\n")
     script = (built / "arm9.lcf").read_text(encoding="utf-8")
-    (folder / "arm9.lcf").write_text(leave_room(script, start_object(game, script, objects)), encoding="utf-8",
-                                     newline="\n")
+    before = ObjectFile.read(built / "game.elf")
+    script = leave_room(script, start_object(game, script, objects), full_memories(marks_of(before)))
+    (folder / "arm9.lcf").write_text(script, encoding="utf-8", newline="\n")
     link(game, folder)
 
-    before, after = (ObjectFile.read(each / "game.elf") for each in (built, folder))
+    after = ObjectFile.read(folder / "game.elf")
     for line in describe(game, before, after):
         print(line)
     write_rom_config(game, folder, game.build / "arm7" / "arm7.bin")
@@ -84,16 +85,15 @@ def shift(game: Game) -> None:
     copy.write_bytes(with_longer_files(game.read_rom(), rom.read_bytes(), marks_of(before)[START_OF_FREE_MEMORY]))
     print(f"{rom.relative_to(game.root).as_posix()}\n{copy.relative_to(game.root).as_posix()}, to compare it with")
     if unsure:
-        print("\nThese may be addresses, and then they are wrong now. relocs.txt doesn't have them, so they are most "
-              "likely other numbers:")
+        print("\nThese may be addresses, and then they are wrong now. Most such numbers are something else:")
         for each in unsure:
             print(f"  {line_about(each)}")
     if wrong:
         raise UserError("These still lead to where something was:\n"
                         + "\n".join(f"  {line_about(each)}" for each in wrong),
                         "Correct them: the ROM is there, but it can't work. `ninja check` finds them as well.")
-    print("\nNo address is written as a number. Now play both ROMs: Kiloflop's docs/mods.md says how to compare "
-          "them.")
+    print("\nNo address was found that is written as a number. Now play both ROMs: Kiloflop's docs/mods.md says how to "
+          "compare them.")
 
 
 # ---------------------------------------------------------------------------------------------------- the linker script
@@ -109,7 +109,17 @@ def start_object(game: Game, script: str, objects: list[Path]) -> str:
                     "Run `ninja` again.")
 
 
-def leave_room(script: str, start: str) -> str:
+def full_memories(marks: dict[str, int]) -> tuple[str, ...]:
+    found = []
+    for name, size in FAST_MEMORIES.items():
+        if f"{name}_TEXT_START" in marks:
+            start, end = extent(name, marks)
+            if size - (end - start) < ENOUGH:
+                found.append(name)
+    return tuple(found)
+
+
+def leave_room(script: str, start: str, full: tuple[str, ...] = ()) -> str:
     """The linker script, with room in front of the pieces. In the main program, that begins after the code of the
     object `start` and what Nintendo's start-up code has right behind it."""
     lines, part, count, reached = [], "", 0, False
@@ -121,7 +131,7 @@ def leave_room(script: str, start: str) -> str:
             stays = piece[1] == start or not reached
             if piece[2] in (*CODE, *DATA) and not (part == "ARM9_TEXT" and stays):
                 if not count or piece[2] in DATA and count % EVERY == 0:
-                    is_small = count or part.startswith("OV")
+                    is_small = count or part.startswith(("OV", *full))
                     lines.append(f"        . = . + {FURTHER if is_small else FIRST};")
                 count += 1
         lines.append(line)
@@ -141,6 +151,9 @@ def describe(game: Game, before: ObjectFile, after: ObjectFile) -> list[str]:
             stay = f", {len(moved) - len(distances):,} stay in their place" if len(distances) < len(moved) else ""
             lines.append(f"{module.name:<6}{len(distances):>7,} functions and variables moved, by {min(distances):,} "
                          f"to {max(distances):,} bytes{stay}")
+        elif moved:
+            raise UserError(f"Nothing in {module.name} moved.",
+                            "This is a fault in Kiloflop's linker script. Please report it.")
         else:
             lines.append(f"{module.name:<6}      0 functions and variables: it has none")
     taken = new[START_OF_FREE_MEMORY] - old[START_OF_FREE_MEMORY]
