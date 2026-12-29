@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from kiloflop.errors import UserError
@@ -63,6 +64,15 @@ def metrowerks_command(program: Path) -> list[Path]:
     if os.name == "nt":
         return [program]
     return [program.parents[3] / "wibo", program]       # the program is toolchain/mwccarm/2.0/sp1p5/mwccarm.exe
+
+
+def run_checker(command: list[str | Path], folder: Path | None = None) -> subprocess.CompletedProcess:
+    """Run GCC, GNU ld or one of clang's tools for a step that writes down what they find. If one was stopped, as Linux
+    does when the memory is full, that says nothing about the game. So the step ends here, and ninja runs it again."""
+    result = subprocess.run(command, cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode < 0 or "signal terminated program" in result.stderr:       # the second is GCC about its parts
+        sys.exit(f"{Path(command[0]).name} was stopped before it was done. Is the memory full? Try it again.")
+    return result
 
 
 def installed(program: Path) -> Path:

@@ -7,12 +7,12 @@ from __future__ import annotations
 import argparse
 import re
 import shlex
-import subprocess
 from pathlib import Path
 
 from kiloflop.build.compile import write_header_list
 from kiloflop.errors import run
 from kiloflop.gcc.version import GCC, missing_gcc
+from kiloflop.tools import run_checker
 
 TARGET = ["-mcpu=arm946e-s", "-marm", "-mfloat-abi=soft"]
 # How the original compiler always is, and GCC is not. The game's code uses neither exceptions nor run-time types.
@@ -66,8 +66,7 @@ def compile_with_gcc(source: Path, target: Path, flags: list[str]) -> str:
     """Compile, and list the headers for ninja. Returns GCC's errors, if any."""
     headers = target.with_suffix(".d")
     headers.unlink(missing_ok=True)
-    result = subprocess.run([GCC, *flags, "-MD", "-MF", headers, "-c", source, "-o", target], capture_output=True,
-                            text=True, encoding="utf-8", errors="replace")
+    result = run_checker([GCC, *flags, "-MD", "-MF", headers, "-c", source, "-o", target])
     if not headers.exists():            # one is missing. ninja gets its name, and runs this again until it is there
         missing = re.findall(r"error: (\S+): No such file", result.stderr)
         write_header_list(headers, target, [source.as_posix(), *missing])

@@ -9,7 +9,6 @@ import argparse
 import os
 import re
 import shlex
-import subprocess
 from pathlib import Path
 
 import clang_tidy
@@ -21,6 +20,7 @@ from kiloflop.checks.tree import Tree
 from kiloflop.errors import UserError, run
 from kiloflop.files import write_if_changed
 from kiloflop.gcc.compile import language_flags
+from kiloflop.tools import run_checker
 
 CLANG_ONLY = ["--target=armv5te-none-eabi", "-mcpu=arm946e-s", "-mfloat-abi=soft", "-w"]
 CLANG_ONLY_CPP = ["-fdelayed-template-parsing"]         # no complaints about templates that nobody uses
@@ -60,8 +60,8 @@ def main() -> None:
     options = arguments.parse_args()
     flags = shlex.split(options.flags.read_text(encoding="utf-8"))
     # -H lists the headers it reads, for ninja.
-    result = subprocess.run([clang_tidy.get_executable("clang-tidy"), "--quiet", "--header-filter=.*", options.source,
-                             "--", *flags, "-H"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = run_checker([clang_tidy.get_executable("clang-tidy"), "--quiet", "--header-filter=.*", options.source,
+                          "--", *flags, "-H"])
     found = re.findall(r"^(\S.*?):(\d+):\d+: (?:warning|error): (.*)$", result.stdout, re.M)
     if result.returncode and not found:
         found = [(options.source.as_posix(), 1, " ".join((result.stderr or result.stdout).split()))]

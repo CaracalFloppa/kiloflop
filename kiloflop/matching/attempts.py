@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import signal
+import sys
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
@@ -22,6 +23,7 @@ from kiloflop.matching.trial import Trial, Wanted
 
 BATCH = 16                              # forms, before the search looks at what it has
 SHOWN = 10
+STOPPED = 130                           # how a program that Ctrl-C ended tells a shell so
 BEST = "build/match"                    # where `try` leaves the best form
 # What to do about each kind. docs/matching.md has more on each.
 ADVICE = {
@@ -92,7 +94,7 @@ def try_forms(game: Game, source: Path, function: str, file: Path | None, move_l
         print(f"{most} of {forms.count} forms of {wanted.name}")
     else:
         print(f"All {sum(1 for _ in forms.all())} forms of {wanted.name}")
-    scores: dict = {}
+    scores, stopped = {}, False
     with prepared(rom, name, wanted) as trial, ProcessPoolExecutor(jobs, initializer=start, initargs=(trial,)) as pool:
         try:
             for group, results in search(forms, most, BATCH):
@@ -105,7 +107,10 @@ def try_forms(game: Game, source: Path, function: str, file: Path | None, move_l
         except KeyboardInterrupt:
             pool.shutdown(cancel_futures=True)
             print(f"Stopped after {len(scores)}.")
+            stopped = True
     report(game, name, wanted, forms, scores, whole if keep else None)
+    if stopped:
+        sys.exit(STOPPED)
 
 
 def start(trial: Trial) -> None:

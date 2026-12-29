@@ -86,7 +86,7 @@ void Chicken::lay(@{int@|s16@|u32@} count)
 only registers differ, `--locals` alone is often enough. It moves the locals' declarations and keeps the statements as
 they are, so the function always does the same. With more forms than `--most`, the search goes on from the best ones.
 The nearest form is in `build/match/`, and with `--keep` one that matches goes right into the source. Ctrl-C ends the
-search, and it still lists what it has found.
+search. It still lists what it has found, but the command counts as failed.
 
 A form that matches can still be one that nobody would write. If it looks odd, look for the natural one that it stands
 for: often an inline function, an enum or a member of another class.

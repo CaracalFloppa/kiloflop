@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import argparse
 import shutil
-import subprocess
 from pathlib import Path
 
 from kiloflop.errors import run
 from kiloflop.files import write_if_changed
+from kiloflop.tools import run_checker
 
 GCC = "arm-none-eabi-g++"
 LINKER = "arm-none-eabi-ld"
@@ -36,7 +36,7 @@ def missing_for(version: str) -> str:
 def installed_version() -> str:
     if not shutil.which(GCC) or not shutil.which(LINKER):
         return ""
-    return subprocess.run([GCC, "-dumpfullversion"], capture_output=True, text=True).stdout.strip()
+    return run_checker([GCC, "-dumpfullversion"]).stdout.strip()
 
 
 def main() -> None:

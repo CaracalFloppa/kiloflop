@@ -10,7 +10,6 @@ import argparse
 import json
 import re
 import shutil
-import subprocess
 from collections import defaultdict
 from pathlib import Path
 
@@ -23,6 +22,7 @@ from kiloflop.gcc.compile import TARGET
 from kiloflop.gcc.objects import write_for_gnu
 from kiloflop.gcc.script import FAST_MEMORIES, OwnObject, own_object, translate
 from kiloflop.gcc.version import GCC, LINKER, missing_gcc
+from kiloflop.tools import run_checker
 
 FLAGS = ["-nostdlib", "--gc-sections", "--use-blx", "--no-demangle",
          "--no-check-sections",         # overlays are at the same addresses
@@ -165,7 +165,7 @@ def stop_on_errors(folder: Path, sources: list[str]) -> None:
 
 
 def run_gnu(command: list[str]) -> None:
-    result = subprocess.run(command, capture_output=True, text=True, errors="replace")
+    result = run_checker(command)
     if result.returncode:
         missing = sorted(set(re.findall(r"undefined reference to `(.+?)'", result.stderr)))
         raise UserError("The GCC build does not link: nothing defines\n  " + "\n  ".join(missing) if missing

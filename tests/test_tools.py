@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import os
+import signal
+import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from ninja import BIN_DIR
+
 from kiloflop.build.compile import assemble
 from kiloflop.errors import UserError
-from kiloflop.tools import run_metrowerks, run_program, write_object_list
+from kiloflop.tools import run_checker, run_metrowerks, run_program, write_object_list
 
 FAILS = """#!/bin/sh
 echo "[INFO ] Loading ROM" >&2
@@ -37,6 +42,25 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(str(failure.exception), "`dsd rom build` failed: the file 'arm7.bin' was not found\n"
                                                  f"All that it printed is in {log}.")
         self.assertIn("0: ds_rom::io::read_file", log.read_text())
+
+    @unittest.skipIf(os.name == "nt", "Windows has no signals")
+    def test_a_checker_that_was_stopped_has_found_nothing(self):
+        self.assertEqual(run_checker(["sh", "-c", "exit 1"]).returncode, 1)
+        for script in ("kill -9 $$", "echo 'fatal error: Killed signal terminated program cc1plus' >&2; exit 1"):
+            with self.subTest(script), self.assertRaisesRegex(SystemExit, "^sh was stopped before it was done"):
+                run_checker(["sh", "-c", script])
+
+    @unittest.skipIf(os.name == "nt", "Windows has no signals")
+    def test_a_build_that_was_stopped_has_failed(self):
+        """ninja 1.13.0 ended without an error when it got a signal."""
+        (self.folder / "build.ninja").write_text("rule wait\n  command = touch started; sleep 5\nbuild egg: wait\n")
+        for sent in (signal.SIGINT, signal.SIGTERM):
+            build = subprocess.Popen([Path(BIN_DIR, "ninja")], cwd=self.folder, stdout=subprocess.DEVNULL)
+            while not (self.folder / "started").exists():
+                time.sleep(0.01)
+            build.send_signal(sent)
+            self.assertNotEqual(build.wait(10), 0)
+            (self.folder / "started").unlink()
 
     def test_the_linkers_list(self):
         write_object_list(self.folder / "objects.txt", ["packs/0.o", "/my farm/hen.o"])
