@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from kiloflop.build.compile import write_header_list
 from kiloflop.errors import UserError
 from kiloflop.game import CompileRule, Game, settings_for
-from kiloflop.graph import NinjaFile, add_gcc, check_count_only, step_code
+from kiloflop.graph import NinjaFile, add_gcc, check_count_only, quote, step_code
 
 GAME = """
 [game]
@@ -33,6 +33,16 @@ irq_stack_size = 0x400
 system_stack_size = 0
 """
 
+# Stands in for the compiler. A program and not a line for the shell: on Windows ninja starts its commands without one.
+COMPILE = """
+import shutil
+from pathlib import Path
+shutil.copy("listed.d", "file.d")
+Path("file.o").touch()
+with open("log", "a") as log:
+    log.write("run\\n")
+"""
+
 
 class HeaderTest(unittest.TestCase):
     def test_a_changed_header_compiles_its_source_again(self):
@@ -43,9 +53,9 @@ class HeaderTest(unittest.TestCase):
             for path in (header, folder / "file.c"):
                 path.write_text("")
             write_header_list(folder / "listed.d", Path("file.o"), [header.as_posix()])
+            (folder / "compile.py").write_text(COMPILE)
             ninja = NinjaFile()
-            ninja.rule("compile", ["cp listed.d file.d && touch file.o && echo run >> log"], "Compile",
-                       depfile="file.d", deps="gcc")
+            ninja.rule("compile", [quote(sys.executable), "compile.py"], "Compile", depfile="file.d", deps="gcc")
             ninja.edge(["file.o"], "compile", ["file.c"])
             (folder / "build.ninja").write_text("\n".join(ninja.lines) + "\n")
 
