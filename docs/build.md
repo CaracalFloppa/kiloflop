@@ -169,6 +169,8 @@ These outputs may be relied on:
 | `build/link/build/*.bin` | Each module |
 | `build/progress/report.json` | objdiff's comparison of every function, after `ninja progress` |
 | `build/compare.stamp` | Is newer than `game.elf` when every module matches |
+| `build/shift/link/` | The same files as in `build/link/`, for the game that `kiloflop shift` moved |
+| `build/shift/<game>-shifted.nds`, `<game>-original.nds` | That game, and the original to [compare it with](mods.md#when-the-game-moves) |
 | `build/check/<name>.json` | The result of a check and all it found |
 
 To stop with a message, raise `UserError(problem, fix)`: what is wrong and where, then what to do.

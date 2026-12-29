@@ -136,6 +136,16 @@ count_only = ["gcc", "lint"]                    # checks that say how many probl
 | `data_formats` | A package of the game's own: [data.md](data.md) has the smallest one |
 | `count_only` | Checks to work towards, while there is much left to do. It can't have `modules`, `symbols`, `source` and `names`, which say whether the code is the game's |
 
+A number that the [`addresses`](checks.md#addresses) check wrongly takes for an address, or an address that has to be a
+number, has a table of its own. The check says when one is no longer needed.
+
+```toml
+[[checks.fixed_address]]
+in = "hash_name"                        # the function, variable or file that the check names
+address = 0x02123456
+reason = "A constant of the hash, which happens to be in the range of addresses."
+```
+
 A check with nothing to go by is skipped: `format` without a `.clang-format`, `lint` without a `.clang-tidy`, `data`
 without `data_formats`, `names` without `names` and `words`.
 
@@ -177,9 +187,10 @@ only one version has is in the `delinks.txt` of that one.
 | Command | What it does |
 | --- | --- |
 | `ninja rev1` | Builds this version and compares it with its ROM. A plain `ninja` builds the first version, and nothing of the others |
-| `ninja rev1-check` | The checks whose answer depends on the version: `modules` and `symbols` |
+| `ninja rev1-check` | The checks whose answer depends on the version: `modules`, `symbols` and `addresses` |
 | `ninja rev1-rom`, `ninja rev1-progress` | As `ninja rom` and `ninja progress`, in `build/rev1/` |
 | `kiloflop diff --version rev1 FILE [FUNCTION]` | Compares with this version |
+| `kiloflop shift --version rev1` | Moves this version's code and data |
 | `kiloflop setup PATH` | Takes a dump of any version, and knows by its SHA-1 which one it is |
 
 Nobody needs the ROM of every version. Without one, `ninja rev1` says that it is missing, and all else works.

@@ -42,8 +42,14 @@ is itself broken. Counted means that it found problems which the game's config o
 quietly looks at nothing is worse than none.
 
 **An exception to a check stands in the code it is about, with its reason.** A list of exceptions in another file
-outlives them. The `names` check is the one that has such lists, in the game's own settings: a word can be right in
-hundreds of places, or in a file that holds no code.
+outlives them. Two checks have such lists, in the game's own settings. For `names`, a word can be right in hundreds of
+places, or in a file that holds no code. `addresses` finds numbers in compiled code, also in that of libraries, where
+nobody can write a comment. So it says when an exception is for nothing any more.
+
+**Everything can move.** A decompilation is there to be changed, and a change moves what comes after it. So the code has
+to say `s_eggs` and never `0x02123456`, and a number in that place is as wrong as a wrong byte: the `addresses` check
+fails. What it looks for can't be complete, so `kiloflop shift` moves the whole game at once, and somebody can play
+that.
 
 **Nothing generated is committed.** What a program can write again is written to `build/`, and published from there if
 people should see it. A generated file in git conflicts in every merge, and tells nobody anything new.

@@ -25,7 +25,7 @@ GAME_FILE = "kiloflop.toml"
 LIBRARIES_FILE = "libraries.toml"
 OF_EACH_VERSION = ("title", "rom", "rom_sha1", "dsd_config")     # what a [[version]] has in the place of [game]'s
 # Folders in build/ and names for `ninja` that a version can't have.
-TAKEN_NAMES = ("arm7", "check", "context", "gcc", "link", "lint", "obj", "objdiff", "plan", "progress", "rom")
+TAKEN_NAMES = ("arm7", "check", "context", "gcc", "link", "lint", "obj", "objdiff", "plan", "progress", "rom", "shift")
 
 
 @dataclass(frozen=True)
@@ -97,6 +97,14 @@ class StartupSection:
 
 
 @dataclass(frozen=True)
+class FixedAddress:
+    """A number that the `addresses` check takes for an address, and that is right as it is."""
+    place: str                          # the function, variable or file that has it
+    address: int
+    reason: str
+
+
+@dataclass(frozen=True)
 class CheckSettings:
     """What `ninja check` needs to know about the game: see checks/."""
     own_code: tuple[str, ...]           # patterns for the sources and headers the project wrote itself
@@ -104,6 +112,7 @@ class CheckSettings:
     words: Path | None                  # words that must not come back
     data_formats: Path | None           # the Python package that reads and writes the game's data files
     count_only: tuple[str, ...]         # the checks that never fail
+    fixed_addresses: tuple[FixedAddress, ...]
 
 
 @dataclass(frozen=True)
@@ -200,7 +209,9 @@ class Game:
                 checks=CheckSettings(tuple(checks.get("own_code", ("src/*",))),
                                      *(root / checks[key] if key in checks else None
                                        for key in ("names", "words", "data_formats")),
-                                     count_only=tuple(checks.get("count_only", ()))),
+                                     count_only=tuple(checks.get("count_only", ())),
+                                     fixed_addresses=tuple(FixedAddress(row["in"], row["address"], row["reason"])
+                                                           for row in checks.get("fixed_address", ()))),
                 gcc_fast_copy=settings.get("gcc", {}).get("fast_copy", True),
                 memory_for_mods=settings.get("mods", {}).get("memory_to_spare"),
                 version=version, other_versions=other_versions)

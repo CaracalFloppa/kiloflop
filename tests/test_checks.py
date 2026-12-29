@@ -115,15 +115,13 @@ class ChecksTest(unittest.TestCase):
         self.assert_source("int age = ((u8 *)hen)[12];", "by its offset")
         self.assert_source("((void (*)(int))hen_feed)(3);", "through a cast")
         self.assert_source("    age = age;", "does nothing")
-        self.assert_source("int *eggs = (int *)0x02123456;", "the address 0x02123456")
         self.assert_source("/* FAKEMATCH: the volatile */", "FAKEMATCH")
 
     def test_what_only_looks_forced(self):
         self.write("src/farm/hen.cpp", "\n".join([
-            "/* asm, and the address 0x02123456 */", 'const char *text = "asm 0x02123456";',
-            "u32 vram = 0x06000000;", "char *next = text + 1;", "int twice = age * 12;",
+            "/* asm */", 'const char *text = "asm";', "char *next = text + 1;", "int twice = age * 12;",
             "age = age; // source-ok: the original has it too",
-            "/* source-ok: the start-up code\n * has to know it */", "int *start = (int *)0x02000400;"]))
+            "/* source-ok: the original\n * is assembly here */", "asm void nop();"]))
         self.assertEqual(self.problems(source), [])
 
     def test_a_source_that_is_not_in_the_game(self):

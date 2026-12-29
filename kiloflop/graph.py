@@ -18,12 +18,14 @@ Each step is a file in kiloflop/build. More branches start from the same sources
     editor   write the project files of objdiff and of clangd,    objdiff.json, compile_commands.json
              which a code editor uses: kiloflop/editor            (`ninja` keeps them up to date)
     gcc      build the game with GCC instead: kiloflop/gcc        `ninja gcc`
-    check    answer ten questions about the game, from its bytes  `ninja check`
-             to the links in its documents: kiloflop/checks
+    check    answer eleven questions about the game, from its     `ninja check`
+             bytes to the links in its documents: kiloflop/checks
     progress count what matches: kiloflop/progress.py             `ninja progress`
 
 A game with further versions (`[[version]]` in its config) has place to compare once more for each, in `build/VERSION/`:
 `ninja VERSION`. With them come rom, progress, and those checks whose answer is another one for each version.
+
+`kiloflop mod` and `kiloflop shift` link once more, from the objects that these steps left: kiloflop/mods and shift.py.
 
 Nothing here runs ninja itself. objdiff and `kiloflop diff` build one source without it: build/one_source.py.
 
@@ -372,7 +374,7 @@ def add_checks(ninja: NinjaFile, game: Game, config: list[str], made_by: dict[st
     ninja.rule("check", [*step("checks/run", game), "$check $out"], "Check $check", depfile=f"{build}/check/$check.d",
                deps="gcc")
     for check in checks:
-        inputs = [path for name in check.after for path in made_by[name]]
+        inputs = [path for name in check.after for path in made_by[name] if game.has_rom or name != "link"]
         rom = [unpacked_config(game)] if check.needs_rom else []
         if rom and not game.has_rom:
             inputs = rom = []                           # the check only says that it needs the ROM

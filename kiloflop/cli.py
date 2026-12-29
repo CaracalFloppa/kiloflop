@@ -16,6 +16,7 @@ from kiloflop.mods.build import add_arguments, build_mods
 from kiloflop.rename import rename
 from kiloflop.setup.run import next_step, setup
 from kiloflop.setup.sources import record_library_file
+from kiloflop.shift import shift
 
 
 def main() -> None:
@@ -42,6 +43,12 @@ def main() -> None:
     command = commands.add_parser("mod", help="build the game with your own changes, from a folder of its own")
     add_arguments(command)
     command.set_defaults(run=build_mods)
+
+    command = commands.add_parser("shift", help="build a ROM in which all code and data lie elsewhere, to see that "
+                                                "nothing counts on their old addresses")
+    command.add_argument("--version", default="", help="shift this version of the game: a [[version]] in "
+                                                       "kiloflop.toml")
+    command.set_defaults(run=lambda game, options: shift(game.in_version(options.version)))
 
     command = commands.add_parser("fix", help="lay out the code as the `format` check wants it")
     command.add_argument("file", type=Path, nargs="?", help="one file, and not all of the project's own code")

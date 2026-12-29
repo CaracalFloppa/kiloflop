@@ -1,8 +1,8 @@
 """Is the game's own code C++ as its developers could have written it?
 
-A match can be forced: with assembly, with statements that do nothing, or with an address where a name belongs. The
-bytes are right and the source is worth little, and a changed game breaks on the addresses. RULES lists what gives such
-code away. A line that needs one of these says why: `// source-ok: the reason`.
+A match can be forced: with assembly, with a call through a cast, or with statements that do nothing. The bytes are
+right and the source is worth little. RULES lists what gives such code away. A line that needs one of these says why:
+`// source-ok: the reason`.
 """
 from __future__ import annotations
 
@@ -31,11 +31,6 @@ RULES = [(re.compile(pattern, re.M), problem) for pattern, problem in (
 )]
 FAKE_MATCH = re.compile(r"\bFAKEMATCH\b")
 
-# Where the linker puts things: main memory after its first byte, and the fast instruction memory. The rest of the DS's
-# memory has fixed addresses, which a source may use.
-ADDRESS = re.compile(r"\b0x0([0-9A-Fa-f]{7})\b", re.I)
-PLACED_BY_THE_LINKER = ((0x01FF8000, 0x02000000), (0x02000001, 0x023E0000))
-
 
 def check(tree: Tree) -> Report:
     files, problems = tree.own_code(), []
@@ -43,9 +38,6 @@ def check(tree: Tree) -> Report:
         text = tree.read(path)
         lines, code = text.split("\n"), without_comments(text)
         found = [(match, problem) for rule, problem in RULES for match in rule.finditer(code)]
-        found += [(match, f"the address {match[0]}. Use the name of what is there")
-                  for match in ADDRESS.finditer(code)
-                  if any(start <= int(match[1], 16) < end for start, end in PLACED_BY_THE_LINKER)]
         found += [(match, f"marked {match[0]}: it only matches by a trick")
                   for match in FAKE_MATCH.finditer(text)]
         numbered = {(line_of(text, match.end() - len(match[0].lstrip())), problem) for match, problem in found}

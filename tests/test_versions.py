@@ -166,7 +166,7 @@ class VersionsTest(unittest.TestCase):
         self.assertIn("build/rev1/farm-rev1.nds", self.ninja("rev1-rom"))
         self.assertIn("build/rev1/progress/report.json", self.ninja("rev1-progress"))
         checks = set(re.findall(r"checks\.run --version rev1 (\w+)", self.ninja("rev1-check")))
-        self.assertEqual(checks, {"modules", "symbols"})
+        self.assertEqual(checks, {"modules", "symbols", "addresses"})
 
     def test_one_version_has_the_graph_it_always_had(self):
         self.write("kiloflop.toml", GAME)
@@ -264,7 +264,8 @@ class VersionsTest(unittest.TestCase):
                                          capture_output=True, text=True, check=True).stdout
                           for arguments in ((), ("--version", "rev1")))
         self.assertTrue(table.endswith("\n\nNot about rev1: `ninja rev1-check` is.\n"), table)
-        self.assertEqual(further, "modules    passed   build/rev1\nsymbols    passed   build/rev1\n")
+        self.assertEqual(further, "modules    passed   build/rev1\nsymbols    passed   build/rev1\n"
+                                  "addresses  passed   build/rev1\n")
 
 
 if __name__ == "__main__":

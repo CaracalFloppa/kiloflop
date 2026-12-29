@@ -36,7 +36,7 @@ check` runs every check that needs no ROM.
 | Command | What it does |
 | --- | --- |
 | `ninja` | Builds the game and compares it with the ROM |
-| `ninja check` | Ten checks, from the bytes to the documents: [docs/checks.md](docs/checks.md) |
+| `ninja check` | Eleven checks, from the bytes to the documents: [docs/checks.md](docs/checks.md) |
 | `ninja rom` | Packs `build/<game>.nds`, also when you have changed the game on purpose |
 | `ninja gcc` | Builds the game with GCC: [docs/checks.md](docs/checks.md#the-gcc-build) |
 | `ninja progress` | Counts what matches, and writes the files to publish |
@@ -45,6 +45,7 @@ check` runs every check that needs no ROM.
 | `ninja VERSION` | Builds another version of the game, if its config has one: [docs/config.md](docs/config.md#versions) |
 | `kiloflop match COMMAND` | Helps with the work on one function that has no source yet: [docs/matching.md](docs/matching.md) |
 | `kiloflop mod FOLDER... --out BUILD` | Builds the game with your own changes, from folders of their own: [docs/mods.md](docs/mods.md) |
+| `kiloflop shift` | Builds a ROM in which all code and data lie elsewhere, to see that a mod may move them: [docs/mods.md](docs/mods.md#when-the-game-moves) |
 | `kiloflop fix [FILE]` | Lays out the code as the `format` check wants it |
 | `kiloflop rename OLD NEW` | Renames a function, variable or class in the sources, `symbols.txt` and the file of names |
 | `kiloflop setup [ROM]` | Gets what is missing or out of date. Safe to run again at any time |
@@ -100,8 +101,8 @@ and `editor/`, the files for objdiff and code editors.
 
 They use `game.py` and `settings.py` (a game's settings), `tools.py` (running dsd and the compiler), and `formats/`
 (dsd's text files and object files). `cli.py` lists the commands. `setup/__init__.py` names the parts of setup in order,
-the way `graph.py` does for the build, and `diff.py`, `fix.py`, `rename.py` and `progress.py` are the commands of those
-names. `codecs/` reads and writes Nintendo's file formats, for a game's own data tools: see
+the way `graph.py` does for the build, and `diff.py`, `fix.py`, `rename.py`, `shift.py` and `progress.py` are the
+commands of those names. `codecs/` reads and writes Nintendo's file formats, for a game's own data tools: see
 [docs/data.md](docs/data.md).
 
 - [docs/start.md](docs/start.md): how to start on a new game

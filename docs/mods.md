@@ -156,6 +156,63 @@ The game's code moves when something is added in front of it. On a console that 
 parts of it that run in turn come to share a place in the CPU's cache. So each part of the ROM that grows does so by a
 multiple of 2 KB, which leaves such places as they were.
 
+## When the game moves
+
+A mod makes functions longer and adds new ones, so the game's own code and data end up at other addresses. That is safe
+as long as the game never counts on an old one. In a game that passes `ninja check`, this is what you can rely on:
+
+- No function or variable is known by its address in the project's own code.
+- No number that the compiled game reads is the address of a function or variable, as far as the
+  [`addresses`](checks.md#addresses) check can tell: in the libraries and in what has no source yet, too.
+- So code, data and variables may grow in the main program, in the fast memories and in every overlay, while the memory
+  lasts.
+
+Your mod has to do its part. Use the names of the game's variables, with `MOD_SHARES` where one is `static`, and never
+an address that you saw in an emulator. Cheat codes for the original game write to fixed addresses, and stop working:
+only [`--hybrid`](#--hybrid) keeps those.
+
+Whoever works on the decompilation can see it proven:
+
+```
+kiloflop shift
+```
+
+This builds the game once more with everything elsewhere: all functions, data and variables of the main program, the
+fast memories and every overlay. The data moves by different distances, so variables that are far from each other don't
+keep theirs. Only the first bytes of the program stay, up to the end of its start-up code, because the ROM's header says
+where the program starts. The game's folder needs nothing for this but a finished `ninja`, and there is nothing to set
+up.
+
+```
+main    9,906 functions and variables moved, by 256 to 3,392 bytes, 15 stay in their place
+itcm       24 functions and variables moved, by 256 to 256 bytes
+ov002   3,043 functions and variables moved, by 3,424 to 4,064 bytes
+...
+The game has 4,736 bytes less memory to work with, of 214,712 that it can spare
+build/shift/farm-shifted.nds
+build/shift/farm-original.nds, to compare it with
+```
+
+It checks that nothing lies in the place of something else, and lists every address that would now be wrong. If there is
+one, it ends with an error, after it has written the ROM. It also shows numbers in the game's data that happen to be
+where something starts, but that `relocs.txt` doesn't have. Those are no error: most are colors or small numbers side
+by side. Look at each once.
+
+What no program can see in the code can show when you play. Playing alone isn't enough either: a wrong address goes
+unnoticed while its old place happens to hold the right number, such as 0. Kiloflop has no emulator, so this part is
+yours: play both ROMs in one emulator, from the same save and at the same time of its clock, with the same buttons in
+the same frames, and compare the pictures. Most emulators can record the buttons as a movie and play it for the other
+ROM. Go through parts of the game that load different overlays. Both have to show the same in every frame. The first
+picture that differs is close to the mistake.
+
+Take `farm-original.nds` for this, and not your dump. The shifted game's program and overlays are a little longer, so
+they take a little longer to load, and a picture can come a frame later. The game's animations and random numbers then
+go another way, although nothing is wrong. This copy of the original has zeros behind them, where the memory is empty
+anyway, so that loading takes as long in both. If the emulator has a setting for exact timing of the CPU's cache, turn
+it off. A few differences are left that are no wrong address: the same pictures a frame early or late for a while, or
+one frame in which only two or three lines differ, because the game blanked the screen while it was being drawn. A wrong
+address shows in something that stays wrong, or in a crash.
+
 ## `--hybrid`
 
 This keeps every address of the original game. The mods' code is in a block behind the game, and it is compiled with

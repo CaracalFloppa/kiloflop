@@ -1,4 +1,4 @@
-"""`ninja check`: ten questions about the game. CHECKS lists them, and each one is answered in the file of its name.
+"""`ninja check`: eleven questions about the game. CHECKS lists them, and each one is answered in the file of its name.
 
 A check only reads. It gets a `Tree` (tree.py), which gives it the files of the game and keeps a list of those it asked
 for: ninja runs the check again when one of them changes. It returns a `Report`, and there are five results:
@@ -9,12 +9,12 @@ for: ninja runs the check again when one of them changes. It returns a `Report`,
     skipped     it can't be answered here, for this reason. A check that found nothing to look at is one of these
     broken      the check itself stopped with an error. That counts as failed
 
-run.py runs one check and writes its result to `build/check/<name>.json`. report.py prints all ten as a table, every
+run.py runs one check and writes its result to `build/check/<name>.json`. report.py prints all as a table, every
 time, and fails if one failed. To add a check, write its file and add its row here.
 
 An exception to a rule stands in the code it is about, at the end of the line or in a comment above it, with its reason:
 
-    // source-ok: the start-up code has to know this address
+    // source-ok: the original is assembly, too
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class Check:
     name: str                           # its file in this folder, too
     sentence: str                       # what is true when it passes
     subject: str                        # what it looks at, for when there is none
-    after: tuple[str, ...] = ()         # the steps of the build whose results it reads (graph.py)
+    after: tuple[str, ...] = ()         # the steps of the build whose results it reads (graph.py), if they can run
     needs_rom: bool = False
     of_each_version: bool = False       # whether `ninja VERSION-check` has it. The others are about the source
 
@@ -56,6 +56,8 @@ CHECKS = (
           of_each_version=True),
     Check("symbols", "Every name in symbols.txt and every reference in relocs.txt is as in the game.",
           "names in symbols.txt", after=("link", "arm7"), needs_rom=True, of_each_version=True),
+    Check("addresses", "No address of code or data is written as a number, so all of it can move.",
+          "objects, or sources of the project", after=("link",), of_each_version=True),
     Check("gcc", "The game's own code compiles with GCC, and the GCC build links.", OWN_SOURCES,
           after=("gcc",)),
     Check("format", "clang-format would change nothing.", OWN_SOURCES),
