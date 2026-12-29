@@ -66,11 +66,12 @@ difference in the terminal.
 work, into the libraries as well.
 
 **Give things names.** `kiloflop rename func_ov002_02123456 count_eggs`, `kiloflop rename Chicken Hen` for a class, or
-`kiloflop rename Chicken::lay Chicken::lay_egg` for a member. It replaces the word in all the project's own code, so a
-local variable of that name changes too. If it can't be an ordinary word, such as `count_eggs`, it is also replaced in
-documents and tools. Look at `git diff` afterwards. When another class has a `lay` as well, it
-changes nothing and tells you how to rename just the one, in a code editor and then with `--symbols-only`. Run `ninja`
-after it: a name that is in the way of another stops the build.
+`kiloflop rename Chicken::lay Chicken::lay_egg` for a member function. It replaces the word in all the project's own
+code, so a local variable or a field of that name changes too. If it can't be an ordinary word, such as `count_eggs`, it
+is also replaced in documents and tools. Look at `git diff` afterwards. When another class has a function `lay` as well,
+it changes nothing and tells you how to rename just the one, in a code editor and then with `--symbols-only`. It refuses
+a single class's field, too: the editor does that alone. Run `ninja` after it: a name that is in the way of another
+stops the build.
 
 **Show how far it is.** `ninja progress` prints the figures and writes two files to `build/progress/`: `report.json` for
 [decomp.dev](https://decomp.dev), and `progress.svg`, a picture for a README. Publish them from the server that builds

@@ -103,6 +103,7 @@ class SmallGameTest(unittest.TestCase):
                                   ("OS_Tick", "tick", "src/lib/tick.c, which is not the project's own code"),
                                   ("Hen::lay", "Cow::lay", "would move to Cow"),
                                   ("Hen::lay", "Hen::lay eggs", "is not a name"),
+                                  ("Hen::eggs", "Hen::egg_count", "No symbol is called Hen::eggs. If it is a field"),
                                   ("Goat", "Sheep", "Nothing here is called Goat")):
             with self.assertRaisesRegex(UserError, message):
                 self.rename(old, new)

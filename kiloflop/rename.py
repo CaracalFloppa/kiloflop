@@ -2,7 +2,7 @@
 
     kiloflop rename func_ov002_02123456 count_eggs
     kiloflop rename Chicken Hen                         a class: every function of it gets a new name in symbols.txt
-    kiloflop rename Chicken::lay Chicken::lay_egg       a member
+    kiloflop rename Chicken::lay Chicken::lay_egg       a member that symbols.txt has: a function or a static variable
 
 A name has to be the same in the sources, in symbols.txt and in the project's file of names, or the game no longer
 links. The compiler writes C++ names in a form of its own, `_ZN7Chicken3layEv`, where a number says how long the next
@@ -10,6 +10,7 @@ name is. That is what symbols.txt has, and `name_parts` finds the names in it.
 
 In the sources, this replaces a word. It does not know what a word stands for, so it says no to `Chicken::lay` when
 another class has a `lay` as well. A code editor with clangd can rename that one, and `--symbols-only` does the rest.
+A field of a class is in no symbol, so nothing here shows which other classes have one of that name: it says no as well.
 """
 from __future__ import annotations
 
@@ -131,6 +132,12 @@ def check_scope(old: Name, symbols: dict[Module, list[DsdSymbol]], symbols_only:
         return
     scopes = {scope for rows in symbols.values() for symbol in rows for start, end, scope in name_parts(symbol.name)
               if symbol.name[start:end] == old.word}
+    if not scopes:
+        raise UserError(
+            f"No symbol is called {old.scope}::{old.word}. If it is a field, Kiloflop can't tell it from another "
+            f"class's {old.word} in the sources.",
+            "Rename it in a code editor with clangd. A field is in no symbol, so there is nothing else to do.\n"
+            f"If every {old.word} in the project should change, leave out the class: kiloflop rename {old.word} NEW")
     if others := sorted(scopes - {old.scope}):
         having = ", ".join(scope or "code outside a class" for scope in others[:SHOWN])
         raise UserError(
