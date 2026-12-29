@@ -20,10 +20,10 @@ from kiloflop.formats.elf import (
     write_object,
 )
 from kiloflop.gcc.compile import TARGET, gcc_flags, language_flags
-from kiloflop.gcc.link import SWITCH_HELPERS, assemble, check_inline_functions, make_runtime
+from kiloflop.gcc.link import FLAGS, SWITCH_HELPERS, assemble, check_inline_functions, make_runtime, run_gnu
 from kiloflop.gcc.objects import ADDRESS, ARM_BRANCH, ARM_CALL, ARM_JUMP, put_addends_in_place, write_for_gnu
 from kiloflop.gcc.script import OwnObject, translate
-from kiloflop.gcc.version import GCC, missing_version
+from kiloflop.gcc.version import GCC, LINKER, missing_version
 
 CODE = SHF_ALLOC | SHF_EXECUTE
 
@@ -118,6 +118,31 @@ class RuntimeTest(unittest.TestCase):
         # The linker stops at a section that the script has no place for.
         names = {section.name for section in runtime["libgcc_switch.o"].sections}
         self.assertEqual({name for name in names if name.startswith(".debug")}, set())
+
+    @unittest.skipIf(missing_version(), "needs GCC")
+    def test_only_what_a_game_uses_has_to_be_in_its_library(self):
+        self.link_with_library("bool _start(float a, float b) { return a >= b; }", "_fleq")
+        self.link_with_library("float _start(long long eggs) { return eggs; }", "_ll_sto_f")
+        self.link_with_library("float _start(unsigned long long eggs) { return eggs; }", "_ll_uto_f")
+        with self.assertRaisesRegex(UserError, "nothing defines\n  _dleq$"):
+            self.link_with_library("bool _start(double a, double b) { return a >= b; }", "_fleq")
+
+    def link_with_library(self, code: str, *library: str) -> None:
+        """Link one function as a whole game, with a library that has only the functions of these names."""
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            game, others = folder / "game.cpp", folder / "library.cpp"
+            game.write_text(f'extern "C" {code}', encoding="utf-8")
+            others.write_text("".join(f'extern "C" void {each}() {{}}\n' for each in library), encoding="utf-8")
+            for source in (game, others):
+                run_gnu([GCC, *gcc_flags(source.name, ["-lang", "c++"]), "-c", source.as_posix(), "-o",
+                         source.with_suffix(".o").as_posix()])
+            objects = [game.with_suffix(".o"), others.with_suffix(".o"), *make_runtime(folder, False)]
+            own = [OwnObject(path.as_posix(), "ARM9", {}) for path in objects]
+            script = " ARM9 : ORIGIN = 0x02000000\nSECTIONS {\n .arm9 : {\nARM9_TEXT_END = .;\n} > ARM9\n}"
+            (folder / "game.ld").write_text(translate(script, {}, own, [], {}, "_start"), encoding="utf-8")
+            run_gnu([LINKER, *FLAGS, "-T", (folder / "game.ld").as_posix(), *(path.as_posix() for path in objects),
+                     "-o", (folder / "game.elf").as_posix()])
 
 
 # Copies in every way that a call can ask for, and compares with a loop over the bytes. The areas are pages between

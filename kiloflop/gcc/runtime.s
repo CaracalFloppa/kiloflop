@@ -1,11 +1,12 @@
 @ Functions that GCC calls for arithmetic the CPU has no instruction for, made from those of the original compiler's
-@ library. script.py lists the ones that only have another name there. These need their arguments or results moved.
+@ library. script.py lists the ones that only have another name there. These need their arguments or results moved. Each
+@ has a section of its own, so that ld leaves out the ones a game doesn't use: its library may lack what they call.
 
         .syntax unified
         .arm
-        .text
 
 @ int __aeabi_fcmpge(float a, float b): a >= b is b <= a
+        .section .text.__aeabi_fcmpge, "ax", %progbits
         .global __aeabi_fcmpge
         .type __aeabi_fcmpge, %function
 __aeabi_fcmpge:
@@ -15,6 +16,7 @@ __aeabi_fcmpge:
         b       _fleq
 
 @ int __aeabi_dcmpge(double a, double b)
+        .section .text.__aeabi_dcmpge, "ax", %progbits
         .global __aeabi_dcmpge
         .type __aeabi_dcmpge, %function
 __aeabi_dcmpge:
@@ -30,6 +32,7 @@ __aeabi_dcmpge:
 
 @ GCC wants quotient and remainder of a 64-bit division at once: the quotient in r0 and r1, the remainder in r2 and r3.
         .macro  divide_64 name, quotient, remainder
+        .section .text.\name, "ax", %progbits
         .global \name
         .type \name, %function
 \name:

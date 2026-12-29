@@ -23,7 +23,8 @@ ARITHMETIC = {
     "__aeabi_dadd": "_dadd", "__aeabi_dsub": "_dsub", "__aeabi_dmul": "_dmul", "__aeabi_ddiv": "_ddiv",
     "__aeabi_i2f": "_fflt", "__aeabi_ui2f": "_ffltu", "__aeabi_f2iz": "_ffix", "__aeabi_f2uiz": "_ffixu",
     "__aeabi_i2d": "_dflt", "__aeabi_ui2d": "_dfltu", "__aeabi_d2iz": "_dfix", "__aeabi_d2uiz": "_dfixu",
-    "__aeabi_f2d": "_f2d", "__aeabi_d2f": "_d2f", "__aeabi_ul2f": "_ll_uto_f", "__aeabi_d2ulz": "_ll_ufrom_d",
+    "__aeabi_f2d": "_f2d", "__aeabi_d2f": "_d2f",
+    "__aeabi_ul2f": "_ll_uto_f", "__aeabi_l2f": "_ll_sto_f", "__aeabi_d2ulz": "_ll_ufrom_d",
     "__aeabi_fcmpeq": "_feq", "__aeabi_fcmplt": "_fls", "__aeabi_fcmple": "_fleq", "__aeabi_fcmpgt": "_fgr",
     "__aeabi_dcmpeq": "_deq", "__aeabi_dcmplt": "_dls", "__aeabi_dcmple": "_dleq", "__aeabi_dcmpgt": "_dgr",
 }
