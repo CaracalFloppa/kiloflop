@@ -23,6 +23,9 @@ def build_arm7(game: Game, mods: list[Mod], folder: Path) -> Path:
                         "Leave out the sources in arm7/.")
     folder.mkdir(parents=True, exist_ok=True)
     layout = read_layout(game.arm7.layout)
+    if layout.gaps:
+        raise UserError("A part of the second CPU's program has no source yet, so a mod can't change it: the addresses "
+                        "in that part would be wrong.", "Leave out the sources in arm7/.")
     replaced = read_declarations([source for mod in mods for source in mod.second_cpu]).replaced
     objects, found = [], set()
     for path in layout.sources:

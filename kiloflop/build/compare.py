@@ -8,6 +8,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from pathlib import Path
 
+from kiloflop.build.arm7 import read_layout
 from kiloflop.errors import UserError, run
 from kiloflop.formats.dsd import DelinkedFile, DsdSymbol, Module, read_delinks, read_symbols
 from kiloflop.formats.elf import ObjectFile, is_numbered
@@ -168,13 +169,14 @@ def report(comparisons: list[ModuleComparison]) -> str:
 def arm7_difference(game: Game) -> str:
     if not game.arm7:
         return ""
-    built, original = (path.read_bytes() for path in (game.build / "arm7" / "arm7.bin",
-                                                      game.unpacked_rom / "arm7" / "arm7.bin"))
+    built, original = (path.read_bytes() for path in (game.build / "arm7" / "arm7.bin", game.original_arm7))
     if built == original:
         return ""
+    advice = ("\nThe linker leaves out what only a gap calls, unless a `keep` line there names it."
+              if read_layout(game.arm7.layout).gaps else "")
     return (f"The ARM7 program differs from the ROM's: {len(built)} bytes, not {len(original)}, and the first "
             f"difference is at offset 0x{first_difference(built, original):x}.\nIts source is Nintendo's, so check the "
-            f"[arm7] flags in {GAME_FILE} and {game.arm7.layout.relative_to(game.root).as_posix()}.")
+            f"[arm7] flags in {GAME_FILE} and {game.arm7.layout.relative_to(game.root).as_posix()}.{advice}")
 
 
 def first_difference(built: bytes, original: bytes) -> int:

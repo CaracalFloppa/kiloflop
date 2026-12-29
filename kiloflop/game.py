@@ -258,6 +258,10 @@ class Game:
         return Path(os.path.normpath(self.dsd_config.parent / location)).parent
 
     @property
+    def original_arm7(self) -> Path:
+        return self.unpacked_rom / "arm7" / "arm7.bin"
+
+    @property
     def has_rom(self) -> bool:
         """Whether setup has unpacked the ROM. Without one, the game can't be linked, but much can still be checked."""
         return (self.unpacked_rom / "config.yaml").is_file()

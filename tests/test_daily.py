@@ -18,7 +18,7 @@ from kiloflop.editor.objdiff import category_of_gap
 from kiloflop.errors import UserError
 from kiloflop.formats.elf import SHF_ALLOC, SHT_PROGBITS, Section, Symbol
 from kiloflop.game import Game
-from kiloflop.progress import figures, percent
+from kiloflop.progress import arm7_row, figures, percent
 from kiloflop.rename import Name, rename, renamed
 
 FILES = {
@@ -193,6 +193,16 @@ class ProgressTest(unittest.TestCase):
         measures = {"total_code": "200", "matched_functions": 2, "total_functions": 4}
         self.assertEqual(figures({"categories": [{"name": "Game code", "measures": measures}]}),
                          [("Game code: functions", 2, 4), ("Game code: bytes of code", 0, 200)])
+
+    def test_the_gaps_of_the_arm7_program(self):
+        with tempfile.TemporaryDirectory() as folder:
+            layout, original = Path(folder, "layout.txt"), Path(folder, "arm7.bin")
+            layout.write_text("static STATIC 0x02380000\nautoload MAIN 0x037f8000\ngap 0x037f8000 0x037f8010 (.text)\n"
+                              "gap 0x037f8010 0x037f8020 (.bss)\nautoload WRAM 0x0380f000\n")
+            original.write_bytes(bytes(100))
+            game = SimpleNamespace(arm7=SimpleNamespace(layout=layout), original_arm7=original)
+            self.assertEqual(arm7_row(game), [("ARM7 program: bytes", 84, 100)])
+        self.assertEqual(arm7_row(SimpleNamespace(arm7=None)), [])
 
 
 if __name__ == "__main__":

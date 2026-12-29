@@ -239,6 +239,8 @@ def add_version(ninja: NinjaFile, game: Game) -> list[str]:
         for source in contents.sources:
             compile_edge(ninja, game, source, f"{build}/arm7/{arm7.object_stem(source)}",
                          game.arm7.compile_settings(source))
+        if contents.gaps:
+            arm7_layout += [unpacked_config(game), *([path_of(game, game.arm7.symbols)] if game.arm7.symbols else [])]
         ninja.rule("arm7", step("build/arm7", game), "Link the ARM7 program")
         ninja.edge(arm7_program, "arm7",
                    [f"{build}/arm7/{arm7.object_stem(source)}.o" for source in contents.sources],

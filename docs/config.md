@@ -90,7 +90,7 @@ Optional. Without `[arm7]`, the ROM gets the original's.
 ```toml
 [arm7]
 layout = "config/arm7/layout.txt"       # what goes where: build/arm7.py describes this file
-symbols = "config/arm7/symbols.txt"     # optional: its names and addresses, for `ninja check`
+symbols = "config/arm7/symbols.txt"     # optional: its names and addresses, for `ninja check` and gaps
 linker = "2.0/sp1p2"
 link_flags = ["-proc", "arm7tdmi", "-m", "_start"]
 irq_stack_size = 0x400
@@ -101,6 +101,19 @@ files = ["vendor/nitro-sdk/*"]
 compiler = "2.0/sp1p2"
 flags = ["-O4,s", "-proc", "arm7tdmi"]
 ```
+
+A part of the program that has no source yet can come from the ROM. Give its addresses in the layout, where the part is
+among the sources, and name the functions that nothing else calls:
+
+```
+autoload WRAM 0x037f8000
+  object vendor/nitro-sdk/libraries/spi/src/ARM7/spi.c
+  gap 0x03804000 0x03804120 (.text)
+keep sleep_now wake_up
+```
+
+Sources can use what `symbols` names inside a gap. `ninja progress` counts its bytes as missing. While the program has
+gaps, a [mod](mods.md) can't change it: a gap is right only while everything stays at its address.
 
 ### What the checks need
 

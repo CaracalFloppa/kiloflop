@@ -1,17 +1,20 @@
 """How objects are packed for the linker. No linker is needed."""
 from __future__ import annotations
 
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from kiloflop.build.arm7 import read_layout
+from kiloflop.build.arm7 import linker_script, read_layout, size_of_gaps, write_gaps
 from kiloflop.build.link import explain, link, pack
 from kiloflop.errors import UserError
+from kiloflop.formats.dsd import DsdSymbol
 from kiloflop.formats.elf import (
     SHF_ALLOC,
+    SHT_NOBITS,
     SHT_PROGBITS,
     Binding,
     ObjectFile,
@@ -106,9 +109,50 @@ class Arm7LayoutTest(unittest.TestCase):
                               (self.AUTOLOADS, "autoload MAIN .* not in its place"),
                               (self.BLOCKS + "  function init.c\n" + self.AUTOLOADS, "function init.c"),
                               (self.BLOCKS + "static MAIN 0x037f8000\n", "static MAIN"),
-                              (self.BLOCKS + "  library a.a b.a\n" + self.AUTOLOADS, "library a.a b.a")):
+                              (self.BLOCKS + "  library a.a b.a\n" + self.AUTOLOADS, "library a.a b.a"),
+                              (self.BLOCKS + "  gap 0x02380000 12 (.text)\n" + self.AUTOLOADS, "gap 0x02380000 12"),
+                              (self.BLOCKS + "  gap 0x0 0x4 .txt\n" + self.AUTOLOADS, "gap 0x0 0x4 .txt")):
             with self.subTest(message), self.assertRaisesRegex(UserError, message):
                 self.read(text)
+
+    GAPS = """
+        static STATIC 0x02380000
+          object init.c
+        autoload MAIN 0x037f8000
+          object sound.c
+          gap 0x037f8004 0x037f800c (.text)
+          gap 0x037f8010 0x037f8014 (.bss)
+        autoload WRAM 0x0380f000
+        keep beep
+    """
+    # A block of 4 bytes, one of 16 with 8 more in its .bss, an empty one, and the table of the last two.
+    PROGRAM = b"init" + b"beeppower_off..." + struct.pack("<6I", 0x037F8000, 16, 8, 0x0380F000, 0, 0)
+
+    def test_a_part_without_a_source(self):
+        layout = self.read(self.GAPS)
+        self.assertEqual((layout.sources, size_of_gaps(layout)), (["init.c", "sound.c"], 8))
+        script = linker_script(layout, 0x400, 0x400)
+        self.assertIn("FORCE_ACTIVE { beep, gap_037f8004, gap_037f8010 }\n", script)
+        self.assertIn("    sound.o (.text)\n    gap_037f8004.o (.text)\n", script)
+        symbols = [DsdSymbol("power_off", 0x037F8008, 4, True, False, "global"),
+                   DsdSymbol("beep", 0x037F8000, 4, True, False, "global")]
+        with tempfile.TemporaryDirectory() as folder:
+            write_gaps(layout, self.PROGRAM, symbols, Path(folder))
+            code, bss = (ObjectFile.read(Path(folder, f"gap_{address}.o")) for address in ("037f8004", "037f8010"))
+        self.assertEqual([(section.name, section.data) for section in code.sections], [(".text", b"power_of")])
+        self.assertEqual([(symbol.name, symbol.offset) for symbol in code.symbols if symbol.is_named],
+                         [("gap_037f8004", 0), ("power_off", 4)])
+        self.assertEqual([(section.type, section.size, section.alignment) for section in bss.sections],
+                         [(SHT_NOBITS, 4, 16)])
+
+    def test_a_gap_in_another_block(self):
+        layout = self.read(self.GAPS.replace("0x037f8014 (.bss)", "0x037f801c (.bss)"))
+        with (tempfile.TemporaryDirectory() as folder,
+              self.assertRaisesRegex(UserError, "not inside MAIN, which goes from 0x037f8000 to 0x037f8018")):
+            write_gaps(layout, self.PROGRAM, [], Path(folder))
+
+    def test_a_program_without_gaps_has_the_script_it_always_had(self):
+        self.assertNotIn("FORCE_ACTIVE", linker_script(self.read(self.BLOCKS + self.AUTOLOADS), 0x400, 0x400))
 
 
 if __name__ == "__main__":

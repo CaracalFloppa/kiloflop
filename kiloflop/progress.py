@@ -10,9 +10,10 @@ from __future__ import annotations
 import argparse
 import json
 
+from kiloflop.build.arm7 import read_layout, size_of_gaps
 from kiloflop.errors import run
 from kiloflop.files import write_if_changed
-from kiloflop.game import load_for_step
+from kiloflop.game import Game, load_for_step
 
 KINDS = {"functions": "functions", "code": "bytes of code", "data": "bytes of data"}   # as the report calls them
 
@@ -44,6 +45,14 @@ def figures(report: dict) -> list[tuple[str, int, int]]:
     return rows
 
 
+def arm7_row(game: Game) -> list[tuple[str, int, int]]:
+    """objdiff doesn't know the ARM7 program. Here every byte of it counts that doesn't come from the ROM."""
+    if not game.arm7:
+        return []
+    size = game.original_arm7.stat().st_size
+    return [("ARM7 program: bytes", size - size_of_gaps(read_layout(game.arm7.layout)), size)]
+
+
 def percent(matched: int, total: int) -> str:
     """Rounded down: only a finished game says 100%."""
     return f"{matched * 10000 // total / 100:g}%"
@@ -73,7 +82,7 @@ def escape(text: str) -> str:
 def main() -> None:
     game, _ = load_for_step(argparse.ArgumentParser(description="Print the totals of build/progress/report.json."))
     folder = game.build / "progress"
-    rows = figures(json.loads((folder / "report.json").read_text(encoding="utf-8")))
+    rows = figures(json.loads((folder / "report.json").read_text(encoding="utf-8"))) + arm7_row(game)
     write_if_changed(folder / "progress.svg", picture(game.title, rows))
     for words, matched, total in rows:
         print(f"{words:<30} {matched:>10,} of {total:>10,}   {percent(matched, total)}")

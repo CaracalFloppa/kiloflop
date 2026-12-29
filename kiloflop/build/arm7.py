@@ -11,18 +11,40 @@ The layout file says what goes where, one line each:
       object SOURCE (.wram) ...     only these sections of it
       function SOURCE NAME          one function of it
       library FILE.a                what the program uses of a library that has no source
+      gap START END (.text)         a part of the ROM's program that has no source yet, by its addresses up to, not
+                                    including, END, and the section it is in
+    keep NAME ...                   functions that only a gap calls. The linker can't see that, and would drop them
 
 The first block is the static one, and there is only one. Two autoloads have to be called MAIN and WRAM, because the
 script gives NitroSDK the free memory behind them.
+
+The bytes of a gap have the addresses of other parts in them. They are right as long as everything is in its place, so
+a changed program can't have gaps.
 """
 from __future__ import annotations
 
 import argparse
 import os
+import re
+import struct
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from kiloflop.errors import UserError, run
+from kiloflop.formats.dsd import DsdSymbol, Range, read_symbols
+from kiloflop.formats.elf import (
+    SHF_ALLOC,
+    SHF_EXECUTE,
+    SHF_WRITE,
+    SHT_NOBITS,
+    SHT_PROGBITS,
+    Binding,
+    Section,
+    Symbol,
+    SymbolKind,
+    write_object,
+)
 from kiloflop.game import load_for_step
 from kiloflop.tools import run_metrowerks, write_object_list
 
@@ -30,13 +52,21 @@ from kiloflop.tools import run_metrowerks, write_object_list
 STATIC_SECTIONS = (".text", ".init", ".rodata", ".ctor", ".wram", ".sdata", ".data")
 AUTOLOAD_SECTIONS = (".text", ".rodata", ".wram", ".sdata", ".data")
 BSS_SECTIONS = (".sbss", ".bss", ".wram.bss")
+CODE_SECTIONS = (".text", ".init", ".wram")
+GAP_SECTIONS = [f"({name})" for name in (*STATIC_SECTIONS, *BSS_SECTIONS)]
+
+ADDRESS = re.compile("0x[0-9a-fA-F]+")
+LARGEST_ALIGNMENT = 32
+MACHINE_FLAGS = 0x05000000              # of an object for ARM, in the current version of its format
+AUTOLOAD = struct.Struct("<3I")         # address, size and size of the .bss: a row of the table that ends the program
 
 
 @dataclass
 class Item:
-    kind: str                           # object, function or library
-    path: str
+    kind: str                           # object, function, library or gap
+    path: str                           # of a gap: the name of its object, which write_gaps makes
     names: list[str]                    # the sections of an object, or the function
+    area: Range | None = None           # the addresses of a gap
 
     def lines(self, section: str) -> list[str]:
         """What the linker script says to take from this item for a section."""
@@ -61,10 +91,14 @@ class Block:
 class Layout:
     static: Block
     autoloads: list[Block]
+    keep: list[str]                     # what the linker must not drop, although no object refers to it
+
+    @property
+    def items(self) -> list[Item]:
+        return [item for block in (self.static, *self.autoloads) for item in block.items]
 
     def paths(self, *kinds: str) -> list[str]:
-        items = [item for block in (self.static, *self.autoloads) for item in block.items]
-        return list(dict.fromkeys(item.path for item in items if item.kind in kinds))
+        return list(dict.fromkeys(item.path for item in self.items if item.kind in kinds))
 
     @property
     def sources(self) -> list[str]:
@@ -74,9 +108,14 @@ class Layout:
     def libraries(self) -> list[str]:
         return self.paths("library")
 
+    @property
+    def gaps(self) -> list[str]:
+        return self.paths("gap")
+
 
 def read_layout(path: Path) -> Layout:
     blocks: list[Block] = []
+    keep: list[str] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         match line.split("#")[0].split():
             case []:
@@ -91,13 +130,19 @@ def read_layout(path: Path) -> Layout:
                 blocks[-1].items.append(Item("function", source, [name]))
             case ["library", file] if blocks:
                 blocks[-1].items.append(Item("library", file, []))
+            case ["gap", start, end, section] if (blocks and section in GAP_SECTIONS and ADDRESS.fullmatch(start)
+                                                  and ADDRESS.fullmatch(end)):
+                area = Range(section.strip("()"), int(start, 16), int(end, 16))
+                blocks[-1].items.append(Item("gap", f"gap_{area.start:08x}", [area.section], area))
+            case ["keep", *names] if names:
+                keep += names
             case _:
                 raise UserError(f'{path}: "{line.strip()}" is not a line of a layout file, or not in its place.',
                                 "Kiloflop's build/arm7.py describes them.")
     if missing := {"MAIN", "WRAM"} - {block.name for block in blocks[1:]}:
         raise UserError(f"{path} has no autoload called {' and none called '.join(sorted(missing))}.",
                         "Kiloflop's build/arm7.py says what the file needs.")
-    return Layout(blocks[0], blocks[1:])
+    return Layout(blocks[0], blocks[1:], keep)
 
 
 def object_stem(source: str) -> str:
@@ -147,7 +192,57 @@ def linker_script(layout: Layout, irq_stack: int, system_stack: int) -> str:
                 "  SDK_WRAM_ARENA_LO = SDK_AUTOLOAD.WRAM.BSS_END;\n"
                 "  SDK_SUBPRIV_ARENA_LO = SDK_AUTOLOAD.MAIN.BSS_END;\n"
                 f"  SDK_IRQ_STACKSIZE = {irq_stack};\n  SDK_SYS_STACKSIZE = {system_stack};\n")
-    return "MEMORY {\n" + "\n".join(memory) + "\n}\n\nSECTIONS {\n" + "".join(text) + "}\n"
+    kept = [*layout.keep, *layout.gaps]
+    active = f"FORCE_ACTIVE {{ {', '.join(kept)} }}\n\n" if kept else ""
+    return "MEMORY {\n" + "\n".join(memory) + f"\n}}\n\n{active}SECTIONS {{\n" + "".join(text) + "}\n"
+
+
+def original_blocks(layout: Layout, original: bytes) -> Iterator[tuple[Block, bytes]]:
+    """What the original program has in each block. Its .bss counts as zeros."""
+    table_at = len(original) - AUTOLOAD.size * len(layout.autoloads)
+    table = list(AUTOLOAD.iter_unpack(original[table_at:]))
+    at = table_at - sum(size for _, size, _ in table)
+    yield layout.static, original[:at]
+    for block, (_, size, bss_size) in zip(layout.autoloads, table, strict=True):
+        yield block, original[at:at + size] + bytes(bss_size)
+        at += size
+
+
+def write_gaps(layout: Layout, original: bytes, symbols: list[DsdSymbol], folder: Path) -> None:
+    """Write an object for each gap: its part of the original, with the names that `symbols` has there."""
+    for block, contents in original_blocks(layout, original):
+        address = int(block.address, 16)
+        for item in block.items:
+            if area := item.area:
+                part = contents[max(area.start - address, 0):max(area.end - address, 0)]
+                if not part or len(part) != area.end - area.start:
+                    raise UserError(f"The gap from 0x{area.start:08x} to 0x{area.end:08x} is not inside "
+                                    f"{block.name}, which goes from 0x{address:08x} to "
+                                    f"0x{address + len(contents):08x}.", "Correct it in the layout file.")
+                write_gap(folder / f"{item.path}.o", area, part, symbols)
+
+
+def write_gap(path: Path, area: Range, contents: bytes, symbols: list[DsdSymbol]) -> None:
+    is_bss = area.section in BSS_SECTIONS
+    section = Section(area.section, SHT_NOBITS if is_bss else SHT_PROGBITS,
+                      SHF_ALLOC | (SHF_EXECUTE if area.section in CODE_SECTIONS else SHF_WRITE), len(contents),
+                      min(area.start & -area.start, LARGEST_ALIGNMENT), b"" if is_bss else contents)
+    found = [Symbol(path.stem, section)]                # for the linker script, which says that this one stays
+    for symbol in symbols:
+        if area.start <= symbol.address < area.end:
+            offset = symbol.address - area.start
+            if symbol.is_function:
+                found.append(Symbol("$t" if symbol.is_thumb else "$a", section, offset, binding=Binding.LOCAL))
+            found.append(Symbol(symbol.name, section, offset, symbol.size or 0,
+                                SymbolKind.FUNCTION if symbol.is_function else SymbolKind.OBJECT,
+                                Binding.LOCAL if symbol.scope == "local" else Binding.GLOBAL))
+    write_object(path, [section], found, MACHINE_FLAGS)
+
+
+def size_of_gaps(layout: Layout) -> int:
+    """How many bytes of the program have no source yet. Nothing is in a .bss, so that doesn't count."""
+    return sum(item.area.end - item.area.start for item in layout.items
+               if item.area and item.area.section not in BSS_SECTIONS)
 
 
 def main() -> None:
@@ -155,9 +250,12 @@ def main() -> None:
     assert game.arm7, "the graph has this step only when the config has an [arm7] table"
     folder = game.build / "arm7"
     layout = read_layout(game.arm7.layout)
+    if layout.gaps:
+        symbols = read_symbols(game.arm7.symbols) if game.arm7.symbols else []
+        write_gaps(layout, game.original_arm7.read_bytes(), symbols, folder)
     script = linker_script(layout, game.arm7.irq_stack_size, game.arm7.system_stack_size)
     (folder / "arm7.lcf").write_text(script, encoding="utf-8", newline="\n")
-    objects = [f"{object_stem(source)}.o" for source in layout.sources]
+    objects = [f"{object_stem(source)}.o" for source in (*layout.sources, *layout.gaps)]
     objects += [Path(os.path.relpath(game.root / library, folder)).as_posix() for library in layout.libraries]
     write_object_list(folder / "objects.txt", objects)
     run_metrowerks(game.toolchain / "mwccarm" / game.arm7.linker / "mwldarm.exe",

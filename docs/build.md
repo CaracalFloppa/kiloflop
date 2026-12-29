@@ -83,7 +83,8 @@ accordingly, and the packs are in `build/link/packs/`.
 functions. It reports sizes and addresses first: one function that is 4 bytes longer changes thousands of addresses.
 
 **ARM7.** The DS has a second CPU for sound, touch and wireless. Its program is Nintendo's code in every game.
-`arm7.py` links it, and `compare.py` compares it too.
+`arm7.py` links it, and `compare.py` compares it too. What has no source yet comes from the ROM, as in step 4, but dsd
+doesn't know this program: its layout file says [where these gaps are](config.md#the-arm7-program).
 
 **ROM.** `ninja rom` packs the modules with the original's pictures, sounds and text. It does not need the comparison
 to succeed, so it also packs a game you have changed. It always needs your dump of the game, for the ROM's header and
