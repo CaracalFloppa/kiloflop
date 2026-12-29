@@ -73,6 +73,21 @@ class CodecTest(unittest.TestCase):
             "palettes": [{"name": "hen_pl", "colors": ["#ffffff", "#000000", "#ff0000", 0x8000]}],
         }, {"hen.png": picture})
 
+    def test_textures_with_several_names(self):
+        pictures = {f"{name}.png": png.write(8, 8, bytes([number] * 64), 2, png.grey_ramp(4))
+                    for number, name in enumerate(("hen", "cow"))}
+        doc = {"textures": [{"name": "hen", "picture": "hen.png", "format": "palette4"},
+                            {"name": "cow", "picture": "cow.png", "format": "palette4", "flip_s": True},
+                            {"name": "hen_2", "same_as": "hen", "repeat_t": True},
+                            {"name": "cow_2", "same_as": "cow"}],
+               "palettes": [{"name": "hen_pl", "colors": ["#ffffff"] * 4}, {"name": "hen_2_pl", "same_as": "hen_pl"},
+                            {"name": "cow_pl", "colors": ["#000000"] * 8}, {"name": "sun_pl", "same_as": "hen_pl"}]}
+        built = self.round_trip(g3d.TextureBlock(), doc, pictures)
+        self.assertEqual(built[-24:], b"\xff\x7f" * 4 + bytes(16))
+        doc["palettes"][1]["same_as"] = "cow_pl"
+        with self.assertRaisesRegex(DataError, r"palettes\[1\].same_as: no row before this one is called 'cow_pl'"):
+            g3d.TextureBlock().encode(doc, pictures)
+
     def test_the_tree_of_a_dictionary(self):
         """The DS's own search, which has to find every name."""
         names = [b"hen", b"cow", b"cow_shed", b"egg", b"hen_house", b"e"]

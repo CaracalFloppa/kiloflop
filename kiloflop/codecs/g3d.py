@@ -20,6 +20,9 @@ The texture block, TEX0. All places count from its start, with the 8 bytes of th
 
 Each texture becomes a PNG picture and each palette a list of colors. Which palette a texture is drawn with is up to the
 model, so the picture has greys in the place of its colors.
+
+Several names can stand for the same texels or colors. Then the first of them has the picture or the colors, and each of
+the others has `same_as` with the name of the first. A texture has flags of its own even then.
 """
 from __future__ import annotations
 
@@ -137,10 +140,19 @@ class TextureBlock(Codec):
             doc["reserved"] = [reserved, palette_reserved]
         doc |= {"textures": [], "palettes": []}
 
-        at = 0
+        at, first = 0, {}                               # first: where texels are -> the first texture that has them
         for index, (entry, name) in enumerate(zip(textures, names, strict=True)):
             bits, size = struct.unpack("<II", entry)
             values = {key: bits >> low & (1 << count) - 1 for key, (low, count) in TEXTURE_BITS.items()}
+            flags = {flag: True for flag in FLAGS if values[flag]}
+            if values["place"] in first:
+                earlier, earlier_name = first[values["place"]]
+                if with_flags(entry, {}) != with_flags(earlier, {}):
+                    raise DataError(f"{self.name}: the texture {name!r} has the texels of {earlier_name!r}, but not "
+                                    "its size and format")
+                doc["textures"].append({"name": name, "same_as": earlier_name, **flags})
+                continue
+            first[values["place"]] = entry, name
             width, height = SIDES[values["width"]], SIDES[values["height"]]
             if values["format"] not in FORMATS or values["place"] * 8 != at or bits >> 30 or \
                     size != size_in_pixels(width, height):
@@ -152,19 +164,29 @@ class TextureBlock(Codec):
             if not SAFE_PATH.fullmatch(name) or file in files:
                 file = f"{index:03d}.png"
             files[file] = picture(texels, width, height, kind, depth, bool(values["color0_transparent"]))
-            doc["textures"].append({"name": name, "picture": file, "format": kind,
-                                    **{flag: True for flag in FLAGS if values[flag]}})
+            doc["textures"].append({"name": name, "picture": file, "format": kind, **flags})
 
-        starts = [struct.unpack("<HH", entry)[0] for entry in palettes] + [colors_size]
-        if starts != sorted(starts):
+        starts = [struct.unpack("<HH", entry)[0] for entry in palettes]
+        first = {}                                      # where colors are -> the first palette that has them
+        for name, start in zip(palette_names, starts, strict=True):
+            first.setdefault(start, name)
+        places = [*first, colors_size]
+        if places != sorted(places):
             raise DataError(f"{self.name}: the palettes are not in order")
-        for name, start, end in zip(palette_names, starts, starts[1:], strict=False):
-            doc["palettes"].append({"name": name, "colors": colors(block[colors_at + 8 * start:colors_at + 8 * end])})
+        ends = dict(zip(places, places[1:], strict=False))
+        for name, start in zip(palette_names, starts, strict=True):
+            part = block[colors_at + 8 * start:colors_at + 8 * ends[start]]
+            doc["palettes"].append({"name": name, "colors": colors(part)} if first[start] == name else
+                                   {"name": name, "same_as": first[start]})
         return doc, files
 
     def encode(self, doc, files):
         textures, names, texels = [], [], bytearray()
         for where, row in rows_of(doc, "textures"):
+            if "same_as" in row:
+                textures.append(with_flags(same_as(row, where, names, textures), row))
+                names.append(row.get("name"))
+                continue
             kind = row.get("format")
             if kind not in FORMAT_NUMBERS:
                 raise DataError(f"{where}.format: this has to be one of {', '.join(FORMAT_NUMBERS)}")
@@ -178,6 +200,10 @@ class TextureBlock(Codec):
             texels += contents
         palettes, palette_names, all_colors = [], [], bytearray()
         for where, row in rows_of(doc, "palettes"):
+            if "same_as" in row:
+                palettes.append(same_as(row, where, palette_names, palettes))
+                palette_names.append(row.get("name"))
+                continue
             contents = color_bytes(row.get("colors"), f"{where}.colors")
             if len(contents) % 8:
                 raise DataError(f"{where}.colors: the number of colors has to be a multiple of 4")
@@ -197,6 +223,22 @@ class TextureBlock(Codec):
                            0, FIRST_DICTIONARY, colors_at, colors_at,
                            in_eights(all_colors, "palettes"), palettes_at, colors_at) + \
             texture_dictionary + palette_dictionary + texels + all_colors
+
+
+def same_as(row: dict, where: str, names: list, entries: list[bytes]) -> bytes:
+    """The entry of the earlier row whose texels or colors this row has, too."""
+    if row["same_as"] not in names:
+        raise DataError(f"{where}.same_as: no row before this one is called {row['same_as']!r}")
+    return entries[names.index(row["same_as"])]
+
+
+def with_flags(entry: bytes, row: dict) -> bytes:
+    """A texture's entry with the flags that `row` has."""
+    bits, size = struct.unpack("<II", entry)
+    for flag in FLAGS:
+        bit = 1 << TEXTURE_BITS[flag][0]
+        bits = bits | bit if row.get(flag) else bits & ~bit
+    return struct.pack("<II", bits, size)
 
 
 def size_in_pixels(width: int, height: int) -> int:
