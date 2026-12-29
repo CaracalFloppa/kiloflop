@@ -39,7 +39,7 @@ class CodecTest(unittest.TestCase):
         text = b"L_0000:\n    prg 1\n    note 60 127 200\n    if volume random(90,100)\n    jump L_0000\n"
         sequence = self.round_trip(sound.Sequence(), {"version": 0x100, "file": "sequence.txt"},
                                    {"sequence.txt": text})
-        archive = self.round_trip(sound.SoundArchive(), {
+        doc = {
             "version": 0x100, "symbols": True,
             "sequences": [None, {"name": "HEN", "file": "HEN.sseq", "bank": "FARM", "volume": 100,
                                  "channel_priority": 64, "player_priority": 64, "player": 0}],
@@ -50,8 +50,15 @@ class CodecTest(unittest.TestCase):
             "groups": [{"name": "ALL", "items": [{"type": "sequence", "load": ["sequence", "wave"], "index": "HEN"}]}],
             "stream_players": [{"name": "RADIO", "channels": [4, 5]}], "streams": [],
             "files": ["HEN.sseq", "FARM.sbnk", "CLUCKS.swar"],
-        }, {"HEN.sseq": sequence, "FARM.sbnk": instruments, "CLUCKS.swar": waves})
+        }
+        files = {"HEN.sseq": sequence, "FARM.sbnk": instruments, "CLUCKS.swar": waves}
+        archive = self.round_trip(sound.SoundArchive(), doc, files)
         self.assertEqual(len(archive) % 32, 0)
+        packed = self.round_trip(sound.SoundArchive(), {**doc, "alignment": 4, "files_header": 12}, files)
+        start = packed.index(b"FILE")
+        self.assertEqual(packed[start + 12:], sequence + bytes(-len(sequence) % 4) + instruments + waves)
+        with self.assertRaisesRegex(DataError, "alignment is one of"):
+            sound.SoundArchive().encode({**doc, "alignment": 5}, files)
 
     def test_a_stream_player_has_16_channels(self):
         channels = sound.archive.StreamChannels("channels")

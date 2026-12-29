@@ -9,6 +9,9 @@
     FAT   file table    u32 number of files, then for each: u32 place, u32 size, 8 zero bytes
     FILE  files         u32 number of files, 4 zero bytes, then the files, each at a multiple of 32
 
+Not every archive was packed by Nintendo's own program. In the YAML of one whose files are closer together, `alignment:
+4` says at what multiples they are, and `files_header: 12` that FILE is without the zero bytes.
+
 Each block starts with its name, 4 bytes, and its u32 size. SYMB and INFO go on in the same way. All places in them
 count from the start of the block:
 
@@ -25,6 +28,7 @@ import struct
 from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import dataclass
+from itertools import product
 
 from ..base import SAFE_NAME, Codec, DataError, file_of, items_of
 from ..record import (
@@ -48,6 +52,8 @@ from .sequences import PLAYED_AS
 SIGNATURE = b"SDAT"
 HEADER = struct.Struct("<4sHHIHH8I16x")
 LISTS_AT = 0x40                         # in SYMB and INFO
+ALIGNMENTS = (32, 16, 8, 4)             # of the files, the usual one first
+FILES_HEADERS = (16, 12)                # the size of what is in FILE before the files
 NO_ENTRY = 0xFFFF
 
 
@@ -97,7 +103,7 @@ class SoundArchive(Codec):
 
     def decode(self, data):
         signature, _, version, size, header_size, _, *blocks = HEADER.unpack(bytes_at(data, 0, HEADER.size))
-        labels_at, entries_at, table_at, _ = blocks[::2]                # between them are the blocks' sizes
+        labels_at, entries_at, table_at, files_at = blocks[::2]         # between them are the blocks' sizes
         if (signature, size, header_size) != (SIGNATURE, len(data), HEADER.size):
             raise DataError("sdat: this is not a sound archive")
         lists = {}
@@ -112,7 +118,7 @@ class SoundArchive(Codec):
         labels = {name: labels_of(rows) for name, rows in lists.items()} | {"files": dict(enumerate(file_names))}
         for row, key, target, _ in references(lists):
             row[key] = labels[target].get(row[key], row[key])
-        return {"format": self.name, "version": version, "symbols": bool(labels_at),
+        return {"format": self.name, "version": version, "symbols": bool(labels_at), **packing(table, files_at),
                 **{name: [Note(row, str(index)) for index, row in enumerate(rows)] for name, rows in lists.items()},
                 "files": file_names}, \
             {name: data[at:at + size] for name, (at, size) in zip(file_names, table, strict=True)}
@@ -141,7 +147,11 @@ class SoundArchive(Codec):
         entries_at = align(HEADER.size + len(labels), 4)
         table_at = align(entries_at + len(entries), 4)
         files_at = table_at + 12 + 16 * len(file_names)
-        table, contents = file_blocks([file_of(files, name, "files") for name in file_names], files_at)
+        alignment, header = doc.get("alignment", ALIGNMENTS[0]), doc.get("files_header", FILES_HEADERS[0])
+        if alignment not in ALIGNMENTS or header not in FILES_HEADERS:
+            raise DataError(f"alignment is one of {ALIGNMENTS}, and files_header one of {FILES_HEADERS}")
+        table, contents = file_blocks([file_of(files, name, "files") for name in file_names], files_at, alignment,
+                                      header)
         result = HEADER.pack(SIGNATURE, 0xFEFF, int(doc.get("version", 0x100)), files_at + len(contents), HEADER.size,
                              4 if labels else 3, HEADER.size if labels else 0, len(labels), entries_at, len(entries),
                              table_at, len(table), files_at, len(contents))
@@ -168,6 +178,16 @@ def read_entry(name: str, data: bytes, at: int) -> dict:
         return {"items": [read_record(GROUP_ITEM, data, at + 4 + record_size(GROUP_ITEM) * index)
                           for index in range(u32(data, at))]}
     return read_record(ENTRIES[name], data, at)
+
+
+def packing(table: list[tuple[int, int]], files_at: int) -> dict[str, int]:
+    """How the files in the FAT were packed, if not in the usual way."""
+    places = [place for place, _ in table]
+    for alignment, header in product(ALIGNMENTS, FILES_HEADERS):
+        if places == places_for([size for _, size in table], files_at + header, alignment)[:-1]:
+            usual = (alignment, header) == (ALIGNMENTS[0], FILES_HEADERS[0])
+            return {} if usual else {"alignment": alignment, "files_header": header}
+    return {}
 
 
 def names_for_files(lists: dict[str, list], count: int) -> list[str]:
@@ -251,14 +271,21 @@ def write_entry(name: str, row: dict, where: str) -> bytes:
     return write_record(ENTRIES[name], row, where)
 
 
-def file_blocks(files: list[bytes], start: int) -> tuple[bytes, bytes]:
+def file_blocks(files: list[bytes], start: int, alignment: int, header: int) -> tuple[bytes, bytes]:
     """FAT and FILE. FILE is at `start` in the archive."""
+    *places, end = places_for([len(file) for file in files], start + header, alignment)
     table = struct.pack("<4sII", b"FAT ", 12 + 16 * len(files), len(files))
-    contents = bytearray(16)
-    for file in files:
-        contents += bytes(-(start + len(contents)) % 32)
-        table += struct.pack("<II8x", start + len(contents), len(file))
-        contents += file
-    contents += bytes(-(start + len(contents)) % 32)
-    struct.pack_into("<4sII", contents, 0, b"FILE", len(contents), len(files))
-    return table, bytes(contents)
+    contents = bytearray(struct.pack("<4sII", b"FILE", end - start, len(files)))
+    for place, file in zip(places, files, strict=True):
+        table += struct.pack("<II8x", place, len(file))
+        contents += bytes(place - start - len(contents)) + file
+    return table, bytes(contents.ljust(end - start, b"\0"))
+
+
+def places_for(sizes: list[int], at: int, alignment: int) -> list[int]:
+    """Where each file goes, the first from `at` on, and where the last one ends."""
+    places = []
+    for size in sizes:
+        places.append(align(at, alignment))
+        at = places[-1] + size
+    return [*places, align(at, alignment)]
